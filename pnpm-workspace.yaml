@@ -1,0 +1,24 @@
+packages:
+  - 'packages/*'
+allowBuilds:
+  esbuild@0.28.2: false
+minimumReleaseAgeExclude:
+  - '@ainess/app-start@4.0.0'
+  - '@ainess/framework@4.0.0'
+  - '@ainess/http@4.0.0'
+  - '@ainess/ioredis@4.0.0'
+  - '@ainess/loader@4.0.0'
+  - '@ainess/micro@4.0.0'
+  - '@ainess/model@4.0.2'
+  - '@ainess/registry-client@4.0.0'
+  - '@ainess/registry-server@4.0.0'
+  - '@ainess/registry-shared@4.0.0'
+  - '@ainess/rpc@4.0.0'
+  - '@ainess/rsc-build@4.0.0'
+  - '@ainess/rsc-host@4.0.0'
+  - '@ainess/rsc@4.0.0'
+  - '@ainess/runtime@4.0.0'
+  - '@ainess/cli@4.0.0'
+  - '@ainess/config-center-server@4.0.0'
+  - '@ainess/config-center-shared@4.0.0'
+  - '@ainess/config-center-client@4.0.0'

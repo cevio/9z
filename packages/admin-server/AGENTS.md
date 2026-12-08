@@ -1,0 +1,9 @@
+# 控制台服务
+
+- 以 `control` 为 Registry 服务名。`src/app.ts` 装配应用，`src/ainess.config.ts` 是 Ainess CLI 启动入口。Redis 从共享的 `redis.config.yaml` 读取。
+- 本包拥有后台导航、控制台外壳和后台视图分发。导航 Model 负责 Redis 快照读写和修订规则。视图 Model 解析控制台路径和委派结果。Micro Controller 负责边界解码、Model 调用编排和返回编码。
+- `src/controllers/` 只放由 Ainess Loader 装配的 Micro 路由，使用 `*.rpc.ts`。外壳流通过 `rsc/render.rpc.ts` 接入 Ainess RSC。
+- 后台导航协议从 `@9z/admin-shared` 导入。子服务视图沿用 `@9z/gateway-shared` 公开协议，保留原始路由后缀，并由控制台标注返回 slot 的可信提供方。
+- `src/views/` 放控制台 RSC 组件，`scripts/` 放构建入口。Cordis 外壳服务在启动时读取构建生成的 `dist/rsc-publication.json`。首页入口的注册任务在 Micro 就绪后启动。
+- 连接和监听器交给 Ainess 管理。Redis Model 使用单键 Lua 原子提交修订号和快照，导航读取走主节点。
+- 变更配置、路由与 RSC 挂载时用真实 Registry、Config Center、Redis 和 Micro 验证。联调入口与路径见 README。

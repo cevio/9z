@@ -1,0 +1,84 @@
+import { maxHeaderSize } from 'node:http'
+import { frontNavigationService } from '@9z/gateway-shared'
+import { configCenter } from '@ainess/config-center-client'
+import { defineApp, use } from '@ainess/framework'
+import { http } from '@ainess/http'
+import { httpListenerFromConfig } from '@ainess/http/config-center'
+import { httpControllers } from '@ainess/http/controllers'
+import { ioredisFromConfig } from '@ainess/ioredis/config-center'
+import { microListener, microWithRegistry } from '@ainess/micro'
+import { models } from '@ainess/model'
+import { registry, type RpcAddress } from '@ainess/registry-client'
+import { createGatewayIngress } from './http/ingress.js'
+import { preserveGatewayTarget } from './http/route-matching.js'
+import { gatewaySettings } from './settings.js'
+import { gatewayWeb } from './views/rsc-host.js'
+
+const controllerDirectory = new URL('./controllers/', import.meta.url)
+
+export function createGatewayApp(address: RpcAddress) {
+  return defineApp({
+    services: false,
+    plugins: [
+      use(registry, { address }),
+      use(configCenter()),
+      use(
+        microWithRegistry({
+          services: [frontNavigationService],
+          controllers: {
+            directory: controllerDirectory,
+            inject: [
+              'models',
+              'models.frontNavigation',
+              'models.frontNavigation.publish',
+              'models.frontNavigation.list',
+            ],
+          },
+        }),
+      ),
+      use(
+        ioredisFromConfig({
+          namespace: 'redis',
+          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions']],
+        }),
+      ),
+      use(http, { router: { maxParamLength: maxHeaderSize } }),
+      use(preserveGatewayTarget),
+      use(models, { directory: new URL('./models/', import.meta.url) }),
+      use(gatewaySettings),
+      use(createGatewayIngress()),
+      use(gatewayWeb),
+      use(
+        httpControllers({
+          directory: controllerDirectory,
+          inject: [
+            'gatewayIngress',
+            'gatewayView',
+            'models',
+            'models.gatewayIngress',
+            'models.gatewayIngress.forward',
+            'models.frontNavigation',
+            'models.frontNavigation.list',
+            'models.publicView',
+            'models.publicView.resolve',
+          ],
+        }),
+      ),
+    ],
+    entries: [
+      use(microListener),
+      use(
+        httpListenerFromConfig({
+          namespace: 'gateway',
+          paths: [
+            ['http', 'port'],
+            ['http', 'shutdownTimeoutMs'],
+          ],
+        }),
+        {
+          host: '127.0.0.1',
+        },
+      ),
+    ],
+  })
+}

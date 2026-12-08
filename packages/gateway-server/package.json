@@ -1,0 +1,67 @@
+{
+  "name": "@9z/gateway-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "AGENTS.md",
+    "dist/*.{js,d.ts}",
+    "dist/{controllers,http,models,views}/**/*.{js,d.ts}",
+    "dist/browser/*.mjs",
+    "dist/rsc",
+    "dist/rsc-mounts.json",
+    "scripts",
+    "src",
+    "test",
+    "tsconfig*.json"
+  ],
+  "bin": {
+    "gateway-server": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist/controllers', { force: true, recursive: true })\" && tsc -p tsconfig.json && node scripts/build-browser.ts",
+    "build:rsc-mounts": "node scripts/build-rsc-mounts.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "node --test 'test/*.test.ts'",
+    "prepack": "node scripts/prepack.ts",
+    "start": "node -- ./dist/cli.js"
+  },
+  "dependencies": {
+    "@9z/gateway-shared": "workspace:*",
+    "@ainess/cli": "4.0.0",
+    "@ainess/config-center-client": "4.0.0",
+    "@ainess/framework": "4.0.0",
+    "@ainess/http": "4.0.0",
+    "@ainess/ioredis": "4.0.0",
+    "@ainess/micro": "4.0.0",
+    "@ainess/model": "4.0.2",
+    "@ainess/registry-client": "4.0.0",
+    "@ainess/rpc": "4.0.0",
+    "@ainess/rsc": "4.0.0",
+    "@ainess/rsc-host": "4.0.0",
+    "@ainess/runtime": "4.0.0",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@fastify/busboy": "3.2.7",
+    "commander": "15.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ainess/config-center-server": "4.0.0",
+    "@ainess/registry-server": "4.0.0",
+    "@ainess/rsc-build": "4.0.0",
+    "@types/koa": "3.0.4",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2"
+  }
+}

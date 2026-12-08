@@ -1,0 +1,18 @@
+{
+  "name": "9z",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome format --write .",
+    "build": "pnpm -r run --if-present build && pnpm --filter @9z/gateway-server run build:rsc-mounts",
+    "typecheck": "pnpm -r run --if-present typecheck",
+    "test": "pnpm run lint && pnpm run build && pnpm run typecheck && pnpm -r run --if-present test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "typescript": "7.0.2"
+  }
+}

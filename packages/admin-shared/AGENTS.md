@@ -1,0 +1,5 @@
+# 后台导航共享协议
+
+- 本包维护后台导航快照、RPC 操作名、编解码和调用函数。使用 Ainess Micro 公开接口调用 `control`。
+- 快照面向发布方及接收方共用，服务名复用 `@9z/gateway-shared` 的路由契约。变更提交规则时，与 `admin-server` 的接收和存储行为一起验证。
+- 在此包含协议测试。Redis、控制台路由和 RSC 装配由 `admin-server` 维护。

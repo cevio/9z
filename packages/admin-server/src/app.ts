@@ -1,4 +1,5 @@
 import { adminNavigationService } from '@9z/admin-shared'
+import { publicHOMControllers } from '@9z/gateway-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -13,19 +14,17 @@ export function createAdminApp(address: RpcAddress) {
     plugins: [
       use(registry, { address }),
       use(configCenter()),
+      use(microWithRegistry({ services: [adminNavigationService] })),
       use(
-        microWithRegistry({
-          services: [adminNavigationService],
-          controllers: {
-            directory: new URL('./controllers/', import.meta.url),
-            inject: [
-              'controlShell',
-              'models',
-              'models.adminNavigation',
-              'models.adminNavigation.publish',
-              'models.adminNavigation.list',
-            ],
-          },
+        publicHOMControllers({
+          directory: new URL('./controllers/', import.meta.url),
+          inject: [
+            'controlShell',
+            'models',
+            'models.adminNavigation',
+            'models.adminNavigation.publish',
+            'models.adminNavigation.list',
+          ],
         }),
       ),
       use(

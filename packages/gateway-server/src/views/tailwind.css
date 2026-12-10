@@ -1,7 +1,3 @@
-@layer theme, base, components, utilities;
-
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@import "@9z/ui-shared/theme.css";
+@import "@9z/ui-shared/tailwind.css";
 
 @source "./layout.ts";

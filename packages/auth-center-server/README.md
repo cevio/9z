@@ -11,23 +11,25 @@
 | `buildResponse(result)` | `responseReturn` | 把结果转换成 HTTP 状态、响应头及响应体。Web 会把新会话写入 HttpOnly Cookie。 |
 | `logout(request)` | Web 适配器实现 | 撤销请求 Cookie 对应的会话，生成清除 Cookie 和站内跳转的响应。 |
 
-Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 必须从授权场景枚举中选择，`returnTo` 可省略，默认回首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后续接该挑战，需要补资料时在资料保存后签发会话。直接访问继续页时，过期会话会回到授权入口。
+Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 指定应用已装配的场景，默认应用提供 `web`。`returnTo` 可省略，默认回首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后续接该挑战，需要补资料时在资料保存后签发会话。直接访问继续页时，过期会话会回到授权入口。
 
 用户点击「继续」后才去已校验的站内目标。可选的页面说明与按钮文案由场景适配器提供。
 
+`createAuthCenterApp(address, options)` 可通过 `authorizationStarts` 装配其他场景的 HTTP 入口，并通过 `loginEntry` 指定 Web 登录页及登录提交范围。场景处理器从原始请求中读取自己的参数，并返回 Gateway 页面响应。
+
 登录续接绑定到发起浏览器，15 分钟过期并只允许成功消费一次。Web 会话签发后固定 7 天过期。密码重置成功会撤销该账号的旧会话和先前验证的续接。MCP、OIDC 和通用 Access Token 是后续接入项。
 
-Gateway 通过独立的 `start` 和 `continue` RPC 调用授权入口，对应 `src/controllers/start.rpc.ts` 和 `src/controllers/continue.rpc.ts`。登录续接 Cookie 分别限定在 `/-/user-center` 和 `/-/api/user-center` 的提交范围，完成登录后同时清除。
+Gateway 通过独立的 `start` 和 `continue` RPC 调用授权入口，对应 `src/controllers/start.rpc.ts` 和 `src/controllers/continue.rpc.ts` 声明的 HOM Controller。这两个入口根据 Gateway 声明的页面类型处理请求。登录续接 Cookie 的路径是 `/-/user-center`，完成登录后清除。
 
 ## Web 退出
 
-通过 Gateway 调用 `DELETE /-/auth-center/logout?scene=web&returnTo=%2F` 或 `DELETE /-/api/auth-center/logout?scene=web&returnTo=%2F`。两个入口都调用 `src/controllers/logout.rpc.ts` 注册的 `logout` RPC。`scene=web` 必填，`returnTo` 接受同站路径，省略时回到首页。请求使用当前会话 Cookie，参数放在查询串。
+通过 Gateway 调用 `DELETE /-/auth-center/logout?scene=web&returnTo=%2F`，对应 `src/controllers/logout.rpc.ts` 声明的 `logout` HOM Controller。`scene=web` 必填，`returnTo` 接受同站路径，省略时回到首页。请求使用当前会话 Cookie，参数放在查询串。
 
 授权中心撤销当前会话后返回 `200` 和 `{ "ok": true, "redirectTo": "/" }`，并发送 `Cache-Control: no-store` 和清除 `__Host-9z_session` 的响应头。会话已失效或 Cookie 缺失时仍返回成功。浏览器请求通过 `Sec-Fetch-Site: same-origin` 验证来源，命令行调用可以直接携带 Cookie。
 
 ## 服务间调用
 
-用户中心使用 Ainess Micro 调用 `auth-center` 的 `authorization.web`，消息和方法名由 `@9z/auth-center-server/protocol` 提供。浏览器和服务端通过 `@9z/auth-center-server/scene` 共用场景值。
+用户中心使用 Ainess Micro 调用 `auth-center` 的 `authorization.web`，消息和方法名由 `@9z/auth-center-shared` 提供。浏览器和服务端通过 `@9z/auth-center-shared/scene` 共用场景值。
 
 | 操作 | 调用条件与结果 |
 | --- | --- |

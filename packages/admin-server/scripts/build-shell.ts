@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { adminNavigationService } from '@9z/admin-shared'
+import { writeRscPublication } from '@9z/rsc-shared'
 import { buildTailwind } from '@9z/ui-shared/build-tailwind'
 import { buildRscModule } from '@ainess/rsc-build'
 import { isRscIdentifier } from '@ainess/rsc/manifest'
-import { rscPublicationFile } from '../dist/views/rsc-publication.js'
+import { rscPublicationFile, shellEntryId } from '../dist/views/rsc-publication.js'
 
 const explicitId = process.argv[2]
 const buildId = explicitId ?? `build-${randomUUID()}`
@@ -25,17 +26,11 @@ await buildRscModule({
   outputDir,
   moduleId: adminNavigationService,
   buildId,
-  entries: { shell: { source: fileURLToPath(new URL('../dist/views/control-shell.js', import.meta.url)) } },
+  entries: { [shellEntryId]: { source: fileURLToPath(new URL('../dist/views/control-shell.js', import.meta.url)) } },
 })
 
 if (explicitId === undefined) {
-  const temporary = new URL(`.rsc-publication-${buildId}.tmp`, rscPublicationFile)
-  await writeFile(temporary, `${JSON.stringify({ service: adminNavigationService, directory })}\n`, { flag: 'wx' })
-  try {
-    await rename(temporary, rscPublicationFile)
-  } finally {
-    await rm(temporary, { force: true })
-  }
+  await writeRscPublication(rscPublicationFile, { service: adminNavigationService, directory })
 }
 
 console.log(outputDir)

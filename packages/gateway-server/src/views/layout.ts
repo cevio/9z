@@ -37,12 +37,3 @@ export function homeLayout(links: readonly HomeLink[]) {
       ...views,
     )
 }
-
-export function controlLayout(views: readonly ReactNode[]): ReactNode {
-  return element(
-    'div',
-    { 'data-site-layout': 'control' },
-    element('aside', null, views[0]),
-    element('main', null, ...views.slice(1)),
-  )
-}

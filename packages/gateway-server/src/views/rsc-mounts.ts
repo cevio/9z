@@ -11,8 +11,8 @@ export const rscMountSchema = z.strictObject({
   service: namespaceSchema,
   directory: z.string().refine(directory => {
     const [root, ...segments] = directory.split('/')
-    return root === 'rsc' && segments.length > 0 && segments.every(isRscIdentifier)
-  }, 'Expected a published directory under rsc/'),
+    return root === 'rsc' && segments.length === 2 && segments.every(isRscIdentifier)
+  }, 'Expected a mounted directory rsc/<moduleId>/<buildId>'),
 })
 
 const rscMountsSchema = z.array(rscMountSchema)

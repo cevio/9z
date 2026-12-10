@@ -1,58 +1,26 @@
-import { decodeHomRequest, encodeViewResolution, type HomRequest } from '@9z/gateway-shared'
-import type { MicroControllerModule } from '@ainess/micro/controllers'
-import { RpcError, RpcMode } from '@ainess/rpc'
-import type {} from '../models/web-authorization.model.js'
+import { authCenter } from '@9z/auth-center-shared'
+import { definePublicHOMController, encodeViewResolution } from '@9z/gateway-shared'
+import { RpcMode } from '@ainess/rpc'
+import type {} from '../http/authorization-start.js'
 import { AuthorizationError } from '../protocol/authorization-error.js'
-import { authCenter, authContinueLocation, webAuthorizationInputs } from '../protocol/authorization-protocol.js'
-import { AuthorizationScene } from '../protocol/authorization-scene.js'
 
-const loginPath = '/user-center/login'
+export default definePublicHOMController(
+  ctx => ({
+    mode: RpcMode.Unary,
+    async handle({ data: request, signal }) {
+      signal.throwIfAborted()
+      if (request.namespace !== authCenter || request.path !== 'start') return encodeViewResolution({ status: 404 })
+      const scene = request.rawQuery.scene
+      const start = scene?.length === 1 ? ctx.authorizationStarts.get(scene[0]) : undefined
+      if (!start) return encodeViewResolution({ status: 400 })
 
-const start: MicroControllerModule = ctx => ({
-  mode: RpcMode.Unary,
-  async handle({ data, signal }) {
-    signal.throwIfAborted()
-    let request: HomRequest
-    try {
-      request = decodeHomRequest(data)
-    } catch (cause) {
-      throw new RpcError('INVALID_ARGUMENT', 'Invalid Auth Center start request', { cause })
-    }
-
-    if (request.requestTarget.startsWith('/-/')) throw new RpcError('NOT_FOUND')
-    if (request.body !== undefined || request.upload !== undefined) throw new RpcError('INVALID_ARGUMENT')
-    if (request.namespace !== authCenter || request.path !== 'start') return encodeViewResolution({ status: 404 })
-    const scene = request.rawQuery.scene
-    if (scene?.length !== 1 || scene[0] !== AuthorizationScene.Web) return encodeViewResolution({ status: 400 })
-
-    try {
-      const input = webAuthorizationInputs.check.parse({
-        scene: AuthorizationScene.Web,
-        params: { returnTo: request.rawQuery.returnTo?.[0] || undefined },
-        cookie: (request.headers.cookie ?? []).join('; '),
-      })
-      const result = await ctx.models.webAuthorization.start(input, { caller: null, signal })
-      if (result.kind === 'ready') {
-        return encodeViewResolution({
-          status: 302,
-          location: authContinueLocation(result.returnTo),
-          headers: { 'cache-control': ['no-store'] },
-        })
+      try {
+        return encodeViewResolution(await start(ctx, request, signal))
+      } catch (error) {
+        if (error instanceof AuthorizationError && error.status === 400) return encodeViewResolution({ status: 400 })
+        throw error
       }
-
-      const { challenge, returnTo } = result.flow
-      const query = new URLSearchParams({ loginChallenge: challenge })
-      if (returnTo !== '/') query.set('returnTo', returnTo)
-      return encodeViewResolution({
-        status: 302,
-        location: `${loginPath}?${query}`,
-        headers: { 'cache-control': ['no-store'], 'set-cookie': result.response.headers['set-cookie'] },
-      })
-    } catch (error) {
-      if (error instanceof AuthorizationError && error.status === 400) return encodeViewResolution({ status: 400 })
-      throw error
-    }
-  },
-})
-
-export default start
+    },
+  }),
+  'view',
+)

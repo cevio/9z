@@ -1,64 +1,46 @@
 import { randomUUID } from 'node:crypto'
 import type { HttpRouteMiddleware } from '@ainess/http'
 import { getHttpRequestSignal } from '@ainess/http/request-signal'
-import { RpcError, rpcPayloadLimit } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
-import { encodeHomRequest, type HomRequest } from '@9z/gateway-shared'
-import type {} from '../models/gateway-ingress.model.js'
+import { decodeHomResponse, encodeHomRequest, type HomRequestInput } from '@9z/gateway-shared'
 import { parseJsonBody, requestMediaType } from './body.js'
-import { copyRequestHeaders, copyResponseHeaders } from './headers.js'
-import { GatewayHttpError } from './http-error.js'
+import { copyResponseHeaders } from './headers.js'
+import { GatewayHttpError, rpcHttpError } from './http-error.js'
 import type {} from './ingress.js'
-import { type apiPrefix, ingressPrefix, serviceRouteMethod, splitServiceRoute, uploadPrefix } from './target.js'
+import { checkRequestSize, requestMetadata, resolvePublicRpc } from './request-rpc.js'
+import { ingressPrefix, serviceRouteMethod, splitServiceRoute } from './target.js'
 
-function encodeRequest(operation: string, request: HomRequest): ReturnType<typeof encodeHomRequest> {
+function encodeRequest(operation: string, request: HomRequestInput): ReturnType<typeof encodeHomRequest> {
   let payload: ReturnType<typeof encodeHomRequest>
   try {
     payload = encodeHomRequest(request)
   } catch (error) {
     throw new GatewayHttpError(400, 'Invalid HOM request', { cause: error })
   }
-  if (payload.byteLength > rpcPayloadLimit(operation)) throw new GatewayHttpError(413, 'HOM payload is too large')
+  checkRequestSize(operation, payload, 'HOM')
   return payload
 }
 
-function classifyError(error: unknown): GatewayHttpError | undefined {
-  if (error instanceof GatewayHttpError) return error
-  if (!(error instanceof RpcError)) return
-  if (error.code === 'NOT_FOUND') return new GatewayHttpError(404, 'No matching service route')
-  if (error.code === 'UNAVAILABLE') return new GatewayHttpError(503, 'Target service is unavailable')
-  if (error.code === 'DEADLINE_EXCEEDED') return new GatewayHttpError(504, 'Target service deadline exceeded')
-  return new GatewayHttpError(502, 'Target service response failed')
-}
-
-export function receiveMicroRequest(
-  ctx: Context,
-  prefix: typeof ingressPrefix | typeof apiPrefix | typeof uploadPrefix,
-): HttpRouteMiddleware {
+export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
   return async (http, next) => {
     const requestTarget = http.originalUrl
-    // The native loader matches URL equivalents; only the literal Gateway prefixes enter HOM.
-    if (!requestTarget.startsWith(prefix)) return next()
-    if (prefix === ingressPrefix && /^\/-\/(?:api|upload|rsc)(?:\/|\?|$)/u.test(requestTarget)) return next()
+    // The native loader matches URL equivalents; HOM only accepts the literal prefix.
+    if (!requestTarget.startsWith(ingressPrefix)) return next()
+    if (/^\/-\/rsc(?:\/|\?|$)/u.test(requestTarget)) return next()
 
     const requestId = randomUUID()
     const signal = getHttpRequestSignal()
     let discard: (() => Promise<void>) | undefined
     http.set('x-request-id', requestId)
     try {
-      const route = splitServiceRoute(requestTarget, prefix, http.params.namespace)
+      const route = splitServiceRoute(requestTarget, ingressPrefix, http.params.namespace)
       if (!route) return next()
       const operation = serviceRouteMethod(route.path)
-      const metadata = {
-        ...route,
-        requestTarget,
-        requestId,
-        method: http.method,
-        headers: copyRequestHeaders(http.req.rawHeaders),
-      }
-      let data: HomRequest
+      const forward = await resolvePublicRpc(ctx.micro, { namespace: route.namespace, operation }, signal)
+      const metadata = requestMetadata(route, http, requestId)
+      let data: HomRequestInput
       const mediaType = requestMediaType(http.req.headers['content-type'])
-      if (prefix === uploadPrefix || (prefix === ingressPrefix && mediaType === 'multipart/form-data')) {
+      if (mediaType === 'multipart/form-data') {
         const upload = await ctx.gatewayIngress.stage(http.req, signal)
         discard = upload.discard
         data = { ...metadata, upload: upload.content }
@@ -70,13 +52,7 @@ export function receiveMicroRequest(
       signal?.throwIfAborted()
       // Once forwarded, the receiver can still be reading when the HTTP caller cancels.
       discard = undefined
-      const response = await ctx.models.gatewayIngress.forward(
-        { namespace: route.namespace, operation, payload },
-        {
-          caller: null,
-          signal,
-        },
-      )
+      const response = await forward(payload, decodeHomResponse)
       signal?.throwIfAborted()
       const hasJsonBody = response.body !== undefined
       const headers = copyResponseHeaders(response.headers, hasJsonBody)
@@ -91,7 +67,7 @@ export function receiveMicroRequest(
       http.set('x-request-id', requestId)
     } catch (error) {
       signal?.throwIfAborted()
-      const failure = classifyError(error)
+      const failure = rpcHttpError(error)
       if (!failure) throw error
       if (!http.req.complete) http.set('connection', 'close')
       http.status = failure.status

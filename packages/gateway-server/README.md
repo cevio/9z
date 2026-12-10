@@ -5,14 +5,14 @@
 | HTTP | 接收方 |
 | --- | --- |
 | `/-/{namespace}/{...paths}` | 接收 JSON 或 multipart，由同一个命名 RPC 处理，上传请求携带暂存文件引用 |
-| `/-/api/{namespace}/{...paths}` | 保留现有 JSON API 地址，转发给同一个命名 RPC |
-| `/-/upload/{namespace}/{...paths}` | 保留现有 multipart 上传地址，转发给同一个命名 RPC |
 | `GET`、`HEAD` `/{namespace}/{...paths}` 和 `/~/{namespace}/{...paths}` | 调用目标页面的命名 RPC，按 View 响应输出页面或重定向 |
 | `GET`、`HEAD` `/` | 提供已发布的首页导航和已挂载的首页 RSC 贡献 |
 
-`namespace` 原样匹配 Registry 服务名。Gateway 将非空的静态路径段用 `.` 拼接成 RPC 方法名，例如 `/auth-center/abc/def/ghj`、`/-/auth-center/abc/def/ghj` 和 `/~/auth-center/abc/def/ghj` 都调用 `auth-center` 的 `abc.def.ghj`，对应服务内的 `controllers/abc/def/ghj.rpc.ts`。完整请求目标和查询参数继续传给目标服务。`/-/api`、`/-/upload`、`/-/rsc` 保留为现有入口。
+`namespace` 原样匹配 Registry 服务名。Gateway 将非空的静态路径段用 `.` 拼接成 RPC 方法名，例如 `/auth-center/abc/def/ghj`、`/-/auth-center/abc/def/ghj` 和 `/~/auth-center/abc/def/ghj` 都对应 `auth-center` 的 `abc.def.ghj`，即服务内的 `controllers/abc/def/ghj.rpc.ts`。Gateway 向该服务读取公开 HOM Controller 清单，方法已发布时直接调用同名 RPC。方法未发布时返回 404。`/-/rsc` 用来提供 RSC 运行资源。
 
-`/control/overview` 直接调用 `control` 的 `overview`。现有 `/control/{服务}/{路径}` 在 `control` 没有同名 RPC 时继续按注册的后台导航兼容，委派内容直接调用目标服务的命名 RPC，并使用 Admin 外壳。导航发布方使用 [Gateway Shared](../gateway-shared/README.md) 的客户端函数。
+Gateway 根据入口选择 View 或 HOM 编码，RPC 请求用 `kind: 'view'` 和 `kind: 'hom'` 区分两种协议。请求仍携带完整请求目标、HTTP 方法和查询参数。网关的发送、接收和响应转换由 `src/http/` 负责。
+
+站点入口 `src/ainess.config.ts` 为 `/control/overview` 装配 Admin 布局。该页面直接调用 `control` 的 `overview`。Gateway 根据挂载清单验证每个视图目标属于请求的命名空间。程序化宿主直接调用 `createGatewayApp()` 可按需提供 `views` 选项。页面布局同时提供服务端渲染函数和能用同一布局水合的浏览器入口。默认站点的 Admin 布局由服务端和浏览器端共同引用 `src/views/site-layouts.ts` 中的定义。
 
 页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。Gateway 继续传递原始 HTTP 方法，由目标 RPC 决定具体处理行为。
 
@@ -64,7 +64,7 @@ pnpm --filter @9z/gateway-server start
 
 上传回传的 `fileKey` 相对于共享暂存目录。处理方的副本需要能读取 Gateway 写入的文件。同机默认以同一个系统用户运行。
 
-仓库根目录的 `pnpm build` 在服务构建后运行 `scripts/build-rsc-mounts.ts`，将已发布的 RSC 产物复制到 Gateway 的 `dist/rsc/` 并生成 `dist/rsc-mounts.json`。清单记录产物的相对路径和 Micro 服务名。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway、Admin、Auth Center 和 User Center 产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
+仓库根目录的 `pnpm build` 在服务构建后运行根目录的 `build:rsc-mounts`。根 `package.json` 选择站点的 RSC 发布清单并将路径传给 Gateway 的 `scripts/build-rsc-mounts.ts`。脚本校验并复制产物到 `dist/rsc/`，生成记录挂载路径 `rsc/<moduleId>/<buildId>` 和 Micro 服务名的 `dist/rsc-mounts.json`。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway 和所选服务产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
 
 构建完成后运行 `pnpm --filter @9z/gateway-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验挂载清单引用的产物，每个 RSC 模块只收录清单指定的一份。本地 `dist/rsc/` 保留历史构建。
 

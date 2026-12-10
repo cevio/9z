@@ -1,7 +1,7 @@
 import { readConfigOptions, subscribeConfig } from '@ainess/config-center-client'
 import { defineService, type InferService } from '@ainess/framework'
 import { z } from 'zod'
-import { userCenter } from '../protocol/namespace.js'
+import { userCenter } from '@9z/user-center-shared'
 
 const verification = { namespace: userCenter, paths: [['verification']] }
 const options = z.strictObject({ secret: z.string().min(32) })

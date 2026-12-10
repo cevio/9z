@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Cluster, Redis } from 'ioredis'
-import type { VerifiedIdentity, VerifiedLoginProof } from '../adapters/base-authorization-adapter.js'
+import type { VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
 
 export const WEB_FLOW_AGE = 15 * 60
 export const WEB_SESSION_AGE = 7 * 24 * 60 * 60
@@ -145,13 +145,9 @@ export class RedisWebAuthorizationStore {
     await this.redis.set(revocationKey(userId), `epoch:${secret()}`, 'EX', WEB_FLOW_AGE + WEB_SESSION_AGE)
   }
 
-  private async isRevoked({ userId, authTime, credentialEpoch }: VerifiedLoginProof): Promise<boolean> {
+  private async isRevoked({ userId, credentialEpoch }: VerifiedLoginProof): Promise<boolean> {
+    if (credentialEpoch === undefined) return true
     const epoch = await this.readEpoch(userId)
-    if (epoch === null) return false
-    if (credentialEpoch !== undefined) return credentialEpoch !== epoch
-
-    // Legacy proofs remain readable until their original clock cutoff or a new reset revokes them.
-    const cutoff = Number(epoch)
-    return !Number.isFinite(cutoff) || authTime <= cutoff
+    return epoch !== null && credentialEpoch !== epoch
   }
 }

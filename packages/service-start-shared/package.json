@@ -1,0 +1,27 @@
+{
+  "name": "@9z/service-start-shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/start.d.ts",
+      "default": "./dist/start.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@ainess/app-start": "4.0.0",
+    "@ainess/cli": "4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11"
+  }
+}

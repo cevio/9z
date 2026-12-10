@@ -1,43 +1,26 @@
+import type { AuthorizationResponse, VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
 import { defineService, type InferService } from '@ainess/framework'
 import type {} from '@ainess/ioredis'
-import type {
-  AuthorizationRequest,
-  AuthorizationResponse,
-  AuthorizationServices,
-  CheckDecision,
-  VerifiedIdentity,
-  VerifiedLoginProof,
-} from '../adapters/base-authorization-adapter.js'
+import type { AuthorizationRequest, CheckDecision } from '../adapters/base-authorization-adapter.js'
 import {
   flowCookieName,
-  flowCookies,
+  flowCookie,
   readCookie,
   sessionCookieName,
-  WebAuthorizationAdapter,
+  type WebAuthorizationAdapter,
 } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
-import type { AuthorizationScene } from '../protocol/authorization-scene.js'
+import type { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { RedisWebAuthorizationStore } from '../stores/web-store.js'
 
 type WebLogin = { challenge: string; binding: string; returnTo: string; identity: VerifiedLoginProof | null }
 
 class AuthCenter {
-  private readonly web: WebAuthorizationAdapter
-
-  constructor(private readonly store: RedisWebAuthorizationStore) {
-    const services: AuthorizationServices<AuthorizationScene.Web> = {
-      findSession: token => store.findSession(token),
-      revokeSession: token => store.revokeSession(token),
-      async execute({ data }, { identity, flow }) {
-        if (!flow) return { returnTo: data.returnTo }
-        const session = await store.finish(flow.id, flow.proof, identity)
-        if (!session) throw expiredLogin()
-        const { returnTo, token, maxAge } = session
-        return { returnTo, session: { token, maxAge } }
-      },
-    }
-    this.web = new WebAuthorizationAdapter(services)
-  }
+  constructor(
+    private readonly store: RedisWebAuthorizationStore,
+    private readonly web: Pick<WebAuthorizationAdapter, 'check' | 'applyAuthorization' | 'buildResponse' | 'logout'>,
+    private readonly submitPath: string,
+  ) {}
 
   logout(request: AuthorizationRequest<AuthorizationScene.Web>) {
     return this.web.logout(request)
@@ -63,7 +46,7 @@ class AuthCenter {
       flow: { challenge, binding, returnTo, identity: null },
       response: {
         status: 200,
-        headers: { 'cache-control': ['no-store'], 'set-cookie': flowCookies(challenge, binding) },
+        headers: { 'cache-control': ['no-store'], 'set-cookie': [flowCookie(this.submitPath, challenge, binding)] },
         body: { ok: true, loginRequired: true, loginChallenge: challenge },
       },
     }
@@ -100,7 +83,10 @@ class AuthCenter {
       { identity, flow: { id: challenge, proof: binding } },
     )
     const response = this.web.buildResponse(applied)
-    response.headers['set-cookie'] = [...(response.headers['set-cookie'] ?? []), ...flowCookies(challenge, '', 0)]
+    response.headers['set-cookie'] = [
+      ...(response.headers['set-cookie'] ?? []),
+      flowCookie(this.submitPath, challenge, '', 0),
+    ]
     return response
   }
 
@@ -123,15 +109,24 @@ class AuthCenter {
   }
 }
 
-const authCenterService = defineService('authCenter', {
-  inject: ['ioredis'],
-  setup: ctx => new AuthCenter(new RedisWebAuthorizationStore(ctx.ioredis)),
-})
+export function createAuthCenterService({
+  createWebAdapter,
+  submitPath,
+}: {
+  createWebAdapter(store: RedisWebAuthorizationStore): ConstructorParameters<typeof AuthCenter>[1]
+  submitPath: string
+}) {
+  return defineService('authCenter', {
+    inject: ['ioredis'],
+    setup(ctx) {
+      const store = new RedisWebAuthorizationStore(ctx.ioredis)
+      return new AuthCenter(store, createWebAdapter(store), submitPath)
+    },
+  })
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    readonly authCenter: InferService<typeof authCenterService>
+    readonly authCenter: InferService<ReturnType<typeof createAuthCenterService>>
   }
 }
-
-export { authCenterService }

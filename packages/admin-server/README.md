@@ -21,10 +21,10 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 ## 控制台和子服务视图
 
 - Admin 在 Micro 入口启动后向 Gateway 的前台导航发布 `control` 的「后台管理」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Gateway 暂时不可用时，Admin 启动后继续等待并重试发布。
-- `/control/overview` 直达 `control` 的 `overview` RPC，由 `src/controllers/overview.rpc.ts` 返回外壳构建目标。Admin 输出 Flight 时读取控制台导航。Gateway 从自己的构建清单挂载同一份产物。
-- 业务服务的后台页面仍通过 `/control/{namespace}/{...paths}` 访问。Gateway 读取 Admin 的导航快照，确认已启用该服务，再按剩余路径调用目标服务的文件 RPC。例如 `/control/blog/posts/drafts` 对应 `blog` 的 `posts.drafts` 方法。
-- 至少发布一个导航条目即启用对应子服务，空快照停用入口。空路径条目保留在快照中，导航只显示指向具体管理页面的条目。
-- Gateway 组合 Admin 外壳和子服务视图，按实际提供方渲染。业务服务负责资源权限，并可重定向到自身 `/control/{namespace}/{...paths}` 下的具体页面。
+- `/control/overview` 直达 `control` 的 `overview` RPC，由 `src/controllers/overview.rpc.ts` 声明为 HOM Controller 并返回外壳构建目标。Admin 输出 Flight 时读取控制台导航。Gateway 从自己的构建清单挂载同一份产物。
+- 控制台使用共享 UI 的侧栏、面包屑和折叠组件，桌面侧栏可收起为图标栏，窄屏使用抽屉。已发布的导航按服务提供的组名和顺序呈现，总览的正文区域留空。 [布局参考](https://ui.shadcn.com/view/new-york-v4/sidebar-07)
+- 控制台把导航条目渲染为发布服务的页面地址。例如 `blog` 发布 `posts/drafts` 时，链接为 `/blog/posts/drafts`，Gateway 直接调用 `blog` 的 `posts.drafts` RPC。
+- 空快照撤回该服务的导航条目。业务服务负责判断具体资源的访问权限。
 
 ### 构建外壳
 
@@ -36,4 +36,4 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 ## 验证
 
-在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、`overview` RPC 和外壳的 RSC 流式输出。后台委派从 Gateway 的 HTTP 集成测试验证。
+在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、`overview` RPC 和外壳输出的服务页面链接。

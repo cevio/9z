@@ -1,30 +1,28 @@
-import type { AuthorizationResponse } from '@9z/auth-center-server/protocol'
+import type { AuthorizationResponse } from '@9z/auth-center-shared'
 import {
-  decodeHomRequest,
+  definePublicHOMController,
   encodeHomResponse,
   encodeViewResolution,
   type FieldValues,
   type HomRequest,
   type JsonValue,
+  type ViewRequest,
   type ViewResolution,
 } from '@9z/gateway-shared'
-import type { MicroControllerModule } from '@ainess/micro/controllers'
 import type { ModelCall } from '@ainess/model'
-import { RpcError, RpcMode } from '@ainess/rpc'
+import { RpcMode } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { ZodError } from 'zod'
 import { AuthorizationCallError } from '../clients/authorization-client.js'
 import { AccountError } from '../models/account.model.js'
-import { userCenter } from '../protocol/namespace.js'
 import type {} from '../services/account-view.service.js'
-import type AccountPage from '../views/account-page.js'
+import { userCenter, type UserCenterPage } from '@9z/user-center-shared'
 
-type Page = Parameters<typeof AccountPage>[0]['input']['page']
 type AccountCall = ModelCall<null> & { signal: AbortSignal }
 type SubmitForm = (ctx: Context, request: HomRequest, call: AccountCall) => Promise<Uint8Array>
 type ResolvePage = (
   ctx: Context,
-  request: HomRequest,
+  request: ViewRequest,
   returnTo: string,
   signal: AbortSignal,
 ) => Promise<ViewResolution | undefined>
@@ -42,31 +40,16 @@ export function isEmailOnlyRequest(body: unknown) {
   return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && Object.hasOwn(body, 'email')
 }
 
-function readRequest(data: Uint8Array) {
-  try {
-    return decodeHomRequest(data)
-  } catch (cause) {
-    throw new RpcError('INVALID_ARGUMENT', 'Invalid user center request', { cause })
-  }
-}
-
-export function accountRoute(
-  page: Page,
-  title: string,
-  submit: SubmitForm,
-  resolvePage?: ResolvePage,
-): MicroControllerModule {
-  return ctx => ({
+export function accountRoute(page: UserCenterPage, title: string, submit: SubmitForm, resolvePage?: ResolvePage) {
+  return definePublicHOMController(ctx => ({
     mode: RpcMode.Unary,
-    async handle({ data, signal }) {
+    async handle({ data: request, signal }) {
       signal.throwIfAborted()
-      const request = readRequest(data)
-      const api = request.requestTarget.startsWith('/-/')
       if (request.namespace !== userCenter || request.path !== page) {
-        return api ? respond(404, { error: '页面不存在。' }) : encodeViewResolution({ status: 404 })
+        return request.kind === 'hom' ? respond(404, { error: '页面不存在。' }) : encodeViewResolution({ status: 404 })
       }
 
-      if (!api) {
+      if (request.kind === 'view') {
         if (request.method !== 'GET' && request.method !== 'HEAD') return encodeViewResolution({ status: 404 })
         const returnTo = request.rawQuery.returnTo?.[0] ?? ''
         const resolution = await resolvePage?.(ctx, request, returnTo, signal)
@@ -88,7 +71,11 @@ export function accountRoute(
           return respond(status, { error: message, ...(code && { code }) })
         }
         if (error instanceof AccountError) {
-          return respond(error.status, { error: error.message, ...(error.field && { field: error.field }) })
+          return respond(
+            error.status,
+            { error: error.message, ...(error.field && { field: error.field }) },
+            error.retryAfter === undefined ? undefined : { 'retry-after': [String(error.retryAfter)] },
+          )
         }
         if (error instanceof ZodError) {
           const field = error.issues[0]?.path[0]
@@ -97,5 +84,5 @@ export function accountRoute(
         throw error
       }
     },
-  })
+  }))
 }

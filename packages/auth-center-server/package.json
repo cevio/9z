@@ -14,8 +14,9 @@
     "dist/adapters/**/*.js",
     "dist/controllers/**/*.js",
     "dist/http/**/*.js",
+    "dist/http/authorization-start.d.ts",
     "dist/models/**/*.js",
-    "dist/protocol",
+    "dist/protocol/authorization-error.js",
     "dist/services/**/*.js",
     "dist/stores/**/*.js",
     "dist/views/rsc-publication.js",
@@ -29,14 +30,6 @@
     ".": {
       "types": "./dist/app.d.ts",
       "default": "./dist/app.js"
-    },
-    "./protocol": {
-      "types": "./dist/protocol/authorization-protocol.d.ts",
-      "default": "./dist/protocol/authorization-protocol.js"
-    },
-    "./scene": {
-      "types": "./dist/protocol/authorization-scene.d.ts",
-      "default": "./dist/protocol/authorization-scene.js"
     }
   },
   "scripts": {
@@ -47,7 +40,11 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/auth-center-shared": "workspace:*",
+    "@9z/user-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/rsc-shared": "workspace:*",
+    "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
@@ -59,7 +56,6 @@
     "@ainess/rpc": "4.0.0",
     "@ainess/rsc": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
-    "commander": "15.1.0",
     "ioredis": "6.1.1",
     "lucide-react": "1.89.0",
     "react": "19.3.1",

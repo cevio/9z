@@ -7,7 +7,8 @@
   "scripts": {
     "lint": "biome check --error-on-warnings .",
     "format": "biome format --write .",
-    "build": "pnpm -r run --if-present build && pnpm --filter @9z/gateway-server run build:rsc-mounts",
+    "build": "pnpm -r run --if-present build && pnpm run build:rsc-mounts",
+    "build:rsc-mounts": "node packages/gateway-server/scripts/build-rsc-mounts.ts packages/admin-server/dist/rsc-publication.json packages/auth-center-server/dist/rsc-publication.json packages/user-center-server/dist/rsc-publication.json",
     "typecheck": "pnpm -r run --if-present typecheck",
     "test": "pnpm run lint && pnpm run build && pnpm run typecheck && pnpm -r run --if-present test"
   },

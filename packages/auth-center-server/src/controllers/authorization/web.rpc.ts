@@ -6,7 +6,7 @@ import {
   decodeAuthorizationCommand,
   encodeAuthorizationFailure,
   encodeAuthorizationResult,
-} from '../../protocol/authorization-protocol.js'
+} from '@9z/auth-center-shared'
 
 const web: MicroControllerModule = ctx => ({
   mode: RpcMode.Unary,

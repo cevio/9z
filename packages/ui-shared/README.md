@@ -11,10 +11,16 @@
 | `@9z/ui-shared/textarea` | `Textarea` |
 | `@9z/ui-shared/field` | `FieldGroup`、`Field`、`FieldLabel`、`FieldDescription`、`FieldError` |
 | `@9z/ui-shared/alert` | `Alert`、`AlertTitle`、`AlertDescription`、`AlertAction` |
+| `@9z/ui-shared/breadcrumb` | `Breadcrumb`、`BreadcrumbList`、`BreadcrumbItem`、`BreadcrumbLink`、`BreadcrumbPage`、`BreadcrumbSeparator` |
+| `@9z/ui-shared/collapsible` | `Collapsible`、`CollapsibleTrigger`、`CollapsibleContent` |
+| `@9z/ui-shared/separator` | `Separator` |
+| `@9z/ui-shared/sheet` | `Sheet`、`SheetContent`、`SheetTitle`、`SheetClose` |
+| `@9z/ui-shared/sidebar` | `SidebarProvider`、`Sidebar`、`SidebarTrigger`、`useSidebar` |
+| `@9z/ui-shared/tailwind.css` | 站点使用的 Tailwind v4 层、utilities 和共享主题 |
 | `@9z/ui-shared/theme.css` | Tailwind v4 的主题输入 |
 | `@9z/ui-shared/build-tailwind` | 供服务构建脚本调用的 `buildTailwind({ root, input, output })` |
 
-在消费页面的 Tailwind 样式中加入 `@import '@9z/ui-shared/theme.css';`，并为使用共享颜色的区域设置 `data-ui-theme="site"`。主题会让 Tailwind 扫描包里构建后的组件样式。消费页面负责加载 Tailwind utilities、注册自己的源码目录并选择是否加载 Preflight。React 和 React DOM 使用宿主版本。
+在消费页面的 Tailwind 样式中加入 `@import '@9z/ui-shared/tailwind.css';`，用 `@source` 注册本包的页面源码，并为使用共享颜色的区域设置 `data-ui-theme="site"`。共享入口扫描包里构建后的组件样式，并沿用站点禁用 Preflight 的设置。React 和 React DOM 使用宿主版本。
 
 `buildTailwind()` 使用消费包开发依赖中的 `@tailwindcss/cli`。`root` 为消费包的绝对目录，`input` 和 `output` 可使用该目录下的相对路径。工具会创建输出目录并生成压缩后的样式表。
 

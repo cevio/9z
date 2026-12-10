@@ -1,7 +1,8 @@
-@layer theme, base, components, utilities;
-
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@import "@9z/ui-shared/theme.css";
+@import "@9z/ui-shared/tailwind.css";
 
 @source "./";
+@source "../../node_modules/@9z/admin-shared/dist/layout.js";
+
+body:has([data-site-layout="control"]) {
+  margin: 0;
+}

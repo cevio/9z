@@ -14,7 +14,7 @@ export function ButtonLink({
   return (
     <a
       data-slot="button-link"
-      className={cn(buttonVariants({ variant, size }), 'no-underline', className)}
+      className={cn('text-inherit no-underline', buttonVariants({ variant, size }), className)}
       {...props}
     />
   )

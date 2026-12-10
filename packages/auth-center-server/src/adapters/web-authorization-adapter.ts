@@ -1,20 +1,17 @@
-import { AuthorizationError } from '../protocol/authorization-error.js'
-import { authContinueLocation, authContinuePath } from '../protocol/authorization-protocol.js'
-import { AuthorizationScene, authStartPath } from '../protocol/authorization-scene.js'
-import { WEB_FLOW_AGE } from '../stores/web-store.js'
+import type { AuthorizationResponse, VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
+import { AuthorizationScene, authContinueLocation, authContinuePath, authStartPath } from '@9z/auth-center-shared/scene'
+import { normalizeGatewayViewPath } from '@9z/gateway-shared/paths'
+import { AuthorizationError, expiredLogin } from '../protocol/authorization-error.js'
+import { type RedisWebAuthorizationStore, WEB_FLOW_AGE } from '../stores/web-store.js'
 import {
   type AuthorizationRequest,
-  type AuthorizationResponse,
   BaseAuthorizationAdapter,
   type CheckDecision,
-  type ExecutionResult,
   type ResponseParts,
-  type VerifiedIdentity,
 } from './base-authorization-adapter.js'
 
 const localOrigin = 'https://website.invalid'
 export const sessionCookieName = '__Host-9z_session'
-const flowCookiePaths = ['/-/api/user-center', '/-/user-center']
 export const flowCookieName = (challenge: string) => `__Secure-9z_flow-${challenge}`
 
 export function readCookie(headers: Headers, name: string) {
@@ -26,10 +23,8 @@ export function readCookie(headers: Headers, name: string) {
     ?.slice(prefix.length)
 }
 
-export function flowCookies(challenge: string, value: string, age = WEB_FLOW_AGE) {
-  return flowCookiePaths.map(
-    path => `${flowCookieName(challenge)}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`,
-  )
+export function flowCookie(path: string, challenge: string, value: string, age = WEB_FLOW_AGE) {
+  return `${flowCookieName(challenge)}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`
 }
 
 function sessionCookie(token: string, age: number) {
@@ -38,11 +33,19 @@ function sessionCookie(token: string, age: number) {
 
 type WebParams = { returnTo: string }
 type WebState = { params: WebParams; identity: VerifiedIdentity | null }
-type WebResult = ExecutionResult<AuthorizationScene.Web>
+type WebCommand = { kind: AuthorizationScene.Web; data: WebParams }
+type WebResult = { returnTo: string; session?: { token: string; maxAge: number } }
+type WebResponse = Pick<AuthorizationResponse, 'body' | 'view'>
+type WebAuthorizationContext =
+  | { identity: VerifiedIdentity; flow: null }
+  | { identity: VerifiedLoginProof; flow: { id: string; proof: string } }
+type WebAuthorizationServices = Pick<RedisWebAuthorizationStore, 'findSession' | 'revokeSession'> & {
+  execute(command: WebCommand, context: WebAuthorizationContext): Promise<WebResult>
+}
 
 const maximumReturnToLength = 2048
 
-function normalizeWebParams(input: unknown, intent: 'login' | 'logout'): WebParams {
+function normalizeWebParams(input: unknown, loginPath?: string): WebParams {
   if (input === undefined) return { returnTo: '/' }
   if (
     typeof input !== 'object' ||
@@ -66,8 +69,8 @@ function normalizeWebParams(input: unknown, intent: 'login' | 'logout'): WebPara
   if (target.origin !== localOrigin || target.pathname.startsWith('//')) {
     throw new AuthorizationError(400, '跳转地址必须是站内路径。')
   }
-  const route = target.pathname.replace(/^\/~\//u, '/').replace(/\/+$/u, '')
-  if (intent === 'login' && (route === '/user-center/login' || route === authContinuePath || route === authStartPath)) {
+  const route = normalizeGatewayViewPath(target.pathname)
+  if (loginPath && (route === loginPath || route === authContinuePath || route === authStartPath)) {
     return { returnTo: '/' }
   }
   const canonical = target.pathname + target.search + target.hash
@@ -79,10 +82,24 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
   WebState,
   WebParams,
   AuthorizationScene.Web,
-  WebResult
+  WebCommand,
+  WebAuthorizationContext,
+  WebResult,
+  WebResult,
+  WebResponse
 > {
+  private readonly loginPath: string
+
+  constructor(
+    private readonly services: WebAuthorizationServices,
+    loginPath: string,
+  ) {
+    super((command, context) => services.execute(command, context))
+    this.loginPath = normalizeGatewayViewPath(loginPath)
+  }
+
   async logout({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<AuthorizationResponse> {
-    const { returnTo } = normalizeWebParams(params, 'logout')
+    const { returnTo } = normalizeWebParams(params)
     const token = readCookie(headers, sessionCookieName)
     if (token) await this.services.revokeSession(token)
     return {
@@ -93,7 +110,7 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
   }
 
   protected async checkState({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<WebState> {
-    const webParams = normalizeWebParams(params, 'login')
+    const webParams = normalizeWebParams(params, this.loginPath)
     const token = readCookie(headers, sessionCookieName)
     const identity = token ? await this.services.findSession(token) : null
     return { params: webParams, identity }
@@ -107,15 +124,32 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
     return { kind: AuthorizationScene.Web, data: params } as const
   }
 
-  protected applyReturn(_params: WebParams, result: ExecutionResult<AuthorizationScene.Web>): WebResult {
+  protected applyReturn(_params: WebParams, result: WebResult): WebResult {
     return result
   }
 
-  protected responseReturn({ returnTo, session }: WebResult): ResponseParts {
+  protected responseReturn({ returnTo, session }: WebResult): ResponseParts<WebResponse> {
     return {
       body: { ok: true, redirectTo: authContinueLocation(returnTo) },
       view: { href: returnTo },
       ...(session && { headers: { 'set-cookie': [sessionCookie(session.token, session.maxAge)] } }),
     }
   }
+}
+
+export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore, loginPath: string) {
+  return new WebAuthorizationAdapter(
+    {
+      findSession: token => store.findSession(token),
+      revokeSession: token => store.revokeSession(token),
+      async execute({ data }, { identity, flow }) {
+        if (!flow) return { returnTo: data.returnTo }
+        const session = await store.finish(flow.id, flow.proof, identity)
+        if (!session) throw expiredLogin()
+        const { returnTo, token, maxAge } = session
+        return { returnTo, session: { token, maxAge } }
+      },
+    },
+    loginPath,
+  )
 }

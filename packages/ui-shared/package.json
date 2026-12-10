@@ -8,7 +8,8 @@
     "**/*.css"
   ],
   "files": [
-    "dist"
+    "dist",
+    "THIRD_PARTY_LICENSES.md"
   ],
   "exports": {
     "./button": {
@@ -39,21 +40,43 @@
       "types": "./dist/components/alert.d.ts",
       "default": "./dist/components/alert.js"
     },
+    "./breadcrumb": {
+      "types": "./dist/components/breadcrumb.d.ts",
+      "default": "./dist/components/breadcrumb.js"
+    },
+    "./collapsible": {
+      "types": "./dist/components/collapsible.d.ts",
+      "default": "./dist/components/collapsible.js"
+    },
+    "./separator": {
+      "types": "./dist/components/separator.d.ts",
+      "default": "./dist/components/separator.js"
+    },
+    "./sheet": {
+      "types": "./dist/components/sheet.d.ts",
+      "default": "./dist/components/sheet.js"
+    },
+    "./sidebar": {
+      "types": "./dist/components/sidebar.d.ts",
+      "default": "./dist/components/sidebar.js"
+    },
     "./build-tailwind": {
       "types": "./dist/build/tailwind.d.ts",
       "default": "./dist/build/tailwind.js"
     },
-    "./theme.css": "./dist/styles/theme.css"
+    "./theme.css": "./dist/styles/theme.css",
+    "./tailwind.css": "./dist/styles/tailwind.css"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"const fs = require('node:fs'); fs.mkdirSync('dist/styles', { recursive: true }); fs.copyFileSync('src/styles/theme.css', 'dist/styles/theme.css')\"",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/styles', 'dist/styles', { recursive: true })\"",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "class-variance-authority": "0.7.1",
-    "cn": "0.5.2"
+    "cn": "0.5.2",
+    "tailwindcss": "4.3.5"
   },
   "peerDependencies": {
     "react": "19.3.1",

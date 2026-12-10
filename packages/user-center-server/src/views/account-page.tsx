@@ -1,6 +1,7 @@
 'use client'
 
-import { AuthorizationScene, authStartLocation, loginChallengePattern } from '@9z/auth-center-server/scene'
+import { isLoginExpired } from '@9z/auth-center-shared/failure'
+import { AuthorizationScene, authStartLocation, loginChallengePattern } from '@9z/auth-center-shared/scene'
 import { Alert, AlertDescription } from '@9z/ui-shared/alert'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
@@ -8,14 +9,20 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z
 import { Input } from '@9z/ui-shared/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
 import { Textarea } from '@9z/ui-shared/textarea'
+import { type UserCenterPage, userCenterApiPath, userCenterPagePath } from '@9z/user-center-shared'
 import Eye from 'lucide-react/icons/eye'
 import EyeOff from 'lucide-react/icons/eye-off'
 import type { ComponentProps, FormEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  normalizeAccountEmail,
+  verificationCodeLength,
+  verificationCodeMessage,
+  verificationCodePattern,
+} from '../protocol/account-rules.js'
 import './account-utilities.css'
 import './account.css'
 
-type AccountRoute = 'login' | 'register' | 'profile' | 'forgot-password'
 type AccountPayload = Record<string, string>
 type RequestAction = 'check' | 'send' | 'save'
 type AuthorizationResponse = { loginRequired?: boolean; loginChallenge?: string; redirectTo?: string }
@@ -32,13 +39,14 @@ type RequestOptions = {
   isCurrent?: () => boolean
   profileTag?: string
   onError?: (status: number, code?: string) => void
+  onRetryAfter?: (seconds: number) => void
 }
 type AccountViewProps = { returnTo: string }
 
-const loginPath = '/user-center/login'
-const registerPath = '/user-center/register'
-const profilePath = '/user-center/profile'
-const forgotPath = '/user-center/forgot-password'
+const loginPath = userCenterPagePath('login')
+const registerPath = userCenterPagePath('register')
+const profilePath = userCenterPagePath('profile')
+const forgotPath = userCenterPagePath('forgot-password')
 const requestError = '暂时无法完成操作，请稍后重试。'
 
 function accountLink(path: string, returnTo: string, loginChallenge?: string) {
@@ -64,10 +72,6 @@ function formValues(form: HTMLFormElement) {
   return (name: string) => String(values.get(name) ?? '')
 }
 
-function normalizedEmail(email: string) {
-  return email.trim().toLowerCase()
-}
-
 function inputError(input: HTMLInputElement | HTMLTextAreaElement) {
   const value = input.name === 'password' || input.name === 'confirmation' ? input.value : input.value.trim()
   if (input.required && !value) {
@@ -76,11 +80,11 @@ function inputError(input: HTMLInputElement | HTMLTextAreaElement) {
   if (input.validity.typeMismatch) {
     return input.type === 'email' ? '请输入有效的邮箱地址。' : '请输入有效的网址。'
   }
-  if (input.validity.patternMismatch) return '请输入 6 位数字验证码。'
+  if (input.validity.patternMismatch) return verificationCodeMessage
   return ''
 }
 
-function useAccountRequest(route: AccountRoute) {
+function useAccountRequest(route: UserCenterPage) {
   const busy = useRef(false)
   const [ready, setReady] = useState(false)
   const [pending, setPending] = useState<RequestAction | null>(null)
@@ -120,7 +124,7 @@ function useAccountRequest(route: AccountRoute) {
       setPending(action)
       setError(null)
       try {
-        const response = await fetch(`/-/api/user-center/${route}`, {
+        const response = await fetch(userCenterApiPath(route), {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -130,6 +134,10 @@ function useAccountRequest(route: AccountRoute) {
         })
         const body = (await response.json().catch(() => null)) as AccountResponse | null
         if (options.isCurrent?.() === false) return
+        if (options.onRetryAfter) {
+          const retryAfter = Number(response.headers.get('retry-after'))
+          if (Number.isSafeInteger(retryAfter) && retryAfter > 0) options.onRetryAfter(retryAfter)
+        }
         if (response.ok && body?.ok === true) {
           return {
             ok: true,
@@ -171,27 +179,28 @@ function useAccountRequest(route: AccountRoute) {
 }
 
 function useResendCooldown() {
-  const [deadline, setDeadline] = useState(0)
+  const [retryWindow, setRetryWindow] = useState<{ email: string; deadline: number } | null>(null)
   const [seconds, setSeconds] = useState(0)
 
   useEffect(() => {
-    if (!deadline) return
+    if (!retryWindow) return
     const interval = window.setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      const remaining = Math.max(0, Math.ceil((retryWindow.deadline - Date.now()) / 1000))
       setSeconds(remaining)
       if (!remaining) window.clearInterval(interval)
     }, 250)
     return () => window.clearInterval(interval)
-  }, [deadline])
+  }, [retryWindow])
 
   return {
     seconds,
-    start() {
-      setDeadline(Date.now() + 60_000)
-      setSeconds(60)
+    start(email: string, seconds: number) {
+      setRetryWindow({ email, deadline: Date.now() + seconds * 1000 })
+      setSeconds(seconds)
     },
-    clear() {
-      setDeadline(0)
+    clear(unlessEmail?: string) {
+      if (!retryWindow || retryWindow.email === unlessEmail) return
+      setRetryWindow(null)
       setSeconds(0)
     },
   }
@@ -338,10 +347,10 @@ function CodeField(props: Pick<InputProps, 'id' | 'action' | 'error' | 'note' | 
       name="code"
       label="邮箱验证码"
       inputMode="numeric"
-      pattern="[0-9]{6}"
-      maxLength={6}
+      pattern={verificationCodePattern}
+      maxLength={verificationCodeLength}
       autoComplete="one-time-code"
-      placeholder="输入 6 位验证码"
+      placeholder={`输入 ${verificationCodeLength} 位验证码`}
       required
       {...props}
     />
@@ -475,7 +484,7 @@ function Login({ returnTo }: AccountViewProps) {
     const currentForm = event.currentTarget
     if (!request.check(currentForm)) return
     const value = formValues(currentForm)
-    const email = normalizedEmail(value('email'))
+    const email = normalizeAccountEmail(value('email'))
     const password = value('password')
     const result = await run(
       currentForm,
@@ -485,11 +494,13 @@ function Login({ returnTo }: AccountViewProps) {
         isCurrent() {
           const current = formValues(currentForm)
           return (
-            currentForm.isConnected && normalizedEmail(current('email')) === email && current('password') === password
+            currentForm.isConnected &&
+            normalizeAccountEmail(current('email')) === email &&
+            current('password') === password
           )
         },
         onError(status, code) {
-          if (status === 409 && code === 'login_expired') setFlow('expired')
+          if (isLoginExpired(status, code)) setFlow('expired')
         },
       },
     )
@@ -565,17 +576,21 @@ function Register({ returnTo }: AccountViewProps) {
   async function send() {
     const currentForm = form.current
     if (!currentForm || !request.check(currentForm, 'email')) return
-    const email = normalizedEmail(formValues(currentForm)('email'))
-    if (!(await request.run(currentForm, 'send', { email }))) return
+    const email = normalizeAccountEmail(formValues(currentForm)('email'))
+    if (
+      !(await request.run(currentForm, 'send', { email }, { onRetryAfter: seconds => cooldown.start(email, seconds) }))
+    ) {
+      return
+    }
     setSentTo(email)
-    cooldown.start()
     code.current?.focus()
   }
 
   function changeEmail(value: string) {
-    if (sentTo && normalizedEmail(value) !== sentTo) {
+    const email = normalizeAccountEmail(value)
+    cooldown.clear(email)
+    if (sentTo && email !== sentTo) {
       setSentTo('')
-      cooldown.clear()
       if (code.current) code.current.value = ''
     }
   }
@@ -585,7 +600,7 @@ function Register({ returnTo }: AccountViewProps) {
     const currentForm = event.currentTarget
     if (!request.check(currentForm)) return
     const value = formValues(currentForm)
-    const email = normalizedEmail(value('email'))
+    const email = normalizeAccountEmail(value('email'))
     const result = await request.run(currentForm, 'save', { email, password: value('password'), code: value('code') })
     if (result) openProfile(returnTo, result.profileTag)
   }
@@ -775,11 +790,20 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
     event.preventDefault()
     const form = event.currentTarget
     if (!request.check(form)) return
-    const address = normalizedEmail(formValues(form)('email'))
+    const address = normalizeAccountEmail(formValues(form)('email'))
     setAttemptedAddress(address)
-    if (!(await request.run(form, 'send', { email: address }))) return
+    if (cooldown.seconds > 0) return
+    if (
+      !(await request.run(
+        form,
+        'send',
+        { email: address },
+        { onRetryAfter: seconds => cooldown.start(address, seconds) },
+      ))
+    ) {
+      return
+    }
     showReset(address)
-    cooldown.start()
   }
 
   function showReset(address: string) {
@@ -791,7 +815,7 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
     const input = emailInput.current
     const form = input?.form
     if (!input || !form || !request.check(form)) return
-    if (normalizedEmail(input.value) !== attemptedAddress) {
+    if (normalizeAccountEmail(input.value) !== attemptedAddress) {
       request.reject(form, '邮箱已更改，请重新发送验证码。', 'email')
       return
     }
@@ -800,8 +824,15 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
   }
 
   async function resend() {
-    if (resetForm.current && (await request.run(resetForm.current, 'send', { email }))) {
-      cooldown.start()
+    if (
+      resetForm.current &&
+      (await request.run(
+        resetForm.current,
+        'send',
+        { email },
+        { onRetryAfter: seconds => cooldown.start(email, seconds) },
+      ))
+    ) {
       codeInput.current?.focus()
     }
   }
@@ -859,6 +890,7 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
                 label="注册邮箱"
                 defaultValue={email}
                 readOnly={request.pending !== null}
+                onChange={event => cooldown.clear(normalizeAccountEmail(event.currentTarget.value))}
                 error={request.fieldError('email')}
               />
               <FormError message={request.formError} />
@@ -866,9 +898,13 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
                 className={actionLayout}
                 size="lg"
                 type="submit"
-                disabled={!request.ready || request.pending !== null}
+                disabled={!request.ready || request.pending !== null || cooldown.seconds > 0}
               >
-                {request.pending === 'send' ? '发送中…' : '发送验证码'}
+                {request.pending === 'send'
+                  ? '发送中…'
+                  : cooldown.seconds > 0
+                    ? `${cooldown.seconds} 秒后重发`
+                    : '发送验证码'}
               </Button>
               {canEnterCode && (
                 <Button variant="link" type="button" onClick={enterReceivedCode}>
@@ -967,7 +1003,7 @@ const views = {
   'forgot-password': ForgotPassword,
 }
 
-export default function AccountPage({ input }: { input: AccountViewProps & { page: AccountRoute } }) {
+export default function AccountPage({ input }: { input: AccountViewProps & { page: UserCenterPage } }) {
   const { page, returnTo } = input
   const View = views[page]
   return (

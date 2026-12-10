@@ -10,7 +10,7 @@ import {
   decodeAuthorizationCommand,
   encodeAuthorizationFailure,
   encodeAuthorizationResult,
-} from '@9z/auth-center-server/protocol'
+} from '@9z/auth-center-shared'
 import { decodeHomResponse, encodeHomRequest } from '@9z/gateway-shared'
 import { defineService } from '@ainess/framework'
 import { models } from '@ainess/model'
@@ -217,6 +217,55 @@ test('verification already delivered stays active when its caller cancels', redi
   assert.match((await redis.hget(key, 'digest')) ?? '', /^[a-f0-9]{64}$/u)
 })
 
+test('verification delivery and throttling report the Redis retry window', redisTestOptions, async t => {
+  const email = 'retry-window@example.test'
+  const { account, redis } = await startAccountModel(t, { existsBy: async () => false })
+  const send = () => account.sendRegistrationCode({ email }, { caller: null })
+  assert.equal(await send(), 60)
+  const key = `9z:user-center:code:register:${createHash('sha256').update(email).digest('hex')}`
+  const [seconds, micros] = await redis.time()
+  await redis.hset(key, 'nextSend', Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) + 3500)
+  await assert.rejects(send(), error => {
+    assert.ok(error instanceof AccountError)
+    assert.equal(error.status, 429)
+    assert.ok(error.retryAfter !== undefined && error.retryAfter > 0 && error.retryAfter <= 4)
+    return true
+  })
+})
+
+test('verification delivery reports the remaining window after the mail is sent', redisTestOptions, async t => {
+  const email = 'delayed-delivery@example.test'
+  const key = `9z:user-center:code:register:${createHash('sha256').update(email).digest('hex')}`
+  const { account, redis } = await startAccountModel(t, { existsBy: async () => false }, async () => {
+    const [seconds, micros] = await redis.time()
+    await redis.hset(key, 'nextSend', Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) + 3500)
+  })
+  const retryAfter = await account.sendRegistrationCode({ email }, { caller: null })
+  assert.ok(retryAfter > 0 && retryAfter <= 4, `The remaining wait was ${retryAfter} seconds`)
+})
+
+test(
+  'the password reset acknowledgement uses the same wait for known and unknown emails',
+  redisTestOptions,
+  async t => {
+    const email = 'known-reset@example.test'
+    const key = `9z:user-center:code:reset:${createHash('sha256').update(email).digest('hex')}`
+    const repository = { existsBy: async (input: { email: string }) => input.email === email }
+    const { account, redis } = await startAccountModel(t, repository, async () => {
+      const [seconds, micros] = await redis.time()
+      await redis.hset(key, 'nextSend', Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) + 3500)
+    })
+    const unknownWait = await account.sendResetCode({ email: 'unknown-reset@example.test' }, { caller: null })
+    assert.equal(await account.sendResetCode({ email }, { caller: null }), unknownWait)
+    await assert.rejects(account.sendResetCode({ email }, { caller: null }), error => {
+      assert.ok(error instanceof AccountError)
+      assert.equal(error.status, 429)
+      assert.ok(error.retryAfter !== undefined && error.retryAfter > 0 && error.retryAfter <= 4)
+      return true
+    })
+  },
+)
+
 test(
   'an older password reset cannot overwrite a newer reset after its Redis claim expires',
   redisTestOptions,
@@ -326,7 +375,8 @@ test('profile completion preserves the saved result when authorization cannot co
     namespace: 'user-center',
     path: 'profile',
     method: 'POST',
-    requestTarget: '/-/api/user-center/profile',
+    // The input kind from the Gateway selects the response, independently of the original URL.
+    requestTarget: '/user-center/profile',
     requestId: 'profile-continuation',
     rawQuery: {},
     headers: {

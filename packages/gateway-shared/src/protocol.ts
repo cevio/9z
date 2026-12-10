@@ -1,4 +1,5 @@
 import type { RpcCallOptions } from '@ainess/rpc'
+import { isRscIdentifier } from '@ainess/rsc/manifest'
 import { z } from 'zod'
 
 const utf8 = new TextDecoder('utf-8', { fatal: true })
@@ -29,6 +30,10 @@ const json = z.json()
 export type JsonValue = z.infer<typeof json>
 export type FieldValues = Record<string, string[]>
 
+export function joinCookieHeaders(values?: readonly string[]): string {
+  return values?.join('; ') ?? ''
+}
+
 // Returning the input preserves literal JSON keys such as "__proto__".
 const jsonValue = z.custom<JsonValue>(value => json.safeParse(value).success)
 export const namespaceSchema = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/u)
@@ -56,7 +61,6 @@ const request = {
   requestId: z.string().min(1),
 }
 
-export const homMethod = 'hom.request'
 // biome-ignore lint/suspicious/noControlCharactersInRegex: File keys must use portable path components.
 const uploadKeySegment = /^[^<>:"\\|?*\u0000-\u001f\u007f]+$/u
 const deviceName = /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³])(?:\.|$)/iu
@@ -80,12 +84,14 @@ const uploadFile = z.strictObject({
 const upload = z.strictObject({ fields: fieldValues, files: z.array(uploadFile) })
 
 export type UploadRef = z.infer<typeof uploadFile>
-export type HomRequest = ViewRequest &
+export type ViewRequestInput = Omit<ViewRequest, 'kind'>
+export type HomRequestInput = ViewRequestInput &
   ({ body?: JsonValue; upload?: never } | { body?: never; upload: z.infer<typeof upload> })
+export type HomRequest = HomRequestInput & { kind: 'hom' }
 
 export const homRequestSchema: z.ZodType<HomRequest> = z.union([
-  z.strictObject({ ...request, body: jsonValue.optional() }),
-  z.strictObject({ ...request, upload }),
+  z.strictObject({ kind: z.literal('hom'), ...request, body: jsonValue.optional() }),
+  z.strictObject({ kind: z.literal('hom'), ...request, upload }),
 ])
 
 export const homResponseSchema = z.strictObject({
@@ -95,19 +101,25 @@ export const homResponseSchema = z.strictObject({
 })
 
 export type HomResponse = z.infer<typeof homResponseSchema>
-export const { encode: encodeHomRequest, decode: decodeHomRequest } = codec(homRequestSchema)
+const homRequestCodec = codec(homRequestSchema)
+export const decodeHomRequest = homRequestCodec.decode
+export function encodeHomRequest(request: HomRequestInput) {
+  return homRequestCodec.encode({ ...request, kind: 'hom' })
+}
 export const { encode: encodeHomResponse, decode: decodeHomResponse } = codec(homResponseSchema)
 
-const rscId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u)
+const rscId = z.string().refine(isRscIdentifier, 'Expected an RSC identifier')
 export const viewTargetSchema = z.strictObject({ moduleId: rscId, buildId: rscId, entryId: rscId })
 const viewSlot = z.strictObject({
   target: viewTargetSchema,
-  service: namespaceSchema.optional(),
   input: jsonValue.optional(),
   context: jsonValue.optional(),
 })
 
-export const viewRequestSchema = z.strictObject(request)
+export const viewRequestSchema = z.strictObject({ kind: z.literal('view'), ...request })
+const gatewayRequestSchema = z.union([viewRequestSchema, homRequestSchema])
+export type GatewayRequest = z.infer<typeof gatewayRequestSchema>
+export const decodeGatewayRequest = codec(gatewayRequestSchema).decode
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject controls in HTTP Location values.
 const redirectLocationPattern = /^[^\u0000-\u001f\u007f]+$/u
 
@@ -116,7 +128,6 @@ export const viewResolutionSchema = z.union([
     status: z.literal(200),
     slots: z.array(viewSlot),
     title: z.string().optional(),
-    layout: z.literal('control').optional(),
   }),
   z.strictObject({ status: z.literal(400) }),
   z.strictObject({ status: z.literal(404) }),
@@ -136,7 +147,11 @@ export type ViewTarget = z.infer<typeof viewTargetSchema>
 export type ViewRequest = z.infer<typeof viewRequestSchema>
 export type ViewSlot = z.infer<typeof viewSlot>
 export type ViewResolution = z.infer<typeof viewResolutionSchema>
-export const { encode: encodeViewRequest, decode: decodeViewRequest } = codec(viewRequestSchema)
+const viewRequestCodec = codec(viewRequestSchema)
+export const decodeViewRequest = viewRequestCodec.decode
+export function encodeViewRequest(request: ViewRequestInput) {
+  return viewRequestCodec.encode({ ...request, kind: 'view' })
+}
 export const { encode: encodeViewResolution, decode: decodeViewResolution } = codec(viewResolutionSchema)
 
 export const frontNavigationService = 'gateway'

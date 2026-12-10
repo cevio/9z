@@ -2,6 +2,7 @@ import { readConfigValue, subscribeConfig } from '@ainess/config-center-client'
 import { defineService, type InferService } from '@ainess/framework'
 import { createTransport } from 'nodemailer'
 import { z } from 'zod'
+import { userCenter } from '@9z/user-center-shared'
 
 const smtpConfigSchema = z
   .strictObject({
@@ -19,15 +20,14 @@ const smtpConfigSchema = z
     return z.NEVER
   })
 
-const namespace = 'user-center'
 const smtpPath = ['smtp']
 const subjects = { register: '注册验证码', reset: '找回密码验证码' }
 
 const service = defineService(
   'userCenterMail',
   subscribeConfig({
-    subscriptions: [{ namespace, paths: [smtpPath] }],
-    parse: snapshot => smtpConfigSchema.parse(readConfigValue(snapshot, namespace, smtpPath)),
+    subscriptions: [{ namespace: userCenter, paths: [smtpPath] }],
+    parse: snapshot => smtpConfigSchema.parse(readConfigValue(snapshot, userCenter, smtpPath)),
     setup(ctx, { config }) {
       const { host, port, tls, from, auth } = config.initial
       const lifetime = new AbortController()

@@ -16,9 +16,11 @@ import {
 import {
   decodeFrontNavigation,
   decodeViewResolution,
+  encodeHomRequest,
   encodeViewRequest,
   frontNavigationPublishMethod,
   type FrontNavigation,
+  listPublicHOMMethods,
   type ViewSlot,
 } from '@9z/gateway-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
@@ -59,10 +61,6 @@ test('control serves overview through its file RPC and shares navigation across 
 
   const registry = await RegistryServer.listen({ host: '127.0.0.1', port: 0 })
   cleanup.defer(() => registry.close())
-  await writeFile(
-    join(directory, 'control.config.yaml'),
-    JSON.stringify({ web: { shellDirectory: join(directory, 'retired-shell') } }),
-  )
   await writeFile(join(directory, 'redis.config.yaml'), `path: ${JSON.stringify(socket)}\n`)
   const config = await ConfigCenterServer.listen({ directory, registry: registry.address, host: '127.0.0.1' })
   cleanup.defer(() => config.close())
@@ -101,7 +99,7 @@ test('control serves overview through its file RPC and shares navigation across 
   assert.equal(published[0].entries[0].title, '后台管理')
   assert.equal(published[0].entries[0].path, 'overview')
 
-  const overviewRequest = encodeViewRequest({
+  const overviewInput = {
     requestId: 'test',
     namespace: 'control',
     method: 'GET',
@@ -109,16 +107,21 @@ test('control serves overview through its file RPC and shares navigation across 
     requestTarget: '/control/overview?tag=a&tag=b',
     rawQuery: { tag: ['a', 'b'] },
     headers: {},
-  })
+  }
+  const overviewRequest = encodeViewRequest(overviewInput)
   const requestOverview = async () =>
     decodeViewResolution(await second.ctx.micro.request('control', 'overview', overviewRequest))
   await assert.rejects(second.ctx.micro.request('control', 'view.resolve', overviewRequest), { code: 'NOT_FOUND' })
+  await assert.rejects(second.ctx.micro.request('control', 'overview', encodeHomRequest(overviewInput)), {
+    code: 'NOT_FOUND',
+  })
+  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['overview'])
+  const removed = second.ctx.micro.stream('control', '~.view.delegate', overviewRequest)
+  await assert.rejects(removed.next(), { code: 'NOT_FOUND' })
   const overview = await requestOverview()
   assert.equal(overview.status, 200)
-  assert.equal(overview.layout, 'control')
   assert.equal(overview.title, '后台管理')
   const defaultShell = overview.slots[0]
-  assert.equal(defaultShell.service, 'control')
   assert.equal(defaultShell.target.entryId, 'shell')
   const publicationFile = new URL('../dist/rsc-publication.json', import.meta.url)
   const publication = await readFile(publicationFile, 'utf8')
@@ -134,7 +137,7 @@ test('control serves overview through its file RPC and shares navigation across 
     }
     return Buffer.concat(chunks).toString()
   }
-  assert.match(await renderFlight(defaultShell), /控制台/u)
+  assert.match(await renderFlight(defaultShell), /"overview":"\/control\/overview"/u)
 
   const unicodeSnapshot = {
     namespace: 'blog',
@@ -152,10 +155,7 @@ test('control serves overview through its file RPC and shares navigation across 
   const snapshot = {
     namespace: 'blog',
     revision: 2,
-    entries: [
-      { id: 'posts', title: 'Posts', path: 'posts' },
-      { id: 'legacy', title: 'Legacy root', path: '' },
-    ],
+    entries: [{ id: 'posts', title: 'Posts', path: 'posts' }],
   }
   await registerAdminNavigation(first.ctx.micro, snapshot)
   await registerAdminNavigation(second.ctx.micro, snapshot)
@@ -178,16 +178,13 @@ test('control serves overview through its file RPC and shares navigation across 
   assert.equal(await readFile(publicationFile, 'utf8'), publication)
   const page = await requestOverview()
   assert.equal(page.status, 200)
-  assert.equal(page.layout, 'control')
-  assert.equal(page.slots[0].service, 'control')
   assert.deepEqual(page.slots[0].target, defaultShell.target)
   const flight = await renderFlight(page.slots[0])
-  assert.match(flight, /\/control\/blog\/posts/)
-  assert.doesNotMatch(flight, /"href":"\/control(?:\/blog)?"/)
+  assert.match(flight, /"href":"\/blog\/posts"/u)
 
   await registerAdminNavigation(first.ctx.micro, { ...snapshot, revision: 3, entries: [] })
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [{ ...snapshot, revision: 3, entries: [] }])
-  assert.doesNotMatch(await renderFlight(defaultShell), /\/control\/blog\/posts/)
+  assert.doesNotMatch(await renderFlight(defaultShell), /"href":"\/blog\/posts"/u)
 
   const snapshots = await listAdminNavigation(second.ctx.micro)
   const limit = rpcPayloadLimit()
@@ -209,7 +206,7 @@ test('control serves overview through its file RPC and shares navigation across 
   const fullOverview = await requestOverview()
   assert.equal(fullOverview.status, 200)
   assert.equal(fullOverview.slots[0].input, undefined)
-  assert.match(await renderFlight(fullOverview.slots[0]), /\/control\/capacity-a\/posts/u)
+  assert.match(await renderFlight(fullOverview.slots[0]), /"href":"\/capacity-a\/posts"/u)
 
   const entry = boundary.entries[0]
   await registerAdminNavigation(first.ctx.micro, {

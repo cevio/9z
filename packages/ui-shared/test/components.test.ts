@@ -41,6 +41,15 @@ test('ButtonLink keeps native link semantics and shared Button variants', () => 
   assert.doesNotMatch(html, /\brole="button"/u)
 })
 
+test('ButtonLink inherits its resting text color when the variant does not set one', () => {
+  const ghost = renderToStaticMarkup(createElement(ButtonLink, { href: '/', variant: 'ghost' }, '返回网站首页'))
+  assert.match(ghost, /\btext-inherit\b/u)
+
+  const primary = renderToStaticMarkup(createElement(ButtonLink, { href: '/' }, '返回网站首页'))
+  assert.match(primary, /\btext-primary-foreground\b/u)
+  assert.doesNotMatch(primary, /\btext-inherit\b/u)
+})
+
 test('shared fields retain form attributes and expose validation errors', () => {
   const html = renderToStaticMarkup(
     createElement(
@@ -69,6 +78,14 @@ test('published Tailwind theme scopes site colors and registers shared component
   assert.match(css, /@theme inline/u)
   assert.match(css, /@source ["']\.\.\/components["']/u)
   assert.match(css, /--background: #fafaf9/u)
+  assert.doesNotMatch(css, /preflight/u)
+})
+
+test('the shared Tailwind entry supplies layers and utilities without Preflight', async () => {
+  const css = await readFile(new URL(import.meta.resolve('@9z/ui-shared/tailwind.css')), 'utf8')
+  assert.match(css, /@layer theme, base, components, utilities/u)
+  assert.match(css, /tailwindcss\/utilities\.css" layer\(utilities\) source\(none\)/u)
+  assert.match(css, /@import "\.\/theme\.css"/u)
   assert.doesNotMatch(css, /preflight/u)
 })
 

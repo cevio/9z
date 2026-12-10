@@ -9,13 +9,18 @@ import { MIMEType } from 'node:util'
 import { http, httpListener } from '@ainess/http'
 import { httpControllers } from '@ainess/http/controllers'
 import type { MicroClient } from '@ainess/micro'
-import { models } from '@ainess/model'
 import { RpcError, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
-import { decodeHomRequest, encodeHomResponse, type FieldValues, type HomRequest } from '@9z/gateway-shared'
+import {
+  decodeHomRequest,
+  encodeHomResponse,
+  encodeJson,
+  type FieldValues,
+  type HomRequest,
+  publicHOMMethodsOperation,
+} from '@9z/gateway-shared'
 import { createGatewayIngress, type GatewayIngressSettings } from '../dist/http/ingress.js'
 import { preserveGatewayTarget } from '../dist/http/route-matching.js'
-import gatewayIngressModel from '../dist/models/gateway-ingress.model.js'
 
 interface Call {
   namespace: string
@@ -23,6 +28,17 @@ interface Call {
   data: HomRequest
   signal?: AbortSignal
 }
+
+const publishedMethods = [
+  'posts',
+  'posts.archive',
+  'posts.cover',
+  'posts.drafts.item-42',
+  'plain',
+  'duplicate',
+  'combined',
+  'vendor',
+]
 
 async function start(
   t: TestContext,
@@ -36,6 +52,7 @@ async function start(
   const calls: Call[] = []
   const client: MicroClient = {
     async request(namespace, operation, payload, options) {
+      if (operation === publicHOMMethodsOperation) return encodeJson(publishedMethods)
       assert.ok(payload)
       const call = { namespace, operation, data: decodeHomRequest(payload), signal: options?.signal }
       calls.push(call)
@@ -61,8 +78,6 @@ async function start(
       },
     })
     .await()
-  await ctx.plugin(models).await()
-  await ctx.models.register(gatewayIngressModel).fiber.await()
   await ctx.plugin(createGatewayIngress({ uploadDirectory: directory, ...settings })).await()
   assert.ok(ctx.get('gatewayIngress'), 'The HTTP Controller Loader requires the Gateway Ingress service')
   await ctx
@@ -70,7 +85,7 @@ async function start(
       httpControllers({
         directory: new URL('../dist/controllers/-/', import.meta.url),
         prefix: '/-',
-        inject: ['gatewayIngress', 'models', 'models.gatewayIngress', 'models.gatewayIngress.forward'],
+        inject: ['gatewayIngress', 'micro'],
       }),
     )
     .await()
@@ -127,7 +142,7 @@ test('forwards the exact micro path and request target with parsed JSON and end-
         body: null,
       }),
   }))
-  const target = '/-/api/blog/posts/drafts/item-42?tag=a&tag=b&search=foo?bar&empty='
+  const target = '/-/blog/posts/drafts/item-42?tag=a&tag=b&search=foo?bar&empty='
   const reply = await send(port, target, {
     method: 'PATCH',
     body: JSON.stringify({ object: { values: [true, null] } }),
@@ -161,12 +176,13 @@ test('forwards the exact micro path and request target with parsed JSON and end-
   assert.deepEqual(call.data.body, { object: { values: [true, null] } })
   assert.equal(reply.headers['x-request-id'], call.data.requestId)
   assert.ok(call.signal)
-  for (const name of ['kind', 'version', 'context'] as const) assert.equal(Object.hasOwn(call.data, name), false)
+  assert.equal(call.data.kind, 'hom')
+  for (const name of ['version', 'context'] as const) assert.equal(Object.hasOwn(call.data, name), false)
 })
 
-test('preserves absent and null bodies, rejects malformed or oversized inputs, and delegates unclaimed paths', async t => {
+test('preserves absent and null bodies, rejects malformed or oversized inputs, and returns 404 for unclaimed paths', async t => {
   const { calls, port } = await start(t, () => ({ settings: { maxJsonBytes: 16 } }))
-  const endpoint = '/-/api/blog/posts'
+  const endpoint = '/-/blog/posts'
   const post = (body: string, type = 'application/json') =>
     send(port, endpoint, {
       method: 'POST',
@@ -181,9 +197,25 @@ test('preserves absent and null bodies, rejects malformed or oversized inputs, a
   assert.equal((await post('{')).status, 400)
   assert.equal((await post('x', 'text/plain')).status, 415)
   assert.equal((await post(JSON.stringify('x'.repeat(17)))).status, 413)
-  assert.equal((await send(port, '/-/api/b%6cog/post')).status, 400)
-  assert.equal((await send(port, '/-/api-other')).status, 404)
+  assert.equal((await send(port, '/-/b%6cog/post')).status, 400)
+  assert.equal((await send(port, '/-/unknown')).status, 404)
+  assert.equal((await send(port, '/-/blog/internal-only', { method: 'POST', body: 'not multipart' })).status, 404)
   assert.equal(calls.length, 2)
+})
+
+test('uses api and upload as literal namespaces, without forwarding either as an ingress alias', async t => {
+  const { calls, port } = await start(t)
+  for (const namespace of ['api', 'upload']) {
+    assert.equal((await send(port, `/-/${namespace}/blog/posts`)).status, 404)
+    assert.equal((await send(port, `/-/${namespace}/posts`)).status, 202)
+  }
+  assert.deepEqual(
+    calls.map(({ namespace, operation }) => [namespace, operation]),
+    [
+      ['api', 'posts'],
+      ['upload', 'posts'],
+    ],
+  )
 })
 
 test('labels JSON responses with a single compatible Content-Type', async t => {
@@ -215,7 +247,7 @@ test('labels JSON responses with a single compatible Content-Type', async t => {
         : encodeHomResponse({ status: 200, headers: cases.get(data.path)?.headers, body: '您好' }),
   }))
   for (const [path, { type }] of cases) {
-    const response = await send(port, `/-/api/blog/${path}`)
+    const response = await send(port, `/-/blog/${path}`)
     assert.equal(response.status, 200, path)
     assert.equal(response.body, '"您好"', path)
     const types = response.headersDistinct['content-type']
@@ -226,7 +258,7 @@ test('labels JSON responses with a single compatible Content-Type', async t => {
     assert.equal(actual.params.get('charset'), 'utf-8', path)
     if (path === 'vendor') assert.equal(actual.params.get('profile'), 'sample')
   }
-  const head = await send(port, '/-/api/blog/plain', { method: 'HEAD' })
+  const head = await send(port, '/-/blog/plain', { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(head.body, '')
   assert.equal(head.headers['content-type'], 'text/plain')
@@ -235,9 +267,9 @@ test('labels JSON responses with a single compatible Content-Type', async t => {
 test('forwards nonempty paths for native Controller methods and rejects missing paths', async t => {
   const { calls, port } = await start(t)
   const inputs = [
-    ['HEAD', '/-/api/blog/posts', 'posts'],
+    ['HEAD', '/-/blog/posts', 'posts'],
     ['OPTIONS', '/-/blog/posts/archive', 'posts/archive'],
-    ['PROPFIND', '/-/api/blog/posts', 'posts'],
+    ['PROPFIND', '/-/blog/posts', 'posts'],
     ['QUERY', '/-/blog/posts', 'posts'],
   ]
   for (const [method, target] of inputs) {
@@ -248,26 +280,18 @@ test('forwards nonempty paths for native Controller methods and rejects missing 
     inputs,
   )
 
-  assert.equal((await send(port, '/-/%61pi/blog/post')).status, 404)
-  for (const target of [
-    '/-/api/blog',
-    '/-/api/blog/',
-    '/-/upload/blog',
-    '/-/upload/blog/',
-    '/-/api/blog/posts/',
-    '/-/blog//',
-    '/-/blog/%2F//',
-  ]) {
+  assert.equal((await send(port, '/-/%62log/post')).status, 400)
+  for (const target of ['/-/blog', '/-/blog/', '/-/blog/posts/', '/-/blog//', '/-/blog/%2F//']) {
     assert.equal((await send(port, target)).status, 404, target)
   }
   assert.equal(calls.length, inputs.length)
 })
 
-test('loads the upload Controller for a service path and forwards its HTTP method', async t => {
+test('stages multipart through the same HOM service path and forwards its HTTP method', async t => {
   const { calls, port } = await start(t)
   const form = new FormData()
   form.append('note', 'save')
-  const response = await fetch(`http://127.0.0.1:${port}/-/upload/blog/posts`, { method: 'PUT', body: form })
+  const response = await fetch(`http://127.0.0.1:${port}/-/blog/posts`, { method: 'PUT', body: form })
   assert.equal(response.status, 202)
   await response.text()
   assert.equal(calls[0].data.method, 'PUT')
@@ -285,7 +309,7 @@ test('limits the complete serialized HOM envelope and maps transport or malforme
       return new TextEncoder().encode('invalid reply')
     },
   }))
-  const path = '/-/api/blog/posts'
+  const path = '/-/blog/posts'
   const tooLarge = await send(port, path, {
     method: 'POST',
     body: JSON.stringify('x'.repeat(limit - 10)),
@@ -338,7 +362,7 @@ test('writes file parts before dispatch, preserves repeated fields, and reclaims
 
 test('removes incomplete multipart writes on overflow, malformed input, and client abort', async t => {
   const { calls, port, directory } = await start(t, () => ({ settings: { maxUploadFileBytes: 16 } }))
-  const path = '/-/upload/blog/posts'
+  const path = '/-/blog/posts'
   const form = new FormData()
   form.append('cover', new Blob(['x'.repeat(17)]), 'cover.txt')
   const large = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', body: form })
@@ -369,7 +393,7 @@ test('discards staged files if the parsed upload metadata cannot fit in a HOM fr
   const fields = Math.ceil(rpcPayloadLimit('posts') / 8192)
   for (let index = 0; index < fields; index++) form.append('label', 'x'.repeat(8192))
   form.append('cover', new Blob(['complete']), 'cover.txt')
-  const response = await fetch(`http://127.0.0.1:${port}/-/upload/blog/posts`, { method: 'POST', body: form })
+  const response = await fetch(`http://127.0.0.1:${port}/-/blog/posts`, { method: 'POST', body: form })
   assert.equal(response.status, 413)
   await response.text()
   assert.deepEqual(await readdir(directory), [])
@@ -388,7 +412,7 @@ test('cancels a downstream call while retaining dispatched upload files', { time
     host: '127.0.0.1',
     port,
     method: 'POST',
-    path: '/-/upload/blog/posts',
+    path: '/-/blog/posts',
     headers: { 'content-type': 'multipart/form-data; boundary=test' },
   })
   t.after(() => {

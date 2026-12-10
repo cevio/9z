@@ -1,3 +1,5 @@
+import { loginExpired } from '@9z/auth-center-shared/failure'
+
 export class AuthorizationError extends Error {
   constructor(
     readonly status: number,
@@ -10,5 +12,5 @@ export class AuthorizationError extends Error {
 }
 
 export function expiredLogin() {
-  return new AuthorizationError(409, '登录请求已失效，请重新发起。', 'login_expired')
+  return new AuthorizationError(loginExpired.status, '登录请求已失效，请重新发起。', loginExpired.code)
 }

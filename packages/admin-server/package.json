@@ -36,6 +36,8 @@
   "dependencies": {
     "@9z/admin-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/rsc-shared": "workspace:*",
+    "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
@@ -48,8 +50,8 @@
     "@ainess/rsc": "4.0.0",
     "@ainess/runtime": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
-    "commander": "15.1.0",
     "ioredis": "6.1.1",
+    "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1",

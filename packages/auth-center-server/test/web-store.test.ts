@@ -6,10 +6,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { userCenterLoginEntry } from '@9z/user-center-shared'
 import { defineService } from '@ainess/framework'
 import { Context } from '@deepseek-ai/cordis'
 import { Cluster, Redis } from 'ioredis'
-import { AuthorizationScene } from '../dist/protocol/authorization-scene.js'
+import { createWebAuthorizationAdapter } from '../dist/adapters/web-authorization-adapter.js'
+import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { createAuthCenterService } from '../dist/services/auth-center.service.js'
 import { RedisWebAuthorizationStore, WEB_FLOW_AGE, WEB_SESSION_AGE } from '../dist/stores/web-store.js'
 
 const clusterNodes = process.env.AUTH_CENTER_TEST_REDIS_NODES
@@ -55,29 +58,29 @@ async function startStore(t: TestContext) {
   return { store: new RedisWebAuthorizationStore(redis), redis }
 }
 
-test('authorization issues and clears the flow cookie on both user-center ingress paths', redisOptions, async t => {
+test('authorization issues and clears a single flow cookie on the user-center ingress path', redisOptions, async t => {
   const { redis } = await startStore(t)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const connection = defineService('ioredis', { setup: () => redis })
-  const compiledService = new URL('../dist/services/auth-center.service.js', import.meta.url)
-  const { authCenterService }: typeof import('../src/services/auth-center.service.js') = await import(
-    compiledService.href
-  )
   await connection.mount(ctx).await()
-  await authCenterService.mount(ctx).await()
+  await createAuthCenterService({
+    createWebAdapter: store => createWebAuthorizationAdapter(store, userCenterLoginEntry.path),
+    submitPath: userCenterLoginEntry.submitPath,
+  })
+    .mount(ctx)
+    .await()
 
   const start = await ctx.authCenter.beginWeb({ scene: AuthorizationScene.Web, headers: new Headers() })
   assert.equal(start.kind, 'login_required')
 
   const { challenge, binding } = start.flow
-  const paths = ['/-/api/user-center', '/-/user-center']
+  const path = '/-/user-center'
   const name = `__Secure-9z_flow-${challenge}`
   const attributes = 'HttpOnly; Secure; SameSite=Strict'
-  assert.deepEqual(
-    start.response.headers['set-cookie'],
-    paths.map(path => `${name}=${binding}; Path=${path}; Max-Age=${WEB_FLOW_AGE}; ${attributes}`),
-  )
+  assert.deepEqual(start.response.headers['set-cookie'], [
+    `${name}=${binding}; Path=${path}; Max-Age=${WEB_FLOW_AGE}; ${attributes}`,
+  ])
 
   const completed = await ctx.authCenter.completeWebLogin(start.flow, {
     userId: randomUUID(),
@@ -86,7 +89,7 @@ test('authorization issues and clears the flow cookie on both user-center ingres
   })
   assert.deepEqual(
     completed.headers['set-cookie'].filter(cookie => cookie.startsWith(`${name}=`)),
-    paths.map(path => `${name}=; Path=${path}; Max-Age=0; ${attributes}`),
+    [`${name}=; Path=${path}; Max-Age=0; ${attributes}`],
   )
 })
 
@@ -94,7 +97,7 @@ test('login continuation is tied to its browser and only one request issues a se
   const { store } = await startStore(t)
   const { challenge, binding } = await store.begin({ returnTo: '/test?from=login' })
   const other = await store.begin({ returnTo: '/other' })
-  const identity = { userId: 'user-1', authTime: Date.now() }
+  const identity = { userId: 'user-1', authTime: Date.now(), credentialEpoch: null }
 
   assert.equal(await store.read(challenge, other.binding), null)
   assert.equal(await store.finish(challenge, other.binding, identity), null)
@@ -119,7 +122,7 @@ test('login continuation is tied to its browser and only one request issues a se
 test('profile completion keeps the verified account and original authentication time', redisOptions, async t => {
   const { store } = await startStore(t)
   const { challenge, binding } = await store.begin({ returnTo: '/' })
-  const identity = { userId: 'user-2', authTime: Date.now() }
+  const identity = { userId: 'user-2', authTime: Date.now(), credentialEpoch: null }
   const other = { ...identity, userId: 'other-user' }
   const retry = { ...identity, authTime: identity.authTime + 1 }
 
@@ -165,28 +168,25 @@ test('password reset invalidates existing sessions and held password proofs', re
   assert.equal(await store.findSession(fresh.token), null)
 })
 
-test('legacy sessions use a numeric cutoff until the next password reset', redisOptions, async t => {
+test('sessions without a verified credential epoch require a new login', redisOptions, async t => {
   const { store, redis } = await startStore(t)
   const userId = randomUUID()
-  const now = Date.now()
-  const revocationKey = `9z:auth-center:web:revoked:${createHash('sha256').update(userId).digest('base64url')}`
-  await redis.set(revocationKey, String(now))
+  const authTime = Date.now()
+  const { challenge, binding } = await store.begin({ returnTo: '/' })
+  const session = await store.finish(challenge, binding, { userId, authTime, credentialEpoch: null })
+  assert.ok(session)
+  const [slot] = session.token.split('.')
+  const sessionHash = createHash('sha256').update(session.token).digest('base64url')
+  const key = `9z:auth-center:web:{${slot}}:session:${sessionHash}`
+  await redis.set(key, JSON.stringify({ userId, authTime }), 'KEEPTTL')
 
-  const before = await store.begin({ returnTo: '/' })
-  assert.equal(await store.finish(before.challenge, before.binding, { userId, authTime: now - 1 }), null)
-  const after = await store.begin({ returnTo: '/' })
-  const accepted = await store.finish(after.challenge, after.binding, { userId, authTime: now + 30_000 })
-  assert.ok(accepted?.token)
-  assert.equal((await store.findSession(accepted.token))?.userId, userId)
-
-  await store.revokeUser(userId)
-  assert.equal(await store.findSession(accepted.token), null)
+  assert.equal(await store.findSession(session.token), null)
 })
 
 test('flow secrets are hashed and the Redis deadlines are absolute', redisOptions, async t => {
   const { store, redis } = await startStore(t)
   const { challenge, binding } = await store.begin({ returnTo: '/' })
-  const identity = { userId: randomUUID(), authTime: Date.now() }
+  const identity = { userId: randomUUID(), authTime: Date.now(), credentialEpoch: null }
   const digest = (value: string) => createHash('sha256').update(value).digest('base64url')
   const slot = `9z:auth-center:web:{${digest(challenge)}}`
   const flowKey = `${slot}:flow`

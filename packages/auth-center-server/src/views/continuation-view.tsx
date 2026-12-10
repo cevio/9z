@@ -3,7 +3,7 @@
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import ArrowRightIcon from 'lucide-react/icons/arrow-right'
 import CheckIcon from 'lucide-react/icons/check'
-import type { AuthorizationContinueView } from '../protocol/authorization-protocol.js'
+import type { AuthorizationContinueView } from '@9z/auth-center-shared'
 import './continuation.css'
 
 export default function ContinuationView({ input }: { input: AuthorizationContinueView }) {

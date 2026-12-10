@@ -19,7 +19,7 @@ const manifest: AdminNavigation = {
 test('navigation keeps relative paths verbatim and rejects traversal and duplicate IDs', () => {
   assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(manifest)), manifest)
   assert.equal(adminNavigationSchema.parse({ ...manifest, namespace: '_blog' }).namespace, '_blog')
-  for (const path of ['/posts', 'posts/%2e%2e', 'a\\b', 'posts?draft=true', 'posts#settings']) {
+  for (const path of ['', '/posts', 'posts/%2e%2e', 'a\\b', 'posts?draft=true', 'posts#settings']) {
     assert.equal(
       adminNavigationSchema.safeParse({
         ...manifest,

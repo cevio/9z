@@ -7,14 +7,13 @@ import type { TestContext } from 'node:test'
 import { RpcMode, RpcPeer, RpcServer } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import {
-  createHOMRpcMethod,
   decodeFrontNavigation,
+  decodeGatewayRequest,
   decodeHomRequest,
   decodeHomResponse,
   decodeJson,
   decodeViewRequest,
   decodeViewResolution,
-  defineHOMController,
   encodeFrontNavigation,
   encodeHomRequest,
   encodeHomResponse,
@@ -23,31 +22,51 @@ import {
   encodeViewResolution,
   frontNavigationListMethod,
   frontNavigationService,
-  homMethod,
   listFrontNavigation,
-  loadHOMControllers,
   namespaceSchema,
+  publicHOMControllers,
+  publicHOMMethodsOperation,
   registerFrontNavigation,
 } from '../dist/index.js'
-import type { FrontNavigation, HomRequest, ViewRequest } from '../dist/index.js'
+import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath } from '../dist/paths.js'
+import type { FrontNavigation, HomRequest, ViewRequestInput } from '../dist/index.js'
 
-const request: ViewRequest = {
+const request: ViewRequestInput = {
   namespace: 'blog',
   method: 'GET',
   path: 'posts/a%2fb//c/../',
-  requestTarget: '/-/api/blog/posts/a%2fb//c/../?tag=a&tag=b',
+  requestTarget: '/-/blog/posts/a%2fb//c/../?tag=a&tag=b',
   rawQuery: { tag: ['a', 'b'] },
   headers: { 'x-test': ['one', 'two'] },
   requestId: 'r-1',
 }
 const target = { moduleId: 'blog', buildId: 'build-1', entryId: 'page' }
 
+test('Gateway URL helpers use the declared prefixes without changing the service name', () => {
+  assert.equal(gatewayHomPath('user-center', 'login'), '/-/user-center/login')
+  assert.equal(gatewayHomPath('user-center'), '/-/user-center')
+  assert.equal(gatewayViewPath('auth-center', 'start', { alternate: true }), '/~/auth-center/start')
+  assert.equal(normalizeGatewayViewPath('/~/auth-center/start/'), '/auth-center/start')
+  assert.equal(normalizeGatewayViewPath('/'), '/')
+})
+
+test('View and bodyless HOM carry different ingress kinds regardless of the raw URL', () => {
+  const view = encodeViewRequest(request)
+  const hom = encodeHomRequest(request)
+  assert.notDeepEqual(view, hom)
+  assert.equal(decodeGatewayRequest(view).kind, 'view')
+  assert.equal(decodeGatewayRequest(hom).kind, 'hom')
+  assert.throws(() => decodeViewRequest(hom))
+  assert.throws(() => decodeHomRequest(view))
+})
+
 test('HOM and view codecs preserve wire data and reject incompatible shapes', () => {
   const body = { ['__proto__']: 'ordinary field', items: [null, true] }
   const message: Uint8Array<ArrayBuffer> = encodeHomRequest({ ...request, body })
-  assert.deepEqual(decodeHomRequest(message), { ...request, body })
+  assert.deepEqual(decodeHomRequest(message), { ...request, kind: 'hom', body })
   const upload: HomRequest = {
     ...request,
+    kind: 'hom',
     method: 'POST',
     upload: {
       fields: { topic: ['a', 'b'] },
@@ -61,15 +80,14 @@ test('HOM and view codecs preserve wire data and reject incompatible shapes', ()
   assert.deepEqual(decodeHomResponse(encodeHomResponse(response)), response)
   assert.throws(() => encodeHomResponse({ status: 200, headers: { a: ['x\r\ny'] } }))
   assert.throws(() => decodeJson(Uint8Array.of(0xff)))
-  assert.deepEqual(decodeViewRequest(encodeViewRequest(request)), request)
+  assert.deepEqual(decodeViewRequest(encodeViewRequest(request)), { ...request, kind: 'view' })
   assert.throws(() => decodeViewRequest(encodeJson({ ...request, surface: 'admin' })))
   const view = {
     status: 200 as const,
-    slots: [{ target, service: 'blog', input: { path: request.path } }],
-    layout: 'control' as const,
+    slots: [{ target, input: { path: request.path } }],
   }
   assert.deepEqual(decodeViewResolution(encodeViewResolution(view)), view)
-  assert.throws(() => encodeViewResolution({ ...view, slots: [{ target, service: 'blog/other' }] }))
+  assert.throws(() => decodeViewResolution(encodeJson({ ...view, slots: [{ target, service: 'blog' }] })))
   assert.deepEqual(decodeViewResolution(encodeViewResolution({ status: 404 })), { status: 404 })
   const redirect = { status: 308 as const, location: '/blog/posts' }
   assert.deepEqual(decodeViewResolution(encodeViewResolution(redirect)), redirect)
@@ -81,6 +99,7 @@ test('HOM and view codecs preserve wire data and reject incompatible shapes', ()
 test('HOM upload file keys stay relative to the shared staging directory', () => {
   const upload = (fileKey: string): HomRequest => ({
     ...request,
+    kind: 'hom',
     upload: { fields: {}, files: [{ fileKey, fieldName: 'sample', originalName: 'sample.txt', sizeBytes: 1 }] },
   })
   const safe = upload('hom-900000-c155c638-5636-45a1-9dd0-51fb28498c08/cbf73f35-80cc-432d-92f3-0e0acf24257b')
@@ -171,87 +190,35 @@ async function fixtures(t: TestContext, declarations: Record<string, string>) {
   return root
 }
 
-function controller(marker: string) {
-  return `export default () => ({mode: ${RpcMode.Unary}, method: 'GET',
-    handle({data,signal,peer}) {
-      return {status: 200, body: {tag: '${marker}', path: data.path, params: data.params,
-        signal: signal instanceof AbortSignal, peer: !!peer}}
-    }})`
-}
-
-test('native RPC matches explicit methods and forwards original paths', async t => {
+test('the public catalogue comes from file-loaded declarations and internal handlers reject Gateway requests', async t => {
+  const library = JSON.stringify(new URL('../dist/index.js', import.meta.url).href)
   const directory = await fixtures(t, {
-    '(public)/index.hom.js': controller('index'),
-    'posts/latest.hom.js': controller('static'),
-    'posts/[id].hom.js': controller('param'),
-    'files/[...tail].hom.js': controller('catch-all'),
-    'from-source.hom.ts': controller('source'),
+    'posts/latest.rpc.js': `import { definePublicHOMController, encodeJson } from ${library}
+      export default definePublicHOMController(() => ({ mode: ${RpcMode.Unary}, handle({data}) {
+        return encodeJson({ kind: data.kind, path: data.path })
+      } }), 'view')`,
+    'internal.rpc.js': `import { encodeJson } from ${library}
+      let calls = 0
+      export default () => ({ mode: ${RpcMode.Unary}, handle() { return encodeJson(++calls) } })`,
   })
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  const definitions = await loadHOMControllers(ctx, { directory })
-  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: [createHOMRpcMethod(definitions)] })
+  await ctx.plugin(publicHOMControllers({ directory })).await()
+  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
+  t.after(() => server.close())
+  const client = await RpcPeer.connect(server.address)
   try {
-    const client = await RpcPeer.connect(server.address)
-    try {
-      const call = async (path: string, method = 'GET') =>
-        decodeHomResponse(
-          await client.request(
-            homMethod,
-            encodeHomRequest({ ...request, method, path, requestTarget: `/-/api/blog/${path}` }),
-          ),
-        )
-      assert.deepEqual((await call('')).body, { tag: 'index', path: '', params: {}, signal: true, peer: true })
-      assert.deepEqual((await call('posts/l%61test')).body, {
-        tag: 'static',
-        path: 'posts/l%61test',
-        params: {},
-        signal: true,
-        peer: true,
-      })
-      assert.deepEqual((await call('posts/a%2Fb')).body, {
-        tag: 'param',
-        path: 'posts/a%2Fb',
-        params: { id: 'a%2Fb' },
-        signal: true,
-        peer: true,
-      })
-      assert.deepEqual((await call('files/%FF//a/')).body, {
-        tag: 'catch-all',
-        path: 'files/%FF//a/',
-        params: { tail: '%FF//a/' },
-        signal: true,
-        peer: true,
-      })
-      assert.deepEqual(await call('posts/latest', 'HEAD'), { status: 405, headers: { allow: ['GET'] } })
-      assert.deepEqual(await call('from-source'), { status: 404 })
-    } finally {
-      await client.close()
-    }
+    assert.deepEqual(decodeJson(await client.request(publicHOMMethodsOperation)), ['posts.latest'])
+    const publicPayload = encodeViewRequest({ ...request, path: 'posts/latest' })
+    assert.deepEqual(decodeJson(await client.request('posts.latest', publicPayload)), {
+      kind: 'view',
+      path: 'posts/latest',
+    })
+    await assert.rejects(client.request('posts.latest', encodeHomRequest(request)), { code: 'NOT_FOUND' })
+    await assert.rejects(client.request('posts.latest', encodeJson({ invalid: true })), { code: 'INVALID_ARGUMENT' })
+    await assert.rejects(client.request('internal', publicPayload), { code: 'NOT_FOUND' })
+    assert.equal(decodeJson(await client.request('internal', encodeJson({ kind: 'view', internal: true }))), 1)
   } finally {
-    await server.close()
+    await client.close()
   }
-  assert.equal((await loadHOMControllers(ctx, { directory, extensions: ['.ts'] })).length, 1)
-})
-
-test('loader requires the declared HTTP method and catches duplicate route shapes', async t => {
-  const ctx = new Context()
-  t.after(() => ctx.fiber.dispose())
-  const duplicates = await fixtures(t, {
-    'posts/[id].hom.js': controller('id'),
-    'posts/[name].hom.js': controller('name'),
-  })
-  await assert.rejects(loadHOMControllers(ctx, { directory: duplicates }), /Duplicate HOM route/)
-  const missingMethod = await fixtures(t, {
-    'index.hom.js': 'export default () => ({mode: 0, handle() { return {status: 200} }})',
-  })
-  await assert.rejects(loadHOMControllers(ctx, { directory: missingMethod }), /HTTP method/)
-  assert.equal(
-    typeof defineHOMController(() => ({
-      mode: RpcMode.Unary,
-      method: 'GET',
-      handle: ({ data }) => ({ status: 200, body: data.params }),
-    })),
-    'function',
-  )
 })

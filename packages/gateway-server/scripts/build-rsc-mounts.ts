@@ -1,24 +1,23 @@
 import { deepStrictEqual } from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readRscPublication } from '@9z/rsc-shared'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { publishDirectory } from '@ainess/rsc-build/publish'
-import { rscMountSchema, rscMountsFile } from '../dist/views/rsc-mounts.js'
+import { rscMountsFile } from '../dist/views/rsc-mounts.js'
 
-const publications = [
-  new URL('../../admin-server/dist/rsc-publication.json', import.meta.url),
-  new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
-  new URL('../../user-center-server/dist/rsc-publication.json', import.meta.url),
-]
+const publications = process.argv.slice(2).map(path => resolve(path))
+if (!publications.length) throw new TypeError('Pass the RSC publication manifest paths to mount')
+
 const destinationRoot = dirname(fileURLToPath(rscMountsFile))
 
 const mounts = await Promise.all(
   publications.map(async publication => {
-    const { service, directory: source } = rscMountSchema.parse(JSON.parse(await readFile(publication, 'utf8')))
-    const artifact = await openRscArtifact(resolve(dirname(fileURLToPath(publication)), source))
+    const { service, directory: source } = await readRscPublication(publication)
+    const artifact = await openRscArtifact(resolve(dirname(publication), source))
     const { moduleId, buildId } = artifact.manifest
     const directory = `rsc/${moduleId}/${buildId}`
     const destination = resolve(destinationRoot, directory)

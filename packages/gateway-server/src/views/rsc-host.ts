@@ -5,6 +5,7 @@ import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { mountRscHostRenderer, type RscHostPageOptions, type RscHostRenderer } from '@ainess/rsc-host'
 import type { Context } from '@deepseek-ai/cordis'
+import type { GatewayViewMount } from '../app.js'
 import { withViewport } from './layout.js'
 import { readRscMounts } from './rsc-mounts.js'
 
@@ -51,50 +52,54 @@ async function mountBrowserAssets(ctx: Context, http: Pick<HttpService, 'routeLi
 declare module '@deepseek-ai/cordis' {
   interface Context {
     readonly gatewayView: {
+      readonly viewMounts: ReadonlyMap<string, GatewayViewMount>
       supports(target: ViewTarget, service: string): boolean
       renderPage: RscHostRenderer['renderPage']
     }
   }
 }
 
-export const gatewayWeb = {
-  name: 'gateway-web',
-  inject: ['http', 'micro'],
-  async apply(ctx: Context) {
-    const { http, micro } = ctx
-    const allowed = new Map<string, { service: string; entries: ReadonlySet<string> }>()
-    const mounts = await readRscMounts()
-    const builds = await Promise.all(
-      mounts.map(async ({ service, directory }) => {
-        const artifact = await openRscArtifact(directory)
-        const { manifest } = artifact
-        allowed.set(buildKey(manifest), { service, entries: new Set(manifest.entries) })
-        return {
-          directory,
-          artifact,
-          renderer: createMicroRscRenderer(micro, {
-            service,
-            timeoutMs: false,
-            firstResponseTimeoutMs: 5_000,
-            readIdleTimeoutMs: 30_000,
-          }),
-        }
-      }),
-    )
-    const supports = (target: ViewTarget, service: string) => {
-      const build = allowed.get(buildKey(target))
-      return build?.service === service && build.entries.has(target.entryId)
-    }
+export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
+  return {
+    name: 'gateway-web',
+    inject: ['http', 'micro'],
+    async apply(ctx: Context) {
+      const { http, micro } = ctx
+      const allowed = new Map<string, { service: string; entries: ReadonlySet<string> }>()
+      const mounts = await readRscMounts()
+      const builds = await Promise.all(
+        mounts.map(async ({ service, directory }) => {
+          const artifact = await openRscArtifact(directory)
+          const { manifest } = artifact
+          allowed.set(buildKey(manifest), { service, entries: new Set(manifest.entries) })
+          return {
+            directory,
+            artifact,
+            renderer: createMicroRscRenderer(micro, {
+              service,
+              timeoutMs: false,
+              firstResponseTimeoutMs: 5_000,
+              readIdleTimeoutMs: 30_000,
+            }),
+          }
+        }),
+      )
+      const supports = (target: ViewTarget, service: string) => {
+        const build = allowed.get(buildKey(target))
+        return build?.service === service && build.entries.has(target.entryId)
+      }
 
-    await mountBrowserAssets(ctx, http)
-    const host = await mountRscHostRenderer(http, { builds, assetsPath })
-    ctx.effect(() => () => host.close())
+      await mountBrowserAssets(ctx, http)
+      const host = await mountRscHostRenderer(http, { builds, assetsPath })
+      ctx.effect(() => () => host.close())
 
-    ctx.provide('gatewayView', {
-      supports,
-      renderPage(request, content, page) {
-        return host.renderPage(request, content, { ...page, layout: withViewport(page.layout) })
-      },
-    })
-  },
+      ctx.provide('gatewayView', {
+        viewMounts: new Map(viewMounts.map(mount => [mount.namespace, mount])),
+        supports,
+        renderPage(request, content, page) {
+          return host.renderPage(request, content, { ...page, layout: withViewport(page.layout) })
+        },
+      })
+    },
+  }
 }

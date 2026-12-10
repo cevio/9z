@@ -49,6 +49,7 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   ])
   assert.ok(files.includes('package/dist/views/navigation-links.js'))
   assert.ok(files.includes('package/dist/controllers/overview.rpc.js'))
+  assert.ok(!files.includes('package/dist/controllers/~/view/delegate.rpc.js'))
   assert.ok(!files.includes('package/dist/controllers/view/resolve.rpc.js'))
   assert.ok(!files.includes('package/dist/views/control-shell.js'))
   assert.ok(!files.includes('package/dist/views/control-navigation.js'))

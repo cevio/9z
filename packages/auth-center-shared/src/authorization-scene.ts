@@ -2,11 +2,17 @@ export enum AuthorizationScene {
   Web = 'web',
 }
 
-export const authStartPath = '/auth-center/start'
+export const authCenter = 'auth-center'
+export const authStartPath = `/${authCenter}/start`
+export const authContinuePath = `/${authCenter}/continue`
 export const loginChallengePattern = /^[A-Za-z0-9_-]{43}$/u
 
 export function authStartLocation(scene: AuthorizationScene, returnTo?: string) {
   const query = new URLSearchParams({ scene })
   if (returnTo && returnTo !== '/') query.set('returnTo', returnTo)
   return `${authStartPath}?${query}`
+}
+
+export function authContinueLocation(returnTo = '/') {
+  return !returnTo || returnTo === '/' ? authContinuePath : `${authContinuePath}?${new URLSearchParams({ returnTo })}`
 }

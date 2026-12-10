@@ -5,8 +5,8 @@ import { accountSchemas } from '../models/account.model.js'
 export default accountRoute('register', '注册账号', async (ctx, { body }, call) => {
   const account = ctx.models.userAccount
   if (isEmailOnlyRequest(body)) {
-    await account.sendRegistrationCode(accountSchemas.sendRegistrationCode.parse(body), call)
-    return respond(200, { ok: true })
+    const retryAfter = await account.sendRegistrationCode(accountSchemas.sendRegistrationCode.parse(body), call)
+    return respond(200, { ok: true }, { 'retry-after': [String(retryAfter)] })
   }
   const { profileToken } = await account.register(accountSchemas.register.parse(body), call)
   return respond(200, { ok: true }, grantedProfileHeaders(profileToken))

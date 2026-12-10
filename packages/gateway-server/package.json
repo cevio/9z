@@ -9,7 +9,7 @@
   "files": [
     "dist/*.js",
     "dist/{controllers,http,models}/**/*.js",
-    "dist/views/{layout,rsc-host,rsc-mounts}.js",
+    "dist/views/{layout,rsc-host,rsc-mounts,site-layouts}.js",
     "dist/app.d.ts",
     "dist/browser/*.mjs",
     "dist/browser/home.css",
@@ -36,6 +36,7 @@
   "dependencies": {
     "@9z/admin-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
@@ -51,7 +52,6 @@
     "@ainess/runtime": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
     "@fastify/busboy": "3.2.7",
-    "commander": "15.1.0",
     "ioredis": "6.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -60,6 +60,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@9z/admin-server": "workspace:*",
+    "@9z/rsc-shared": "workspace:*",
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",
     "@ainess/rsc-build": "4.0.0",

@@ -1,0 +1,30 @@
+{
+  "name": "@9z/auth-center-shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/authorization-protocol.d.ts",
+      "default": "./dist/authorization-protocol.js"
+    },
+    "./scene": {
+      "types": "./dist/authorization-scene.d.ts",
+      "default": "./dist/authorization-scene.js"
+    },
+    "./failure": {
+      "types": "./dist/authorization-failure.d.ts",
+      "default": "./dist/authorization-failure.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

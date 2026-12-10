@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { adminNavigationService } from '@9z/admin-shared'
+import { adminNavigationService, adminOverviewPath } from '@9z/admin-shared'
 import { registerFrontNavigation, type FrontNavigation } from '@9z/gateway-shared'
 import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,7 @@ const snapshot: FrontNavigation = {
   namespace: adminNavigationService,
   // All Admin replicas publish the same revision and content.
   revision: 1,
-  entries: [{ id: 'control', title: controlOverviewTitle, path: 'overview' }],
+  entries: [{ id: 'control', title: controlOverviewTitle, path: adminOverviewPath }],
 }
 
 async function publish(micro: Context['micro'], signal: AbortSignal) {

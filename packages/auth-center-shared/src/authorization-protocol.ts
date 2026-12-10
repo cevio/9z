@@ -1,15 +1,9 @@
 import { z } from 'zod'
 import { AuthorizationScene, loginChallengePattern } from './authorization-scene.js'
 
-export const authCenter = 'auth-center'
+export { authCenter, authContinueLocation, authContinuePath } from './authorization-scene.js'
 export const webAuthorizationMethod = 'authorization.web'
 export const loginChallengeSchema = z.string().regex(loginChallengePattern)
-export const authContinuePath = `/${authCenter}/continue`
-
-export function authContinueLocation(returnTo = '/') {
-  return !returnTo || returnTo === '/' ? authContinuePath : `${authContinuePath}?${new URLSearchParams({ returnTo })}`
-}
-
 const continueView = z.strictObject({
   href: z.string(),
   actionLabel: z.string().optional(),
@@ -23,7 +17,9 @@ const flow = z.strictObject({ challenge: loginChallengeSchema, cookie })
 const account = z.strictObject({ userId: z.uuid() })
 const credentialEpoch = z.string().min(1).nullable()
 const identity = z.strictObject({ userId: z.uuid(), authTime: z.int().positive(), sessionId: z.string().optional() })
-const checkedIdentity = identity.omit({ sessionId: true }).extend({ credentialEpoch: credentialEpoch.optional() })
+const checkedIdentity = identity.omit({ sessionId: true }).extend({ credentialEpoch })
+export type VerifiedIdentity = z.infer<typeof identity>
+export type VerifiedLoginProof = z.infer<typeof checkedIdentity>
 const response = z.strictObject({
   status: z.int().min(200).max(599),
   body: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),

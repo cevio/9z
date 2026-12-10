@@ -6,7 +6,7 @@ import {
   type WebAuthorizationAction,
   type WebAuthorizationInput,
   webAuthorizationMethod,
-} from '@9z/auth-center-server/protocol'
+} from '@9z/auth-center-shared'
 import type { MicroClient } from '@ainess/micro'
 import { RpcError } from '@ainess/rpc'
 

@@ -1,3 +1,4 @@
+import { publicHOMControllers } from '@9z/gateway-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -7,7 +8,7 @@ import { registry, type RpcAddress } from '@ainess/registry-client'
 import { typeormFromConfig } from '@ainess/typeorm/config-center'
 import { userEntity } from './entities/user.js'
 import { accountSchemas } from './models/account.model.js'
-import { userCenter } from './protocol/namespace.js'
+import { userCenter } from '@9z/user-center-shared'
 
 export function createUserCenterApp(address: RpcAddress) {
   return defineApp({
@@ -15,19 +16,17 @@ export function createUserCenterApp(address: RpcAddress) {
     plugins: [
       use(registry, { address }),
       use(configCenter()),
+      use(microWithRegistry({ services: [userCenter] })),
       use(
-        microWithRegistry({
-          services: [userCenter],
-          controllers: {
-            directory: new URL('./controllers/', import.meta.url),
-            inject: [
-              'micro',
-              'userCenterView',
-              'models',
-              'models.userAccount',
-              ...Object.keys(accountSchemas).map(operation => `models.userAccount.${operation}`),
-            ],
-          },
+        publicHOMControllers({
+          directory: new URL('./controllers/', import.meta.url),
+          inject: [
+            'micro',
+            'userCenterView',
+            'models',
+            'models.userAccount',
+            ...Object.keys(accountSchemas).map(operation => `models.userAccount.${operation}`),
+          ],
         }),
       ),
       use(

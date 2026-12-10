@@ -1,7 +1,7 @@
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import { flowCookieName } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
-import { webAuthorizationInputs, webAuthorizationRequest } from '../protocol/authorization-protocol.js'
+import { webAuthorizationInputs, webAuthorizationRequest } from '@9z/auth-center-shared'
 import type {} from '../services/auth-center.service.js'
 
 function requestHeaders(cookie: string) {

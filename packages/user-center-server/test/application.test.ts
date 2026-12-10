@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { AuthorizationScene } from '@9z/auth-center-server/scene'
+import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { RegistryClient, type RpcAddress } from '@ainess/registry-client'
 import { RegistryServer } from '@ainess/registry-server'
@@ -26,7 +26,13 @@ const loginPath = '/user-center/login'
 const authCenterSource = `
 import { createAuthCenterApp } from '@9z/auth-center-server'
 const [host, port] = process.argv.slice(1)
-const service = await createAuthCenterApp({ host, port: Number(port) }).start()
+const service = await createAuthCenterApp({ host, port: Number(port) }, {
+  authorizationStarts: {
+    fixture: async (_ctx, request) => request.rawQuery.target?.[0] === 'fixture'
+      ? { status: 302, location: '/fixture' }
+      : { status: 400 },
+  },
+}).start()
 process.once('SIGTERM', async () => {
   await service.stop()
   process.disconnect()
@@ -73,12 +79,12 @@ function withReturnTo(path: string, target: string) {
   return target === '/' ? path : `${path}?${new URLSearchParams({ returnTo: target }).toString()}`
 }
 
-function loginFlowCookie(response: Response, loginChallenge: string, path = '/-/api/user-center') {
+function loginFlowCookie(response: Response, loginChallenge: string) {
   const name = `__Secure-9z_flow-${loginChallenge}`
-  const value = response.headers
-    .getSetCookie()
-    .find(cookie => cookie.startsWith(`${name}=`) && cookie.includes(`; Path=${path};`))
-  assert.ok(value)
+  const flowCookies = response.headers.getSetCookie().filter(cookie => cookie.startsWith(`${name}=`))
+  assert.equal(flowCookies.length, 1)
+  const [value] = flowCookies
+  assert.match(value, /; Path=\/-\/user-center(?:;|$)/u)
   assert.match(value, /; HttpOnly(?:;|$)/u)
   assert.match(value, /; Secure(?:;|$)/u)
   return cookiePair(value)
@@ -217,14 +223,8 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(prefixedLogin.status, 200)
   assert.match(await prefixedLogin.text(), /<h1\b[^>]*>登录账号<\/h1>/u)
 
-  const post = async (
-    path: string,
-    body: object,
-    cookie?: string,
-    profileTag?: string,
-    prefix = '/-/api/user-center',
-  ) => {
-    const response = await fetch(`${origin}${prefix}/${path}`, {
+  const post = async (path: string, body: object, cookie?: string, profileTag?: string) => {
+    const response = await fetch(`${origin}/-/user-center/${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -276,20 +276,17 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(userCenterPeers.length, 1)
   assert.deepEqual(await observer.discovery.list({ service: 'auth-center' }), [])
   await assertAuthorizationUnavailable()
-  const canonicalApi = '/-/user-center'
-  const canonicalLogin = await post('login', loginRequest, undefined, undefined, canonicalApi)
-  assert.equal(canonicalLogin.status, 503)
 
   let stopAuthCenter = await startTestAuthCenter(registry.address, cleanup)
   const authCenterPeers = await observer.discovery.list({ service: 'auth-center' })
   assert.equal(authCenterPeers.length, 1)
   assert.notDeepEqual(authCenterPeers, userCenterPeers)
-  const privateRoute = await fetch(`${origin}/-/api/auth-center/authorization.web`, {
+  const privateRoute = await fetch(`${origin}/-/auth-center/authorization/web`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(loginRequest),
   })
-  assert.ok(privateRoute.status >= 400)
+  assert.equal(privateRoute.status, 404)
   assert.deepEqual(privateRoute.headers.getSetCookie(), [])
 
   const guestStart = await get(authStartWithReturnTo)
@@ -305,9 +302,12 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(startLogin.searchParams.getAll('loginChallenge').length, 1)
   assert.match(loginChallenge, /^[A-Za-z0-9_-]{43}$/u)
   const flow = { loginChallenge, flowCookie: loginFlowCookie(guestStart, loginChallenge) }
-  assert.equal(loginFlowCookie(guestStart, loginChallenge, canonicalApi), flow.flowCookie)
   assert.equal(responseCookie(guestStart, sessionCookieName), undefined)
   assert.equal((await get(startLogin.pathname + startLogin.search, flow.flowCookie)).status, 200)
+
+  const fixture = await get(`${authStartPath}?scene=fixture&target=fixture`)
+  assert.equal(fixture.status, 302)
+  assert.equal(fixture.headers.get('location'), '/fixture')
 
   for (const invalidStart of [
     authStartPath,
@@ -373,9 +373,15 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.notEqual(flow.flowCookie, otherFlow.flowCookie)
   assert.equal((await post('login', { email, password })).status, 401)
   assert.equal((await post('profile', { nick_name: '未认证' })).status, 401)
-  assert.equal((await post('register', { email: email.toUpperCase() })).status, 200)
+  const registrationMail = await post('register', { email: email.toUpperCase() })
+  assert.equal(registrationMail.status, 200)
+  const registrationWait = Number(registrationMail.headers.get('retry-after'))
+  assert.ok(registrationWait > 0 && registrationWait <= 60)
   const registrationCode = deliveredCode()
-  assert.equal((await post('register', { email })).status, 429)
+  const blockedRegistrationMail = await post('register', { email })
+  assert.equal(blockedRegistrationMail.status, 429)
+  const remainingWait = Number(blockedRegistrationMail.headers.get('retry-after'))
+  assert.ok(remainingWait > 0 && remainingWait <= registrationWait)
   assert.ok((await post('register', { email, password, code: wrongCode(registrationCode) })).status >= 400)
   const registered = await post('register', { email, password, code: registrationCode })
   assert.equal(registered.status, 200)
@@ -417,9 +423,14 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal((await post('login', { email, password })).status, 429)
 
   const deliveries = smtp.messages.length
-  assert.equal((await post('forgot-password', { email: `unknown-${schema}@example.com` })).status, 200)
+  const unknownReset = await post('forgot-password', { email: `unknown-${schema}@example.com` })
+  assert.equal(unknownReset.status, 200)
+  assert.equal(unknownReset.headers.get('retry-after'), '60')
   assert.equal(smtp.messages.length, deliveries)
-  assert.equal((await post('forgot-password', { email })).status, 200)
+  const resetMail = await post('forgot-password', { email })
+  assert.equal(resetMail.status, 200)
+  assert.equal(resetMail.headers.get('retry-after'), unknownReset.headers.get('retry-after'))
+  assert.deepEqual(await resetMail.json(), await unknownReset.json())
   const resetCode = deliveredCode()
   const reset = { email, code: resetCode, password: 'new-password' }
   assert.equal((await post('forgot-password', { ...reset, confirmation: 'mismatch' })).status, 400)
@@ -441,7 +452,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(incorrectPassword.status, 401)
   assert.equal(responseCookie(incorrectPassword, sessionCookieName), undefined)
 
-  const recovered = await post('login', loginInput, flow.flowCookie, undefined, canonicalApi)
+  const recovered = await post('login', loginInput, flow.flowCookie)
   assert.equal(recovered.status, 200)
   assert.deepEqual(await recovered.json(), { ok: true, profileRequired: true, loginChallenge: flow.loginChallenge })
   assert.equal(responseCookie(recovered, sessionCookieName), undefined)
@@ -449,26 +460,15 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const activeTag = recovered.headers.get('etag')
   assert.ok(profileGrant && activeTag)
   const activeCookie = cookiePair(profileGrant)
-  assert.equal(
-    recovered.headers
-      .getSetCookie()
-      .find(value => value.includes('; Path=/-/user-center/profile;'))
-      ?.split(';', 1)[0],
-    activeCookie,
-  )
+  assert.match(profileGrant, /; Path=\/-\/user-center\/profile(?:;|$)/u)
+  assert.equal(recovered.headers.getSetCookie().filter(cookie => cookie.startsWith('user_center_profile=')).length, 1)
   assert.equal((await post('profile', { nick_name: '缺少流程标记' }, activeCookie)).status, 401)
   assert.equal((await post('profile', { nick_name: ' ' }, activeCookie, activeTag)).status, 400)
   const profileInput = { nick_name: '示例用户', loginChallenge: flow.loginChallenge }
   const wrongProfileFlow = await post('profile', profileInput, `${activeCookie}; ${otherFlow.flowCookie}`, activeTag)
   assert.ok(wrongProfileFlow.status >= 400 && wrongProfileFlow.status < 500)
   assert.equal(responseCookie(wrongProfileFlow, sessionCookieName), undefined)
-  const completedProfile = await post(
-    'profile',
-    profileInput,
-    `${activeCookie}; ${flow.flowCookie}`,
-    activeTag,
-    canonicalApi,
-  )
+  const completedProfile = await post('profile', profileInput, `${activeCookie}; ${flow.flowCookie}`, activeTag)
   assert.equal(completedProfile.status, 200)
   assert.deepEqual(await completedProfile.json(), { ok: true, redirectTo: continueWithReturnTo })
   // A late save response must not erase a newer profile grant placed by another tab.
@@ -532,10 +532,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.notEqual(signedOutSession, session)
 
   await t.test('logout revokes only the current browser session and can be safely retried', async () => {
-    const logoutPath = '/-/api/auth-center/logout'
+    const logoutPath = '/-/auth-center/logout'
     const logoutWithoutTarget = `${logoutPath}?scene=web`
     const logoutWithReturnTo = `${logoutWithoutTarget}&${new URLSearchParams({ returnTo })}`
-    const canonicalLogout = `/-/auth-center/logout?${new URLSearchParams({ scene: 'web', returnTo })}`
     function logout(path: string, cookie?: string, headers?: HeadersInit, method = 'DELETE') {
       const requestHeaders = new Headers(headers)
       if (cookie) requestHeaders.set('cookie', cookie)
@@ -559,7 +558,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       )
     }
     await assertLoggedOut(
-      await logout(canonicalLogout, signedOutSession, { origin, 'sec-fetch-site': 'same-origin' }),
+      await logout(logoutWithReturnTo, signedOutSession, { origin, 'sec-fetch-site': 'same-origin' }),
       returnTo,
     )
     await assertLoggedOut(await logout(logoutWithReturnTo, signedOutSession), returnTo)
@@ -628,7 +627,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   // A completed-account login must replace any earlier account's profile grant, even
   // though the profile-only cookie did not accompany this login request.
   const clearedGrant = responseCookie(loggedIn, 'user_center_profile')
-  assert.match(clearedGrant ?? '', /^user_center_profile=; Path=\/-\/api\/user-center\/profile; Max-Age=0;/u)
+  assert.match(clearedGrant ?? '', /^user_center_profile=; Path=\/-\/user-center\/profile; Max-Age=0;/u)
   const rows = await db.query(
     `SELECT email, password_hash, nick_name, avatar_url, bio, website_url FROM "${schema}".users WHERE email = $1`,
     [email],

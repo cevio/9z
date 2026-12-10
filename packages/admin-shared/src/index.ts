@@ -1,8 +1,9 @@
-import { namespaceSchema } from '@9z/gateway-shared'
+import { namespaceSchema } from '@9z/gateway-shared/protocol'
 import type { MicroClient } from '@ainess/micro'
 import { z } from 'zod'
 
 export const adminNavigationService = 'control'
+export const adminOverviewPath = 'overview'
 export const adminNavigationPublishMethod = '~.navigation.publish'
 export const adminNavigationListMethod = '~.navigation.list'
 
@@ -10,7 +11,7 @@ const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._~-]*$/u)
 const label = z.string().trim().min(1)
 const relativePath = z.string().refine(path => {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII controls and whitespace in URL paths.
-  if (path.startsWith('/') || /[\\?#\u0000-\u0020\u007f]/u.test(path)) return false
+  if (!path || path.startsWith('/') || /[\\?#\u0000-\u0020\u007f]/u.test(path)) return false
   return path.split('/').every(segment => {
     const dots = segment.replace(/%2e/giu, '.')
     return dots !== '.' && dots !== '..'

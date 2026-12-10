@@ -1,5 +1,6 @@
-import { authContinueLocation, loginChallengeSchema } from '@9z/auth-center-server/protocol'
-import { AuthorizationScene } from '@9z/auth-center-server/scene'
+import { authContinueLocation, loginChallengeSchema } from '@9z/auth-center-shared'
+import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { joinCookieHeaders } from '@9z/gateway-shared'
 import { z } from 'zod'
 import { authorizationClient, AuthorizationCallError } from '../clients/authorization-client.js'
 import { accountRoute, respond, respondAuthorization } from '../http/account-route.js'
@@ -14,7 +15,7 @@ export default accountRoute(
   '登录账号',
   async (ctx, { body, headers }, call) => {
     const authorize = authorizationClient(ctx.micro, call.signal)
-    const cookie = (headers.cookie ?? []).join('; ')
+    const cookie = joinCookieHeaders(headers.cookie)
     if (typeof body === 'object' && body !== null && Object.hasOwn(body, 'scene')) {
       const input = startLogin.parse(body)
       const { response } = await authorize('check', { ...input, cookie })
@@ -45,7 +46,7 @@ export default accountRoute(
     return respondAuthorization(response, clearedProfileCookie)
   },
   async (ctx, request, returnTo, signal) => {
-    const cookie = request.headers.cookie?.join('; ')
+    const cookie = joinCookieHeaders(request.headers.cookie)
     if (!cookie) return
     try {
       const identity = await authorizationClient(ctx.micro, signal)('identity', { cookie })

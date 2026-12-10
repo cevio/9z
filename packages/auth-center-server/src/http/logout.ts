@@ -1,10 +1,10 @@
-import type { FieldValues, HomRequest, HomResponse } from '@9z/gateway-shared'
+import { type FieldValues, type HomRequest, type HomResponse, joinCookieHeaders } from '@9z/gateway-shared'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import type {} from '../models/web-authorization.model.js'
 import { AuthorizationError } from '../protocol/authorization-error.js'
-import { authCenter, webAuthorizationRequest } from '../protocol/authorization-protocol.js'
-import { AuthorizationScene } from '../protocol/authorization-scene.js'
+import { authCenter, webAuthorizationRequest } from '@9z/auth-center-shared'
+import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 
 const path = 'logout'
 const logoutQuery = z.strictObject({
@@ -37,7 +37,7 @@ export async function handleLogout(ctx: Context, request: HomRequest, signal: Ab
   const input = webAuthorizationRequest.safeParse({
     scene: query.data.scene[0],
     params: { returnTo: query.data.returnTo?.[0] },
-    cookie: (request.headers.cookie ?? []).join('; '),
+    cookie: joinCookieHeaders(request.headers.cookie),
   })
   if (!input.success) return failure(400, '退出请求参数不正确。')
 

@@ -9,6 +9,7 @@ import { ioredisFromConfig } from '@ainess/ioredis/config-center'
 import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
+import type { RscHostLayout } from '@ainess/rsc-host/browser'
 import { createGatewayIngress } from './http/ingress.js'
 import { preserveGatewayTarget } from './http/route-matching.js'
 import { gatewaySettings } from './settings.js'
@@ -16,7 +17,17 @@ import { gatewayWeb } from './views/rsc-host.js'
 
 const controllerDirectory = new URL('./controllers/', import.meta.url)
 
-export function createGatewayApp(address: RpcAddress) {
+export interface GatewayViewMount {
+  readonly namespace: string
+  readonly layout: {
+    readonly render: RscHostLayout
+    /** A browser entry that hydrates pages rendered with this layout. */
+    readonly clientEntry: string
+    readonly directPaths: readonly string[]
+  }
+}
+
+export function createGatewayApp(address: RpcAddress, options: { readonly views?: readonly GatewayViewMount[] } = {}) {
   return defineApp({
     services: false,
     plugins: [
@@ -47,7 +58,7 @@ export function createGatewayApp(address: RpcAddress) {
       use(models, { directory: new URL('./models/', import.meta.url) }),
       use(gatewaySettings),
       use(createGatewayIngress()),
-      use(gatewayWeb),
+      use(gatewayWeb(options.views ?? [])),
       use(
         httpControllers({
           directory: controllerDirectory,
@@ -56,12 +67,8 @@ export function createGatewayApp(address: RpcAddress) {
             'gatewayIngress',
             'gatewayView',
             'models',
-            'models.gatewayIngress',
-            'models.gatewayIngress.forward',
             'models.frontNavigation',
             'models.frontNavigation.list',
-            'models.publicView',
-            'models.publicView.resolve',
           ],
         }),
       ),

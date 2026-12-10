@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { writeRscPublication } from '@9z/rsc-shared'
 import { buildTailwind } from '@9z/ui-shared/build-tailwind'
 import { buildRscModule } from '@ainess/rsc-build'
-import { authCenter } from '../dist/protocol/authorization-protocol.js'
+import { authCenter } from '@9z/auth-center-shared'
 import { continuationEntryId, publicationFile } from '../dist/views/rsc-publication.js'
 
 const buildId = `build-${randomUUID()}`
@@ -22,10 +23,4 @@ await buildRscModule({
   },
 })
 
-const temporary = new URL(`.rsc-publication-${buildId}.tmp`, publicationFile)
-try {
-  await writeFile(temporary, `${JSON.stringify({ service: authCenter, directory })}\n`, { flag: 'wx' })
-  await rename(temporary, publicationFile)
-} finally {
-  await rm(temporary, { force: true })
-}
+await writeRscPublication(publicationFile, { service: authCenter, directory })

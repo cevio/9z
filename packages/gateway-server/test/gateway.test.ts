@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { registerAdminNavigation } from '@9z/admin-shared'
 import {
-  decodeHomRequest,
+  decodeGatewayRequest,
   decodeViewRequest,
   encodeHomResponse,
   encodeJson,
@@ -19,6 +19,7 @@ import {
   frontNavigationListMethod,
   frontNavigationService,
   listFrontNavigation,
+  publicHOMMethodsOperation,
   registerFrontNavigation,
 } from '@9z/gateway-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
@@ -26,23 +27,37 @@ import type {} from '@ainess/ioredis'
 import { listenMicro } from '@ainess/micro'
 import { RegistryClient } from '@ainess/registry-client'
 import { RegistryServer } from '@ainess/registry-server'
-import { type RpcMethod, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
+import { RpcError, type RpcMethod, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
+import { createElement } from 'react'
+import { createWebsiteGateway } from '../dist/ainess.config.js'
 import { createGatewayApp } from '../dist/app.js'
 import { rscMountSchema } from '../dist/views/rsc-mounts.js'
 
 const host = '127.0.0.1'
 
-test('Gateway file Controllers declare separate namespace and paths parameters', async () => {
-  for (const prefix of ['', '-/', '~/', '-/api/', '-/upload/']) {
+test('Gateway file Controllers declare only the canonical View and HOM routes', async () => {
+  for (const prefix of ['', '-/', '~/']) {
     await access(new URL(`../dist/controllers/${prefix}[namespace]/[...paths].controller.js`, import.meta.url))
+  }
+  for (const segment of ['api', 'upload']) {
+    await assert.rejects(
+      access(new URL(`../dist/controllers/-/${segment}/[namespace]/[...paths].controller.js`, import.meta.url)),
+      { code: 'ENOENT' },
+    )
   }
 })
 
 test('RSC mount directories stay inside the published rsc directory', () => {
-  for (const directory of ['rsc/build-1', 'rsc/control/build-1']) {
+  for (const directory of ['rsc/control/build-1', 'rsc/blog.v2/build-2']) {
     assert.deepEqual(rscMountSchema.parse({ service: 'control', directory }), { service: 'control', directory })
   }
-  for (const directory of ['../shared-artifact', 'rsc/../outside', 'rsc/']) {
+  for (const directory of [
+    '../shared-artifact',
+    'rsc/../outside',
+    'rsc/',
+    'rsc/build-1',
+    'rsc/control/build-1/extra',
+  ]) {
     assert.throws(() => rscMountSchema.parse({ service: 'control', directory }))
   }
 })
@@ -108,86 +123,102 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const longNamespace = 'blog'.repeat(26)
   let received: ReturnType<typeof decodeViewRequest> | undefined
   let receivedHomMethod: string | undefined
+  let internalCalls = 0
+  const publicMethods: RpcMethod[] = [
+    {
+      name: 'posts',
+      mode: RpcMode.Unary,
+      handle({ data }) {
+        const request = decodeGatewayRequest(data)
+        const { method, path, requestTarget } = request
+        if (request.kind === 'view') {
+          received = request
+          return encodeViewResolution({ status: 404 })
+        }
+        receivedHomMethod = method
+        return encodeHomResponse({ status: 200, body: { path, requestTarget } })
+      },
+    },
+    {
+      name: 'abc.def.ghj',
+      mode: RpcMode.Unary,
+      handle({ data }) {
+        const { path, kind, rawQuery } = decodeGatewayRequest(data)
+        assert.equal(path, 'abc/def/ghj')
+        assert.deepEqual(rawQuery.tag, ['a', 'b'])
+        if (kind === 'hom') return encodeHomResponse({ status: 200, body: 'abc.def.ghj' })
+        return encodeViewResolution({ status: 200, slots: [], title: 'abc.def.ghj' })
+      },
+    },
+    ...[
+      'external-redirect',
+      'public.posts',
+      'local-redirect',
+      'invalid-location-header',
+      'invalid-view',
+    ].map<RpcMethod>(name => ({
+      name,
+      mode: RpcMode.Unary,
+      handle({ data }) {
+        received = decodeViewRequest(data)
+        if (received.path === 'external-redirect') {
+          return encodeViewResolution({
+            status: 302,
+            location: '//gateway.invalid/somewhere',
+            headers: { 'set-cookie': ['one=1; Path=/'], 'cache-control': ['no-store'] },
+          })
+        }
+        if (received.path === 'public/posts') {
+          return encodeViewResolution({ status: 200, slots: [], title: 'Public Blog' })
+        }
+        if (received.path === 'local-redirect') {
+          return encodeViewResolution({
+            status: 307,
+            location: '/blog/posts',
+            headers: { 'set-cookie': ['one=1; Path=/', 'two=2; Path=/'], 'cache-control': ['no-store'] },
+          })
+        }
+        if (received.path === 'invalid-location-header') {
+          return encodeViewResolution({ status: 307, location: '/blog/文章' })
+        }
+        if (received.path === 'invalid-view') return encodeViewResolution({ status: 400 })
+        return encodeViewResolution({ status: 404 })
+      },
+    })),
+    {
+      name: 'moderation.queue',
+      mode: RpcMode.Unary,
+      handle({ data }) {
+        received = decodeViewRequest(data)
+        return encodeViewResolution({ status: 200, slots: [], title: 'Moderation queue' })
+      },
+    },
+    {
+      name: 'moderation.missing',
+      mode: RpcMode.Unary,
+      handle() {
+        throw new RpcError('NOT_FOUND', 'No moderation item')
+      },
+    },
+  ]
   const provider = await listenMicro({
     host,
     port: 0,
     registry: providerRegistry,
     services: ['blog', 'blog.v2', 'http', longNamespace],
     methods: [
+      ...publicMethods,
       {
-        name: 'posts',
+        name: publicHOMMethodsOperation,
         mode: RpcMode.Unary,
-        handle({ data }) {
-          const { method, path, requestTarget } = decodeHomRequest(data)
-          if (!requestTarget.startsWith('/-/')) {
-            received = decodeViewRequest(data)
-            return encodeViewResolution({ status: 404 })
-          }
-          receivedHomMethod = method
-          return encodeHomResponse({ status: 200, body: { path, requestTarget } })
-        },
+        handle: () => encodeJson(publicMethods.map(({ name }) => name)),
       },
       {
-        name: 'abc.def.ghj',
+        name: 'internal-only',
         mode: RpcMode.Unary,
-        handle({ data }) {
-          const { path, requestTarget, rawQuery } = decodeHomRequest(data)
-          assert.equal(path, 'abc/def/ghj')
-          assert.deepEqual(rawQuery.tag, ['a', 'b'])
-          if (requestTarget.startsWith('/-/')) return encodeHomResponse({ status: 200, body: 'abc.def.ghj' })
-          return encodeViewResolution({ status: 200, slots: [], title: 'abc.def.ghj' })
-        },
-      },
-      ...[
-        'external-redirect',
-        'public.posts',
-        'local-redirect',
-        'invalid-location-header',
-        'invalid-view',
-      ].map<RpcMethod>(name => ({
-        name,
-        mode: RpcMode.Unary,
-        handle({ data }) {
-          received = decodeViewRequest(data)
-          if (received.path === 'external-redirect') {
-            return encodeViewResolution({
-              status: 302,
-              location: '//gateway.invalid/somewhere',
-              headers: { 'set-cookie': ['one=1; Path=/'], 'cache-control': ['no-store'] },
-            })
-          }
-          if (received.path === 'public/posts') {
-            return encodeViewResolution({ status: 200, slots: [], title: 'Public Blog' })
-          }
-          if (received.path === 'local-redirect') {
-            return encodeViewResolution({
-              status: 307,
-              location: '/blog/posts',
-              headers: { 'set-cookie': ['one=1; Path=/', 'two=2; Path=/'], 'cache-control': ['no-store'] },
-            })
-          }
-          if (received.path === 'invalid-location-header') {
-            return encodeViewResolution({ status: 307, location: '/blog/文章' })
-          }
-          if (received.path === 'invalid-view') return encodeViewResolution({ status: 400 })
-          return encodeViewResolution({ status: 404 })
-        },
-      })),
-      {
-        name: 'moderation.queue',
-        mode: RpcMode.Unary,
-        handle({ data }) {
-          received = decodeViewRequest(data)
-          return encodeViewResolution({ status: 200, slots: [], title: 'Moderation queue' })
-        },
-      },
-      {
-        name: 'moderation.moved',
-        mode: RpcMode.Unary,
-        handle({ data }) {
-          const { rawQuery } = decodeViewRequest(data)
-          const location = rawQuery.outside ? '/control/other/queue' : '/control/blog/moderation/queue?tag=a&tag=b'
-          return encodeViewResolution({ status: 307, location })
+        handle() {
+          internalCalls++
+          return encodeViewResolution({ status: 200, slots: [], title: 'Internal RPC' })
         },
       },
     ],
@@ -195,7 +226,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   cleanup.push(() => provider.close())
 
   const first = await createGatewayApp(registry.address).start()
-  const second = await createGatewayApp(registry.address).start()
+  const second = await createWebsiteGateway(registry.address).start()
   cleanup.push(() => Promise.all([first.stop(), second.stop()]))
   const peers = await providerRegistry.discovery.list({ service: 'gateway' })
   assert.equal(peers.length, 2)
@@ -213,6 +244,18 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
       const body = await response.text()
       assert.match(body, /abc\.def\.ghj/u)
     }
+  })
+
+  await t.test('only exposes RPCs published for HTTP', async () => {
+    for (const prefix of ['', '/-', '/~']) {
+      const response = await fetch(`${origin}${prefix}/blog/internal-only`)
+      await response.text()
+      assert.equal(response.status, 404, prefix || '/')
+    }
+    assert.equal(internalCalls, 0)
+    const direct = await second.ctx.micro.request('blog', 'internal-only')
+    assert.ok(direct.length)
+    assert.equal(internalCalls, 1)
   })
 
   await t.test('serves Homepage HEAD with HTML metadata and no body', async () => {
@@ -300,7 +343,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   })
 
   await t.test('forwards HEAD unchanged to HOM', async () => {
-    const response = await fetch(`${origin}/-/api/blog/posts`, { method: 'HEAD' })
+    const response = await fetch(`${origin}/-/blog/posts`, { method: 'HEAD' })
     assert.equal(response.status, 200)
     assert.equal(await response.text(), '')
     assert.equal(receivedHomMethod, 'HEAD')
@@ -332,15 +375,15 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     assert.equal(response.status, 413)
   })
 
-  const rawHOMTarget = '/-/api/blog/opaque/%2f/%FF/%ZZ/%?flag=%FF'
+  const rawHOMTarget = '/-/blog/opaque/%2f/%FF/%ZZ/%?flag=%FF'
   const rawHOM = await fetch(origin + rawHOMTarget)
   assert.equal(rawHOM.status, 404)
 
-  const longTarget = `/-/api/${longNamespace}/posts`
+  const longTarget = `/-/${longNamespace}/posts`
   const longRoute = await fetch(origin + longTarget)
   assert.equal(longRoute.status, 200)
   assert.deepEqual(await longRoute.json(), { path: 'posts', requestTarget: longTarget })
-  assert.equal((await fetch(`${origin}/-/api/%62log/posts`)).status, 400)
+  assert.equal((await fetch(`${origin}/-/%62log/posts`)).status, 400)
 
   const external = await fetch(`${origin}/blog/external-redirect`, { redirect: 'manual' })
   assert.equal(external.status, 502)
@@ -409,7 +452,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
         const running = await createAdminApp({ host: process.argv[2], port: Number(process.argv[3]) }).start()
         process.once('SIGTERM', () => running.stop())
       `,
-      new URL('../../admin-server/dist/app.js', import.meta.url).href,
+      import.meta.resolve('@9z/admin-server'),
       host,
       String(registry.address.port),
     ],
@@ -445,56 +488,90 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const overviewHtml = await overview.text()
   assert.equal(overview.status, 200, `${overviewHtml}\n${adminErrors}`)
   assert.match(overviewHtml, /<title>后台管理<\/title>/u)
+  assert.match(overviewHtml, /data-site-layout="control"/u)
   assert.match(overviewHtml, /<h1\b[^>]*>控制台<\/h1>/u)
+  assert.match(overviewHtml, /<aside\b[^>]*\bdata-slot="sidebar"/u)
+  assert.match(overviewHtml, /<button\b[^>]*\bdata-slot="sidebar-trigger"/u)
+  assert.match(overviewHtml, /<[^>]+\bdata-slot="breadcrumb-page"[^>]*>总览<\//u)
+  assert.match(overviewHtml, /<main\b[^>]*><\/main>/u)
   assert.match(overviewHtml, /<link\b[^>]*\bdata-ainess-rsc-style\b[^>]*\bhref="\/-\/rsc\/assets\/control\//u)
+  const clientEntry = '/-/rsc/client/entry.mjs?layout=control'
+  assert.ok(overviewHtml.includes(`<script type="module" src="${clientEntry}"`))
+  const browser = await fetch(origin + clientEntry)
+  assert.equal(browser.status, 200)
+  assert.match(await browser.text(), /data-site-layout/u)
 
   const navigationMediaType = 'application/vnd.ainess.rsc-navigation.v1'
   const flight = await fetch(origin + overviewPath, { headers: { Accept: navigationMediaType } })
   assert.equal(flight.status, 200)
   assert.equal(flight.headers.get('content-type')?.split(';')[0], navigationMediaType)
-  assert.match(await flight.text(), /控制台/u)
+  const navigation = await flight.text()
+  assert.ok(navigation.includes(`"clientEntry":"${clientEntry}"`))
+  assert.match(navigation, /"overview":"\/control\/overview"/u)
 
-  await t.test('delegates a registered Admin link directly to the owning RPC and keeps its shell', async () => {
-    const path = '/control/blog/moderation/queue?tag=a&tag=b'
-    assert.equal((await fetch(origin + path)).status, 404)
-    const snapshot = {
+  await t.test('uses the owning service route for a registered Admin link', async () => {
+    const path = 'moderation/queue'
+    await registerAdminNavigation(second.ctx.micro, {
       namespace: 'blog',
       revision: 1,
-      entries: [{ id: 'queue', title: 'Queue', path: 'moderation/queue' }],
+      entries: [{ id: 'queue', title: 'Queue', path, group: '内容' }],
+    })
+    try {
+      const overview = await fetch(origin + overviewPath)
+      const html = await overview.text()
+      assert.match(html, /data-slot="collapsible-trigger"/u)
+      assert.match(html, />内容<\//u)
+      assert.match(html, /href="\/blog\/moderation\/queue"/u)
+      const response = await fetch(`${origin}/blog/${path}?tag=a&tag=b`)
+      assert.equal(response.status, 200)
+      assert.match(await response.text(), /<title>Moderation queue<\/title>/u)
+      assert.deepEqual(received?.rawQuery.tag, ['a', 'b'])
+      const old = await fetch(`${origin}/control/blog/${path}`)
+      assert.equal(old.status, 404)
+      await old.text()
+    } finally {
+      await registerAdminNavigation(second.ctx.micro, { namespace: 'blog', revision: 2, entries: [] })
     }
-    await registerAdminNavigation(second.ctx.micro, snapshot)
-    const response = await fetch(origin + path)
-    assert.equal(response.status, 200)
-    const html = await response.text()
-    assert.match(html, /<title>Moderation queue<\/title>/u)
-    assert.match(html, /控制台/u)
-    assert.equal(received?.namespace, 'blog')
-    assert.equal(received?.requestTarget, path)
-    assert.deepEqual(received?.rawQuery.tag, ['a', 'b'])
-    const redirectPath = `${origin}/control/blog/moderation/moved`
-    const redirect = await fetch(redirectPath, { redirect: 'manual' })
-    assert.equal(redirect.status, 307)
-    assert.equal(redirect.headers.get('location'), '/control/blog/moderation/queue?tag=a&tag=b')
-    assert.equal((await fetch(`${redirectPath}?outside=1`, { redirect: 'manual' })).status, 502)
-    await registerAdminNavigation(second.ctx.micro, { ...snapshot, revision: 2, entries: [] })
-    assert.equal((await fetch(origin + path)).status, 404)
   })
 
-  await t.test('delegates an Admin link with a dotted Registry service name', async () => {
-    const namespace = 'blog.v2'
-    const path = 'moderation/queue'
-    const link = `/control/${namespace}/${path}`
-    assert.equal((await fetch(origin + link)).status, 404)
-    await registerAdminNavigation(second.ctx.micro, {
-      namespace,
-      revision: 1,
-      entries: [{ id: 'queue', title: 'Queue', path }],
-    })
-    const response = await fetch(origin + link)
+  await t.test('pairs a named View route with its configured browser layout entry', async () => {
+    const clientEntry = '/custom-client.mjs'
+    const configured = await createGatewayApp(registry.address, {
+      views: [
+        {
+          namespace: 'blog',
+          layout: {
+            clientEntry,
+            directPaths: ['moderation/queue'],
+            render: views => createElement('section', { 'data-layout': 'fixture' }, ...views),
+          },
+        },
+      ],
+    }).start()
+    try {
+      const configuredOrigin = `http://${host}:${configured.ctx.http.address()?.port}`
+      for (const path of ['missing', 'not-published']) {
+        const missing = await fetch(`${configuredOrigin}/blog/moderation/${path}`)
+        assert.equal(missing.status, 404)
+        await missing.text()
+      }
+      const direct = await fetch(`${configuredOrigin}/blog/moderation/queue`)
+      assert.equal(direct.status, 200)
+      const html = await direct.text()
+      assert.match(html, /<title>Moderation queue<\/title>/u)
+      assert.match(html, /data-layout="fixture"/u)
+      assert.ok(html.includes(`<script type="module" src="${clientEntry}"`))
+    } finally {
+      await configured.stop()
+    }
+  })
+
+  await t.test('routes a dotted Registry namespace directly', async () => {
+    const response = await fetch(`${origin}/blog.v2/moderation/queue`)
     assert.equal(response.status, 200)
-    assert.match(await response.text(), /控制台/u)
-    assert.equal(received?.namespace, namespace)
-    assert.equal(received?.path, path)
+    assert.match(await response.text(), /<title>Moderation queue<\/title>/u)
+    assert.equal(received?.namespace, 'blog.v2')
+    assert.equal(received?.path, 'moderation/queue')
   })
 
   await t.test('a JSON-valid title can be followed by a navigation withdrawal', async () => {

@@ -9,7 +9,9 @@
 | 完善资料 | `/user-center/profile` |
 | 找回密码 | `/user-center/forgot-password` |
 
-表单提交支持 Gateway 的 `POST /-/user-center/{页面路径后缀}`，现有页面继续使用兼容入口 `POST /-/api/user-center/{页面路径后缀}`。页面和表单提交按相同的路径后缀进入同一个 RPC，例如 `login` 对应 `src/controllers/login.rpc.ts`。成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
+表单通过 Gateway 提交到 `POST /-/user-center/{页面路径后缀}`。页面和表单提交按相同的路径后缀进入同一个声明为 HOM Controller 的 RPC，例如 `login` 对应 `src/controllers/login.rpc.ts`。Controller 按共享协议中显式携带的入口种类返回页面或 API 响应。表单操作成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
+
+注册和找回密码的发码操作在响应头 `Retry-After` 中返回等待秒数。注册发码成功和触发频率限制时，返回 Redis 记录的剩余时间。找回密码发码成功时，已注册和未注册的邮箱返回相同的响应和等待秒数。
 
 Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `returnTo`。授权中心检查会话，已登录时进入续接页，需要登录时跳到 `/user-center/login` 并携带 `loginChallenge`。授权中心暂不可用或超时时，直接打开用户中心登录页仍可显示表单。
 

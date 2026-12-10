@@ -10,17 +10,26 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./paths": {
+      "types": "./dist/paths.d.ts",
+      "default": "./dist/paths.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "prepack": "node -e \"for (const target of Object.values(require('./package.json').exports['.'])) require('node:fs').accessSync(target)\""
+    "prepack": "node -e \"for (const entry of Object.values(require('./package.json').exports)) for (const target of Object.values(entry)) require('node:fs').accessSync(target)\""
   },
   "dependencies": {
-    "@ainess/loader": "4.0.0",
+    "@ainess/micro": "4.0.0",
     "@ainess/rpc": "4.0.0",
+    "@ainess/rsc": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
     "zod": "4.6.7"
   },

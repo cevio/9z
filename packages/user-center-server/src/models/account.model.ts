@@ -7,6 +7,12 @@ import { IsNull, QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { authorizationClient } from '../clients/authorization-client.js'
 import { userEntity } from '../entities/user.js'
+import {
+  normalizeAccountEmail,
+  verificationCodeLength,
+  verificationCodeMessage,
+  verificationCodePattern,
+} from '../protocol/account-rules.js'
 import type {} from '../services/account-settings.service.js'
 import type {} from '../services/mail.service.js'
 
@@ -23,14 +29,17 @@ const encodedPassword = /^scrypt\$([0-9a-f]{32})\$([0-9a-f]{128})$/u
 
 const email = z
   .string()
-  .trim()
-  .toLowerCase()
-  .max(254)
-  .pipe(z.email({ error: '请输入有效的邮箱地址。' }))
+  .transform(normalizeAccountEmail)
+  .pipe(
+    z
+      .string()
+      .max(254)
+      .pipe(z.email({ error: '请输入有效的邮箱地址。' })),
+  )
 // Unicode matching treats a paired surrogate as one code point outside this range.
 const unicodeText = z.string().refine(value => !/[\ud800-\udfff]/u.test(value), '包含无效的 Unicode 字符。')
 const password = unicodeText.min(1, '请输入密码。').max(1024)
-const code = z.string().regex(/^\d{6}$/u, '请输入 6 位数字验证码。')
+const code = z.string().regex(new RegExp(`^${verificationCodePattern}$`, 'u'), verificationCodeMessage)
 export const profileTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
 const profileText = unicodeText.trim().refine(value => !value.includes('\0'), '资料不能包含空字符。')
 const optionalUrl = profileText
@@ -62,12 +71,14 @@ export const accountSchemas = {
 export class AccountError extends Error {
   readonly status: number
   readonly field?: string
+  readonly retryAfter?: number
 
-  constructor(status: number, message: string, field?: string) {
+  constructor(status: number, message: string, field?: string, retryAfter?: number) {
     super(message)
     this.name = 'AccountError'
     this.status = status
     this.field = field
+    this.retryAfter = retryAfter
   }
 }
 
@@ -75,26 +86,35 @@ type VerificationPurpose = 'register' | 'reset'
 type Redis = Context['ioredis']
 type VerificationServices = Pick<Context, 'ioredis' | 'userCenterMail' | 'userCenterSettings'>
 
-const reserveVerification = `
+const verificationClock = `
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local function remainingSeconds(nextSend)
+  return math.ceil((nextSend - now) / 1000)
+end
+`
+
+const reserveVerification = `${verificationClock}
 local nextSend = tonumber(redis.call('HGET', KEYS[1], 'nextSend') or 0)
 local claim = redis.call('HGET', KEYS[1], 'claim')
-if nextSend > now or (claim and claim ~= '') then return 0 end
+if nextSend > now or (claim and claim ~= '') then
+  return {0, math.max(1, remainingSeconds(nextSend))}
+end
+nextSend = now + tonumber(ARGV[2])
 redis.call('HSET', KEYS[1],
   'revision', ARGV[1],
-  'nextSend', now + tonumber(ARGV[2]),
+  'nextSend', nextSend,
   'attempts', ARGV[3],
   'digest', '',
   'claim', '')
 redis.call('PEXPIRE', KEYS[1], ARGV[4])
-return 1
+return {1, remainingSeconds(nextSend)}
 `
 
-const activateVerification = `
-if redis.call('HGET', KEYS[1], 'revision') ~= ARGV[1] then return 0 end
+const activateVerification = `${verificationClock}
+if redis.call('HGET', KEYS[1], 'revision') ~= ARGV[1] then return {0, 0} end
 redis.call('HSET', KEYS[1], 'digest', ARGV[2])
-return 1
+return {1, math.max(0, remainingSeconds(tonumber(redis.call('HGET', KEYS[1], 'nextSend'))))}
 `
 
 const discardVerification = `
@@ -201,7 +221,7 @@ async function sendVerificationCode(
 ) {
   const key = verificationKey(purpose, address)
   const revision = randomUUID()
-  const reserved = await ioredis.eval(
+  const [reserved, retryAfter] = (await ioredis.eval(
     reserveVerification,
     1,
     key,
@@ -209,17 +229,22 @@ async function sendVerificationCode(
     verificationCooldownMs,
     verificationAttempts,
     verificationTtlMs,
-  )
-  if (Number(reserved) !== 1) throw new AccountError(429, '验证码发送过于频繁，请稍后再试。', 'code')
+  )) as [number, number]
+  if (reserved !== 1) throw new AccountError(429, '验证码发送过于频繁，请稍后再试。', 'code', retryAfter)
   try {
     signal?.throwIfAborted()
-    if (!deliver) return
-    const value = String(randomInt(1_000_000)).padStart(6, '0')
+    if (!deliver) return retryAfter
+    const value = String(randomInt(10 ** verificationCodeLength)).padStart(verificationCodeLength, '0')
     const digest = verificationDigest(userCenterSettings.verificationSecret, purpose, address, value)
     await userCenterMail.sendCode(address, value, purpose, signal)
     // Complete the reservation even if the caller disconnects after SMTP accepted the message.
-    const activated = await ioredis.eval(activateVerification, 1, key, revision, digest)
-    if (Number(activated) !== 1) throw new AccountError(429, '验证码已更新，请使用最新邮件中的验证码。', 'code')
+    const [activated, remaining] = (await ioredis.eval(activateVerification, 1, key, revision, digest)) as [
+      number,
+      number,
+    ]
+    if (activated !== 1) throw new AccountError(429, '验证码已更新，请使用最新邮件中的验证码。', 'code')
+    // A successful reset request reports the same wait whether delivery was needed or not.
+    return purpose === 'reset' ? retryAfter : remaining
   } catch (error) {
     // A newer send keeps its own reservation. The primary failure still determines the response.
     await ioredis.eval(discardVerification, 1, key, revision).catch(() => undefined)
@@ -277,7 +302,7 @@ const model = defineModel('userAccount', {
       signal?.throwIfAborted()
       if (await services.typeorm.getRepository(userEntity).existsBy({ email })) throw duplicateEmail()
       signal?.throwIfAborted()
-      await sendVerificationCode(services, 'register', email, true, signal)
+      return sendVerificationCode(services, 'register', email, true, signal)
     },
   }),
 
@@ -381,7 +406,7 @@ const model = defineModel('userAccount', {
       signal?.throwIfAborted()
       const deliver = await services.typeorm.getRepository(userEntity).existsBy({ email })
       signal?.throwIfAborted()
-      await sendVerificationCode(services, 'reset', email, deliver, signal)
+      return sendVerificationCode(services, 'reset', email, deliver, signal)
     },
   }),
 

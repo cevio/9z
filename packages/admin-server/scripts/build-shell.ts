@@ -3,6 +3,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { adminNavigationService } from '@9z/admin-shared'
+import { buildTailwind } from '@9z/ui-shared/build-tailwind'
 import { buildRscModule } from '@ainess/rsc-build'
 import { isRscIdentifier } from '@ainess/rsc/manifest'
 import { rscPublicationFile } from '../dist/views/rsc-publication.js'
@@ -16,9 +17,11 @@ const outputDir =
   explicitId === undefined
     ? fileURLToPath(new URL(directory, rscPublicationFile))
     : resolve(process.argv[3] ?? `dist/${directory}`)
+const root = fileURLToPath(new URL('..', import.meta.url))
+await buildTailwind({ root, input: 'src/views/control-navigation.css', output: 'dist/views/control-navigation.css' })
 await mkdir(dirname(outputDir), { recursive: true })
 await buildRscModule({
-  root: fileURLToPath(new URL('..', import.meta.url)),
+  root,
   outputDir,
   moduleId: adminNavigationService,
   buildId,

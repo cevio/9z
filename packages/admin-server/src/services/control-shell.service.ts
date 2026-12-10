@@ -6,6 +6,7 @@ import { loadRscRenderer } from '@ainess/rsc/modules'
 import { readRscPublication, rscPublicationFile } from '../views/rsc-publication.js'
 
 const entryId = 'shell'
+export const controlOverviewTitle = '后台管理'
 
 const service = defineService('controlShell', {
   async setup(_ctx, { signal }) {

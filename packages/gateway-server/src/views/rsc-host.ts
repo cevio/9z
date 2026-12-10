@@ -5,6 +5,7 @@ import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { mountRscHostRenderer, type RscHostPageOptions, type RscHostRenderer } from '@ainess/rsc-host'
 import type { Context } from '@deepseek-ai/cordis'
+import { withViewport } from './layout.js'
 import { readRscMounts } from './rsc-mounts.js'
 
 const clientPath = '/-/rsc/client'
@@ -33,11 +34,13 @@ export function toRenderSlot({ target, input, context }: ViewSlot) {
 
 async function mountBrowserAssets(ctx: Context, http: Pick<HttpService, 'routeLiteral'>) {
   const files = await readdir(browserDirectory)
-  for (const file of files.filter(file => file.endsWith('.mjs'))) {
+  for (const file of files) {
+    const type = file.endsWith('.mjs') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : undefined
+    if (type === undefined) continue
     const contents = await readFile(new URL(file, browserDirectory))
     ctx.effect(() =>
       http.routeLiteral('GET', `${clientPath}/${file}`, request => {
-        request.type = 'text/javascript'
+        request.type = type
         request.set('Cache-Control', 'no-cache')
         request.body = contents
       }),
@@ -87,6 +90,11 @@ export const gatewayWeb = {
     const host = await mountRscHostRenderer(http, { builds, assetsPath })
     ctx.effect(() => () => host.close())
 
-    ctx.provide('gatewayView', { supports, renderPage: host.renderPage })
+    ctx.provide('gatewayView', {
+      supports,
+      renderPage(request, content, page) {
+        return host.renderPage(request, content, { ...page, layout: withViewport(page.layout) })
+      },
+    })
   },
 }

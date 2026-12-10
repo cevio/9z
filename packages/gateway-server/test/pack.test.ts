@@ -22,6 +22,17 @@ test('Gateway tarball contains only the mounted RSC builds', t => {
   const tarball = join(output, 'gateway.tgz')
   execFileSync('pnpm', ['pack', '--out', tarball], { cwd: packageRoot, timeout: 15_000 })
   const files = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).trim().split('\n')
+  const developmentFiles = files.filter(file =>
+    /^package\/(?:AGENTS\.md$|(?:scripts|src|test)\/|tsconfig[^/]*\.json$)/u.test(file),
+  )
+  assert.deepEqual(developmentFiles, [])
+  assert.deepEqual(
+    files.filter(file => file.endsWith('.d.ts')),
+    ['package/dist/app.d.ts'],
+  )
+  assert.ok(!files.includes('package/dist/views/browser.js'))
+  assert.ok(files.includes('package/dist/browser/entry.mjs'))
+  assert.ok(files.includes('package/dist/browser/home.css'))
   const rscFiles = files.filter(file => file.startsWith('package/dist/rsc/'))
   assert.ok(files.includes('package/dist/rsc-mounts.json'))
   for (const { directory } of mounts) {

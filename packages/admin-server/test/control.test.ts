@@ -14,16 +14,11 @@ import {
   registerAdminNavigation,
 } from '@9z/admin-shared'
 import {
-  adminViewResolveMethod,
   decodeFrontNavigation,
-  decodeViewRequest,
   decodeViewResolution,
   encodeViewRequest,
-  encodeViewResolution,
   frontNavigationPublishMethod,
-  viewResolveMethod,
   type FrontNavigation,
-  type ViewRequest,
   type ViewSlot,
 } from '@9z/gateway-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
@@ -33,7 +28,7 @@ import { RpcMode, rpcPayloadLimit } from '@ainess/rpc'
 import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { createAdminApp } from '../dist/index.js'
 
-test('control uses its built shell, shares navigation, and keeps delegation within its owner', {
+test('control serves overview through its file RPC and shares navigation across replicas', {
   skip: spawnSync('redis-server', ['--version']).error ? 'Redis server executable is required' : false,
   timeout: 15_000,
 }, async t => {
@@ -106,68 +101,21 @@ test('control uses its built shell, shares navigation, and keeps delegation with
   assert.equal(published[0].entries[0].title, '后台管理')
   assert.equal(published[0].entries[0].path, 'overview')
 
-  const calls: ViewRequest[] = []
-  const target = { moduleId: 'blog-ui', buildId: 'deploy1', entryId: 'posts' }
-  const blog = await listenMicro({
-    host: '127.0.0.1',
-    port: 0,
-    registry: first.ctx.registryClient,
-    services: ['blog'],
-    methods: [
-      {
-        name: adminViewResolveMethod,
-        mode: RpcMode.Unary,
-        handle({ data }) {
-          const request = decodeViewRequest(data)
-          calls.push(request)
-          if (request.path === 'malformed') return new TextEncoder().encode('{}')
-          if (request.path === 'moved')
-            return encodeViewResolution({
-              status: 307,
-              location: '/control/blog/drafts/%252f?tag=a&tag=b',
-            })
-          if (request.path === 'escape')
-            return encodeViewResolution({
-              status: 307,
-              location: '/control/blog/%2e%2e/other',
-            })
-          if (request.path === 'external')
-            return encodeViewResolution({
-              status: 302,
-              location: '//external.example/control/blog/drafts',
-            })
-          if (request.path === 'root') return encodeViewResolution({ status: 302, location: '/control/blog?tag=a' })
-          if (request.path === 'root-slash')
-            return encodeViewResolution({ status: 302, location: '/control/blog/?tag=a' })
-          return encodeViewResolution({ status: 200, slots: [{ target, service: 'other' }] })
-        },
-      },
-    ],
+  const overviewRequest = encodeViewRequest({
+    requestId: 'test',
+    namespace: 'control',
+    method: 'GET',
+    path: 'overview',
+    requestTarget: '/control/overview?tag=a&tag=b',
+    rawQuery: { tag: ['a', 'b'] },
+    headers: {},
   })
-  cleanup.defer(() => blog.close())
-
-  const resolve = async (path: string) =>
-    decodeViewResolution(
-      await second.ctx.micro.request(
-        'control',
-        viewResolveMethod,
-        encodeViewRequest({
-          requestId: 'test',
-          namespace: 'control',
-          method: 'GET',
-          path,
-          requestTarget: `/control/${path}?tag=a&tag=b`,
-          rawQuery: { tag: ['a', 'b'] },
-          headers: {},
-        }),
-      ),
-    )
-  assert.deepEqual(await resolve(''), { status: 404 })
-  assert.deepEqual(await resolve('blog/drafts/%252f'), { status: 404 })
-  assert.equal(calls.length, 0)
-
-  const overview = await resolve('overview')
+  const requestOverview = async () =>
+    decodeViewResolution(await second.ctx.micro.request('control', 'overview', overviewRequest))
+  await assert.rejects(second.ctx.micro.request('control', 'view.resolve', overviewRequest), { code: 'NOT_FOUND' })
+  const overview = await requestOverview()
   assert.equal(overview.status, 200)
+  assert.equal(overview.layout, 'control')
   assert.equal(overview.title, '后台管理')
   const defaultShell = overview.slots[0]
   assert.equal(defaultShell.service, 'control')
@@ -221,31 +169,6 @@ test('control uses its built shell, shares navigation, and keeps delegation with
     message: 'Navigation revision already has a different snapshot',
   })
 
-  for (const rootPath of ['', 'blog', 'blog/']) assert.deepEqual(await resolve(rootPath), { status: 404 })
-  assert.equal(calls.length, 0)
-  const delegated = await resolve('blog//drafts/%252f')
-  assert.equal(delegated.status, 200)
-  assert.equal(delegated.slots[0].target.buildId, defaultShell.target.buildId)
-  assert.deepEqual(delegated.slots.slice(1), [{ target, service: 'blog' }])
-  assert.deepEqual(calls[0], {
-    requestId: 'test',
-    namespace: 'blog',
-    method: 'GET',
-    path: '/drafts/%252f',
-    requestTarget: '/control/blog//drafts/%252f?tag=a&tag=b',
-    rawQuery: { tag: ['a', 'b'] },
-    headers: {},
-  })
-  assert.deepEqual(await resolve('blog/moved'), { status: 307, location: '/control/blog/drafts/%252f?tag=a&tag=b' })
-  await assert.rejects(resolve('blog/malformed'), {
-    code: 'INTERNAL',
-    message: 'Invalid Admin View response from Micro',
-  })
-  await assert.rejects(resolve('blog/escape'), { code: 'INTERNAL' })
-  await assert.rejects(resolve('blog/external'), { code: 'INTERNAL' })
-  await assert.rejects(resolve('blog/root'), { code: 'INTERNAL' })
-  await assert.rejects(resolve('blog/root-slash'), { code: 'INTERNAL' })
-
   const artifacts = await mkdtemp(fileURLToPath(new URL('../dist/shell-test-', import.meta.url)))
   cleanup.defer(() => rm(artifacts, { recursive: true, force: true }))
   const shellDirectory = join(artifacts, 'shell')
@@ -253,22 +176,18 @@ test('control uses its built shell, shares navigation, and keeps delegation with
   const built = spawnSync(process.execPath, [buildScript, 'example', shellDirectory], { encoding: 'utf-8' })
   assert.equal(built.status, 0, built.stderr)
   assert.equal(await readFile(publicationFile, 'utf8'), publication)
-  const callCount = calls.length
-  for (const rootPath of ['', 'blog', 'blog/']) assert.deepEqual(await resolve(rootPath), { status: 404 })
-  assert.equal(calls.length, callCount)
-  const page = await resolve('blog/posts')
+  const page = await requestOverview()
   assert.equal(page.status, 200)
   assert.equal(page.layout, 'control')
   assert.equal(page.slots[0].service, 'control')
   assert.deepEqual(page.slots[0].target, defaultShell.target)
-  assert.deepEqual(page.slots[1], { target, service: 'blog' })
   const flight = await renderFlight(page.slots[0])
   assert.match(flight, /\/control\/blog\/posts/)
   assert.doesNotMatch(flight, /"href":"\/control(?:\/blog)?"/)
 
   await registerAdminNavigation(first.ctx.micro, { ...snapshot, revision: 3, entries: [] })
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [{ ...snapshot, revision: 3, entries: [] }])
-  assert.deepEqual(await resolve('blog/drafts/%252f'), { status: 404 })
+  assert.doesNotMatch(await renderFlight(defaultShell), /\/control\/blog\/posts/)
 
   const snapshots = await listAdminNavigation(second.ctx.micro)
   const limit = rpcPayloadLimit()
@@ -287,7 +206,7 @@ test('control uses its built shell, shares navigation, and keeps delegation with
   await registerAdminNavigation(second.ctx.micro, boundary)
   const full = await second.ctx.micro.request(adminNavigationService, adminNavigationListMethod)
   assert.equal(full.byteLength, limit)
-  const fullOverview = await resolve('overview')
+  const fullOverview = await requestOverview()
   assert.equal(fullOverview.status, 200)
   assert.equal(fullOverview.slots[0].input, undefined)
   assert.match(await renderFlight(fullOverview.slots[0]), /\/control\/capacity-a\/posts/u)

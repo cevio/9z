@@ -7,7 +7,6 @@ import type { TestContext } from 'node:test'
 import { RpcMode, RpcPeer, RpcServer } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import {
-  adminViewResolveMethod,
   createHOMRpcMethod,
   decodeFrontNavigation,
   decodeHomRequest,
@@ -29,7 +28,6 @@ import {
   loadHOMControllers,
   namespaceSchema,
   registerFrontNavigation,
-  viewResolveMethod,
 } from '../dist/index.js'
 import type { FrontNavigation, HomRequest, ViewRequest } from '../dist/index.js'
 
@@ -65,8 +63,6 @@ test('HOM and view codecs preserve wire data and reject incompatible shapes', ()
   assert.throws(() => decodeJson(Uint8Array.of(0xff)))
   assert.deepEqual(decodeViewRequest(encodeViewRequest(request)), request)
   assert.throws(() => decodeViewRequest(encodeJson({ ...request, surface: 'admin' })))
-  assert.equal(viewResolveMethod, 'view.resolve')
-  assert.equal(adminViewResolveMethod, 'admin.view.resolve')
   const view = {
     status: 200 as const,
     slots: [{ target, service: 'blog', input: { path: request.path } }],
@@ -108,6 +104,29 @@ test('HOM upload file keys stay relative to the shared staging directory', () =>
     assert.throws(() => encodeHomRequest(upload(key)), { name: 'ZodError' }, key)
     assert.throws(() => decodeHomRequest(encodeJson(upload(key))), { name: 'ZodError' }, key)
   }
+})
+
+test('view redirects accept only Set-Cookie and no-store headers', () => {
+  const invalid = { status: 400 as const }
+  assert.deepEqual(decodeViewResolution(encodeViewResolution(invalid)), invalid)
+  const redirect = { status: 302 as const, location: '/blog/posts' }
+  const headers = {
+    'set-cookie': ['one=1; Path=/', 'two=2; Path=/'],
+    'cache-control': ['no-store'] as ['no-store'],
+  }
+  const response = { ...redirect, headers }
+  assert.deepEqual(decodeViewResolution(encodeViewResolution(response)), response)
+  for (const invalidHeaders of [
+    { 'set-cookie': ['one=1\r\nX-Test: injected'] },
+    { 'cache-control': ['public'] },
+    { 'cache-control': ['no-store', 'no-store'] },
+    { 'x-test': ['extra'] },
+  ]) {
+    assert.throws(() => decodeViewResolution(encodeJson({ ...redirect, headers: invalidHeaders })), {
+      name: 'ZodError',
+    })
+  }
+  assert.throws(() => decodeViewResolution(encodeJson({ status: 400, headers })), { name: 'ZodError' })
 })
 
 test('navigation uses the known RPC operations and carries empty withdrawal revisions', async () => {

@@ -1,0 +1,57 @@
+# 授权中心
+
+`@9z/auth-center-server` 独立运行，通过 Ainess Micro 对内提供授权服务，Registry 服务名为 `auth-center`。用户中心保留登录、注册、资料补全和找回密码的浏览器入口，负责验证账号身份。授权中心管理 Redis 中的续接状态和 Web 会话。
+
+## 授权适配器
+
+| 统一出口 | 适配器扩展方法 | 执行结果 |
+| --- | --- | --- |
+| `check(request)` | `checkState`、`checkReturn` | 从请求读取当前凭证，返回可继续授权或需要登录，并携带已校验的场景参数。 |
+| `applyAuthorization(params, context)` | `applyInput`、`applyReturn` | 把参数变为授权命令，由授权中心执行，再提供统一的授权结果。只有可信认证身份可以进入此步骤。 |
+| `buildResponse(result)` | `responseReturn` | 把结果转换成 HTTP 状态、响应头及响应体。Web 会把新会话写入 HttpOnly Cookie。 |
+| `logout(request)` | Web 适配器实现 | 撤销请求 Cookie 对应的会话，生成清除 Cookie 和站内跳转的响应。 |
+
+Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 必须从授权场景枚举中选择，`returnTo` 可省略，默认回首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后续接该挑战，需要补资料时在资料保存后签发会话。直接访问继续页时，过期会话会回到授权入口。
+
+用户点击「继续」后才去已校验的站内目标。可选的页面说明与按钮文案由场景适配器提供。
+
+登录续接绑定到发起浏览器，15 分钟过期并只允许成功消费一次。Web 会话签发后固定 7 天过期。密码重置成功会撤销该账号的旧会话和先前验证的续接。MCP、OIDC 和通用 Access Token 是后续接入项。
+
+Gateway 通过独立的 `start` 和 `continue` RPC 调用授权入口，对应 `src/controllers/start.rpc.ts` 和 `src/controllers/continue.rpc.ts`。登录续接 Cookie 分别限定在 `/-/user-center` 和 `/-/api/user-center` 的提交范围，完成登录后同时清除。
+
+## Web 退出
+
+通过 Gateway 调用 `DELETE /-/auth-center/logout?scene=web&returnTo=%2F` 或 `DELETE /-/api/auth-center/logout?scene=web&returnTo=%2F`。两个入口都调用 `src/controllers/logout.rpc.ts` 注册的 `logout` RPC。`scene=web` 必填，`returnTo` 接受同站路径，省略时回到首页。请求使用当前会话 Cookie，参数放在查询串。
+
+授权中心撤销当前会话后返回 `200` 和 `{ "ok": true, "redirectTo": "/" }`，并发送 `Cache-Control: no-store` 和清除 `__Host-9z_session` 的响应头。会话已失效或 Cookie 缺失时仍返回成功。浏览器请求通过 `Sec-Fetch-Site: same-origin` 验证来源，命令行调用可以直接携带 Cookie。
+
+## 服务间调用
+
+用户中心使用 Ainess Micro 调用 `auth-center` 的 `authorization.web`，消息和方法名由 `@9z/auth-center-server/protocol` 提供。浏览器和服务端通过 `@9z/auth-center-server/scene` 共用场景值。
+
+| 操作 | 调用条件与结果 |
+| --- | --- |
+| `check` | 从请求 Cookie 检查现有会话。已有会话时返回「已登录」页地址，访客收到继续登录所需的凭证。 |
+| `inspect` | 校验续接凭证与浏览器绑定，返回是否已保存等待补资料的身份。 |
+| `hold` | 保存用户中心刚验证的身份，供资料补全后继续。 |
+| `apply` | 使用已验证身份或已保存的认证结果完成授权，生成 Web 响应。 |
+| `identity` | 用请求 Cookie 查询已验证的 Web 身份。 |
+| `readEpoch` | 用户中心在确认密码记录时读取当前凭据标记，并随已验证身份提交。 |
+| `revoke` | 提交密码重置前更新凭据标记，撤销指定账号此前的会话和已验证续接。 |
+
+带身份的操作由可信服务在内部网络调用。用户中心从已验证的账号结果构造身份，处理认证失败，并把授权响应转换为 Gateway 的 HTTP 响应。账号相关页面和请求见 [用户中心](../user-center-server/README.md)。
+
+## 启动与配置
+
+先启动 Registry、配置中心与 Redis。授权中心订阅全局 `redis.config.yaml`，与用户中心沿用同一份配置。`REGISTRY_HOST` 和 `REGISTRY_PORT` 用于定位 Registry。Micro 按 Ainess 约定使用 `MICRO_HOST` 或自动选择监听地址，端口由系统分配。
+
+```sh
+pnpm --filter @9z/auth-center-server build
+pnpm --filter @9z/auth-center-server start
+```
+
+启动命令默认读取 `~/.registry/.env`，可用 `--env-file` 指定路径。启动成功后服务登记到 Registry。停机时 Ainess 先注销并关闭 Micro 监听，再释放 Redis 和 Registry 连接。
+
+## 验证
+
+构建后运行 `pnpm --filter @9z/auth-center-server test`。存储测试默认启动隔离的单节点 Redis。设置 `AUTH_CENTER_TEST_REDIS_NODES` 为本机 Redis Cluster 的逗号分隔端口即可测试集群。Registry 服务发现、TCP 调用与 Gateway 的端到端测试在用户中心包执行。

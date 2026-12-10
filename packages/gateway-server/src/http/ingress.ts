@@ -1,12 +1,10 @@
-import { rpcPayloadLimit } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
-import { homMethod } from '@9z/gateway-shared'
 import { z } from 'zod'
 import type {} from '../settings.js'
 import { createUploadStore, uploadSettingsSchema } from './upload-store.js'
 
 export const gatewayIngressSettingsSchema = uploadSettingsSchema.extend({
-  maxJsonBytes: z.number().int().min(1).default(rpcPayloadLimit(homMethod)),
+  maxJsonBytes: z.number().int().min(1).default(65_524),
 })
 
 export type GatewayIngressSettings = z.input<typeof gatewayIngressSettingsSchema>

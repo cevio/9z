@@ -4,14 +4,17 @@
 
 | HTTP | 接收方 |
 | --- | --- |
-| `/-/api/{namespace}/{...paths}` | JSON HOM，调用目标服务的 `hom.request` |
-| `/-/upload/{namespace}/{...paths}` | Gateway 接收 multipart，暂存文件，再通过 `hom.request` 发布字段和文件引用 |
-| `GET`、`HEAD` `/{namespace}/{...paths}` | 调用目标服务的 `view.resolve`，由 HTTP 入口按请求方法输出响应 |
+| `/-/{namespace}/{...paths}` | 接收 JSON 或 multipart，由同一个命名 RPC 处理，上传请求携带暂存文件引用 |
+| `/-/api/{namespace}/{...paths}` | 保留现有 JSON API 地址，转发给同一个命名 RPC |
+| `/-/upload/{namespace}/{...paths}` | 保留现有 multipart 上传地址，转发给同一个命名 RPC |
+| `GET`、`HEAD` `/{namespace}/{...paths}` 和 `/~/{namespace}/{...paths}` | 调用目标页面的命名 RPC，按 View 响应输出页面或重定向 |
 | `GET`、`HEAD` `/` | 提供已发布的首页导航和已挂载的首页 RSC 贡献 |
 
-`namespace` 对应 Registry 服务名。路由要求非空的 `paths`，并保留其原始 URL 写法，包括百分号编码、重复斜杠和结尾斜杠。`/control/...` 由登记为 `control` 的后台服务处理。导航发布方使用 [Gateway Shared](../gateway-shared/README.md) 的客户端函数。
+`namespace` 原样匹配 Registry 服务名。Gateway 将非空的静态路径段用 `.` 拼接成 RPC 方法名，例如 `/auth-center/abc/def/ghj`、`/-/auth-center/abc/def/ghj` 和 `/~/auth-center/abc/def/ghj` 都调用 `auth-center` 的 `abc.def.ghj`，对应服务内的 `controllers/abc/def/ghj.rpc.ts`。完整请求目标和查询参数继续传给目标服务。`/-/api`、`/-/upload`、`/-/rsc` 保留为现有入口。
 
-页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。View 继续将原始请求方法传给目标服务。HOM 按微服务声明的方法分发。
+`/control/overview` 直接调用 `control` 的 `overview`。现有 `/control/{服务}/{路径}` 在 `control` 没有同名 RPC 时继续按注册的后台导航兼容，委派内容直接调用目标服务的命名 RPC，并使用 Admin 外壳。导航发布方使用 [Gateway Shared](../gateway-shared/README.md) 的客户端函数。
+
+页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。Gateway 继续传递原始 HTTP 方法，由目标 RPC 决定具体处理行为。
 
 HTTP 和 Micro Controller 共用 `src/controllers/`。Ainess HTTP Loader 加载 `*.controller.js`，Micro Loader 加载 `*.rpc.js`。HTTP Controller 从原始请求目标读取服务名和路径。
 
@@ -44,11 +47,11 @@ http:
   uploadTtlMs: 900000                    # 暂存文件的保留时长，15 分钟
 ```
 
-监听器读取 `http.port` 和 `http.shutdownTimeoutMs`。上传暂存目录必须是绝对路径。`maxJsonBytes` 的默认值由 Ainess 按 `hom.request` 的 RPC 载荷容量计算，当前为 65,524 字节。序列化后的 HOM 和 View 请求超出各自的 RPC 载荷上限时，Gateway 返回 413。
+监听器读取 `http.port` 和 `http.shutdownTimeoutMs`。上传暂存目录必须是绝对路径。`maxJsonBytes` 的默认值为 65,524 字节。序列化后的 HOM 和 View 请求超出目标 RPC 方法的载荷上限时，Gateway 返回 413。
 
 ### 启动
 
-先启动 Ainess Registry 和配置中心。所有服务从配置中心目录下共用的 `redis.config.yaml` 读取 Redis 配置。Redis 文件在顶层使用 `host`、`port` 配置单节点，或使用 `startupNodes` 配置 Redis Cluster。
+先启动 Ainess Registry 和配置中心。所有服务从配置中心目录下共用的 `redis.config.yaml` 读取 Redis 配置。单节点在顶层使用 `host`、`port`，需要认证时填写 `password`。Redis Cluster 使用 `startupNodes`，节点密码放在 `clusterOptions.redisOptions.password`。
 
 ```sh
 pnpm build
@@ -61,7 +64,7 @@ pnpm --filter @9z/gateway-server start
 
 上传回传的 `fileKey` 相对于共享暂存目录。处理方的副本需要能读取 Gateway 写入的文件。同机默认以同一个系统用户运行。
 
-仓库根目录的 `pnpm build` 在服务构建后运行 `scripts/build-rsc-mounts.ts`，将已发布的 RSC 产物复制到 Gateway 的 `dist/rsc/` 并生成 `dist/rsc-mounts.json`。清单记录产物的相对路径和 Micro 服务名。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway 和 Admin 产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
+仓库根目录的 `pnpm build` 在服务构建后运行 `scripts/build-rsc-mounts.ts`，将已发布的 RSC 产物复制到 Gateway 的 `dist/rsc/` 并生成 `dist/rsc-mounts.json`。清单记录产物的相对路径和 Micro 服务名。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway、Admin、Auth Center 和 User Center 产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
 
 构建完成后运行 `pnpm --filter @9z/gateway-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验挂载清单引用的产物，每个 RSC 模块只收录清单指定的一份。本地 `dist/rsc/` 保留历史构建。
 

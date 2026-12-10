@@ -8,7 +8,11 @@ import { openRscArtifact } from '@ainess/rsc/artifact'
 import { publishDirectory } from '@ainess/rsc-build/publish'
 import { rscMountSchema, rscMountsFile } from '../dist/views/rsc-mounts.js'
 
-const publications = [new URL('../../admin-server/dist/rsc-publication.json', import.meta.url)]
+const publications = [
+  new URL('../../admin-server/dist/rsc-publication.json', import.meta.url),
+  new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
+  new URL('../../user-center-server/dist/rsc-publication.json', import.meta.url),
+]
 const destinationRoot = dirname(fileURLToPath(rscMountsFile))
 
 const mounts = await Promise.all(

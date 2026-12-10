@@ -39,7 +39,7 @@ export function createGatewayApp(address: RpcAddress) {
       use(
         ioredisFromConfig({
           namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions']],
+          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
         }),
       ),
       use(http, { router: { maxParamLength: maxHeaderSize } }),
@@ -52,6 +52,7 @@ export function createGatewayApp(address: RpcAddress) {
         httpControllers({
           directory: controllerDirectory,
           inject: [
+            'micro',
             'gatewayIngress',
             'gatewayView',
             'models',

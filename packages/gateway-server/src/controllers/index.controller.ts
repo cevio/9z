@@ -15,7 +15,14 @@ const homepage: HttpControllerModule = ctx => ({
       const entries = navigation.flatMap(({ namespace, entries }) => entries.map(entry => ({ namespace, ...entry })))
       entries.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
       const links = entries.flatMap(({ namespace, path, title }) => {
-        if (namespace === '-' || path === undefined || !path.replace(/^\//u, '').split(/[?#]/u, 1)[0]) return []
+        if (
+          namespace === '-' ||
+          namespace === '~' ||
+          path === undefined ||
+          !path.replace(/^\//u, '').split(/[?#]/u, 1)[0]
+        ) {
+          return []
+        }
         return [{ href: `/${namespace}${path.startsWith('/') ? '' : '/'}${path}`, title }]
       })
       const slots = entries.flatMap(({ namespace, rsc }) =>

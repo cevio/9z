@@ -3,13 +3,13 @@ import { adminNavigationService } from '@9z/admin-shared'
 import { registerFrontNavigation, type FrontNavigation } from '@9z/gateway-shared'
 import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
-import { controlOverviewPath, controlOverviewTitle } from '../models/control-view.model.js'
+import { controlOverviewTitle } from './control-shell.service.js'
 
 const snapshot: FrontNavigation = {
   namespace: adminNavigationService,
   // All Admin replicas publish the same revision and content.
   revision: 1,
-  entries: [{ id: 'control', title: controlOverviewTitle, path: controlOverviewPath }],
+  entries: [{ id: 'control', title: controlOverviewTitle, path: 'overview' }],
 }
 
 async function publish(micro: Context['micro'], signal: AbortSignal) {

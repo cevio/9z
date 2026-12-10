@@ -1,8 +1,10 @@
 # @9z/gateway-shared
 
-共享 HOM、View 和首页导航协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。HOM 在能力提供方用 Ainess Loader 加载 Controller，再注册到该服务的 Micro 监听器。
+共享 HOM、View 和首页导航协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。Gateway 根据 HTTP 路由直接调用服务注册的 RPC 文件。服务端文件用这里的编解码处理请求和响应。
 
-## HOM Controller
+## HOM Controller 装配工具
+
+以下装配工具适合已有的独立 HOM 分发入口。Gateway 的公开 HTTP 文件路由使用各服务实际的 `.rpc.ts` 文件。
 
 服务注册了 `posts.find` Model 操作后，可用以下 `posts/[id].hom.ts` 声明入口。生产装配扫描 TypeScript 编译生成的 `.hom.js`，源码运行时可显式传入 `extensions: ['.ts']`。
 
@@ -28,7 +30,7 @@ export default defineHOMController(ctx => ({
 
 ## View 与首页导航
 
-用 `encodeViewRequest()` 和 `decodeViewResolution()` 调用 `view.resolve` 或 `admin.view.resolve`。200 返回构建目标和页面 slot，404 或重定向由协议状态表达。委托的 slot 可以通过 `service` 标明其 Registry 服务归属，宿主校验该归属和已挂载构建。
+调用具体页面的 RPC 时使用 `encodeViewRequest()` 和 `decodeViewResolution()`。200 返回构建目标和页面 slot，400 表示请求无效，404 表示页面不存在。重定向提供 `location`，可附带 `set-cookie` 数组和 `cache-control: ['no-store']`。Gateway 校验目标是站内路径后再发送重定向和响应头。委托的 slot 可以通过 `service` 标明其 Registry 服务归属，宿主校验该归属和已挂载构建。
 
 `registerFrontNavigation(micro, snapshot, options?)` 通过 `~.navigation.home.publish` 向 `gateway` 发布完整首页导航快照。快照包含 `namespace`、递增 `revision` 与 `entries`，空数组表示撤回。`listFrontNavigation(micro, options?)` 通过 `~.navigation.home.list` 读取并校验协议。源服务在导航条目中声明相对于自身 namespace 的路径或一项 RSC 目标。
 

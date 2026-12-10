@@ -1,5 +1,4 @@
 export {
-  adminViewResolveMethod,
   decodeFrontNavigation,
   decodeFrontNavigationList,
   decodeHomRequest,
@@ -25,7 +24,6 @@ export {
   registerFrontNavigation,
   viewRequestSchema,
   viewResolutionSchema,
-  viewResolveMethod,
   viewTargetSchema,
   type FieldValues,
   type FrontNavigation,

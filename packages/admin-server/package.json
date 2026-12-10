@@ -3,16 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24.11.0"
+  },
   "files": [
-    "AGENTS.md",
-    "dist/*.{js,d.ts}",
-    "dist/{controllers,models,services,views}/**/*.{js,d.ts}",
+    "dist/*.js",
+    "dist/{controllers,models,services}/**/*.js",
+    "dist/app.d.ts",
+    "dist/index.d.ts",
+    "dist/views/navigation-links.js",
+    "dist/views/rsc-publication.js",
     "dist/rsc",
-    "dist/rsc-publication.json",
-    "scripts",
-    "src",
-    "test",
-    "tsconfig*.json"
+    "dist/rsc-publication.json"
   ],
   "bin": {
     "admin-server": "./dist/cli.js"
@@ -34,6 +36,7 @@
   "dependencies": {
     "@9z/admin-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/ui-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
     "@ainess/framework": "4.0.0",
@@ -50,13 +53,16 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1",
+    "webpack": "5.113.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",
     "@ainess/rsc-build": "4.0.0",
+    "@tailwindcss/cli": "4.3.5",
     "@types/node": "26.6.11",
-    "@types/react": "19.3.3"
+    "@types/react": "19.3.3",
+    "tailwindcss": "4.3.5"
   }
 }

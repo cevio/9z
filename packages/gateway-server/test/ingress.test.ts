@@ -12,7 +12,7 @@ import type { MicroClient } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { RpcError, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
-import { decodeHomRequest, encodeHomResponse, homMethod, type FieldValues, type HomRequest } from '@9z/gateway-shared'
+import { decodeHomRequest, encodeHomResponse, type FieldValues, type HomRequest } from '@9z/gateway-shared'
 import { createGatewayIngress, type GatewayIngressSettings } from '../dist/http/ingress.js'
 import { preserveGatewayTarget } from '../dist/http/route-matching.js'
 import gatewayIngressModel from '../dist/models/gateway-ingress.model.js'
@@ -127,7 +127,7 @@ test('forwards the exact micro path and request target with parsed JSON and end-
         body: null,
       }),
   }))
-  const target = '/-/api/blog//posts/%2f/%34%32/?tag=a&tag=b&search=foo?bar&empty='
+  const target = '/-/api/blog/posts/drafts/item-42?tag=a&tag=b&search=foo?bar&empty='
   const reply = await send(port, target, {
     method: 'PATCH',
     body: JSON.stringify({ object: { values: [true, null] } }),
@@ -148,9 +148,9 @@ test('forwards the exact micro path and request target with parsed JSON and end-
   assert.equal(calls.length, 1)
   const call = calls[0]
   assert.equal(call.namespace, 'blog')
-  assert.equal(call.operation, homMethod)
+  assert.equal(call.operation, 'posts.drafts.item-42')
   assert.equal(call.data.method, 'PATCH')
-  assert.equal(call.data.path, '/posts/%2f/%34%32/')
+  assert.equal(call.data.path, 'posts/drafts/item-42')
   assert.equal(call.data.requestTarget, target)
   assert.deepEqual({ ...call.data.rawQuery }, { tag: ['a', 'b'], search: ['foo?bar'], empty: [''] })
   assert.deepEqual(call.data.headers['x-repeated'], ['one', 'two'])
@@ -182,7 +182,7 @@ test('preserves absent and null bodies, rejects malformed or oversized inputs, a
   assert.equal((await post('x', 'text/plain')).status, 415)
   assert.equal((await post(JSON.stringify('x'.repeat(17)))).status, 413)
   assert.equal((await send(port, '/-/api/b%6cog/post')).status, 400)
-  assert.equal((await send(port, '/-/api-other/blog/post')).status, 404)
+  assert.equal((await send(port, '/-/api-other')).status, 404)
   assert.equal(calls.length, 2)
 })
 
@@ -236,9 +236,9 @@ test('forwards nonempty paths for native Controller methods and rejects missing 
   const { calls, port } = await start(t)
   const inputs = [
     ['HEAD', '/-/api/blog/posts', 'posts'],
-    ['OPTIONS', '/-/api/blog/posts/', 'posts/'],
-    ['PROPFIND', '/-/api/blog//', '/'],
-    ['QUERY', '/-/api/blog/%2F//', '%2F//'],
+    ['OPTIONS', '/-/blog/posts/archive', 'posts/archive'],
+    ['PROPFIND', '/-/api/blog/posts', 'posts'],
+    ['QUERY', '/-/blog/posts', 'posts'],
   ]
   for (const [method, target] of inputs) {
     assert.equal((await send(port, target, { method })).status, 202)
@@ -249,7 +249,15 @@ test('forwards nonempty paths for native Controller methods and rejects missing 
   )
 
   assert.equal((await send(port, '/-/%61pi/blog/post')).status, 404)
-  for (const target of ['/-/api/blog', '/-/api/blog/', '/-/upload/blog', '/-/upload/blog/']) {
+  for (const target of [
+    '/-/api/blog',
+    '/-/api/blog/',
+    '/-/upload/blog',
+    '/-/upload/blog/',
+    '/-/api/blog/posts/',
+    '/-/blog//',
+    '/-/blog/%2F//',
+  ]) {
     assert.equal((await send(port, target)).status, 404, target)
   }
   assert.equal(calls.length, inputs.length)
@@ -269,7 +277,7 @@ test('loads the upload Controller for a service path and forwards its HTTP metho
 
 test('limits the complete serialized HOM envelope and maps transport or malformed downstream replies', async t => {
   let fault: RpcError | undefined
-  const limit = rpcPayloadLimit(homMethod)
+  const limit = rpcPayloadLimit('posts')
   const { calls, port } = await start(t, () => ({
     settings: { maxJsonBytes: limit * 2 },
     reply: () => {
@@ -308,10 +316,11 @@ test('writes file parts before dispatch, preserves repeated fields, and reclaims
   form.append('label', 'one')
   form.append('label', 'two')
   form.append('cover', new Blob(['hello'], { type: 'text/plain' }), '../../cover.txt')
-  const response = await fetch(`http://127.0.0.1:${port}/-/upload/blog//posts/%2f`, { method: 'POST', body: form })
+  const response = await fetch(`http://127.0.0.1:${port}/-/blog/posts/cover`, { method: 'POST', body: form })
   assert.equal(response.status, 200)
   await response.text()
-  assert.equal(calls[0].data.path, '/posts/%2f')
+  assert.equal(calls[0].data.path, 'posts/cover')
+  assert.equal(calls[0].operation, 'posts.cover')
   assert.equal(Object.hasOwn(calls[0].data, 'body'), false)
   const upload = calls[0].data.upload
   assert.ok(upload)
@@ -357,7 +366,7 @@ test('removes incomplete multipart writes on overflow, malformed input, and clie
 test('discards staged files if the parsed upload metadata cannot fit in a HOM frame', async t => {
   const { calls, port, directory } = await start(t)
   const form = new FormData()
-  const fields = Math.ceil(rpcPayloadLimit(homMethod) / 8192)
+  const fields = Math.ceil(rpcPayloadLimit('posts') / 8192)
   for (let index = 0; index < fields; index++) form.append('label', 'x'.repeat(8192))
   form.append('cover', new Blob(['complete']), 'cover.txt')
   const response = await fetch(`http://127.0.0.1:${port}/-/upload/blog/posts`, { method: 'POST', body: form })

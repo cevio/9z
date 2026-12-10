@@ -1,9 +1,7 @@
 import type {} from '@ainess/http'
 import type { Context } from '@deepseek-ai/cordis'
-import { apiPrefix, uploadPrefix } from './target.js'
 
-// Ainess decodes path parameters for matching. Micro paths are opaque, so the
-// Controllers read originalUrl even when the matcher needs an escaped percent.
+// Keep the raw target available for Gateway validation when Ainess decodes path parameters.
 export const preserveGatewayTarget = {
   name: 'preserve-gateway-target',
   inject: ['http'],
@@ -11,9 +9,7 @@ export const preserveGatewayTarget = {
     ctx.http.use(async (request, next) => {
       const pathname = request.path
       if (!pathname.includes('%')) return next()
-      if (pathname.startsWith('/-/') && !pathname.startsWith(apiPrefix) && !pathname.startsWith(uploadPrefix)) {
-        return next()
-      }
+      if (pathname.startsWith('/-/rsc/')) return next()
 
       let matchingPath = pathname
       try {

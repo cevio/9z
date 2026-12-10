@@ -1,14 +1,14 @@
 # `@9z/admin-server`
 
-本包以 `control` 注册到 Ainess Registry，负责后台导航、控制台 RSC 外壳和后台页面分发。业务服务通过 [`@9z/admin-shared`](../admin-shared/README.md) 发布后台导航。
+本包以 `control` 注册到 Ainess Registry，负责后台导航、控制台总览和 RSC 外壳。业务服务通过 [`@9z/admin-shared`](../admin-shared/README.md) 发布后台导航。
 
-`src/app.ts` 装配 Ainess 应用。`src/controllers/` 下的 `*.rpc.ts` 由 Ainess Loader 按相对路径装配，包括外壳流的 `rsc.render`。导航 Model 负责快照与修订，视图 Controller 聚合导航与视图 Model 的结果。
+`src/app.ts` 装配 Ainess 应用。`src/controllers/` 下的 `*.rpc.ts` 由 Ainess Loader 按相对路径装配，包括总览 `overview` 和外壳流 `rsc.render`。导航 Model 负责快照与修订。
 
 ## 配置与启动
 
 Admin 无需专属 YAML。控制台外壳在启动时从构建生成的 `dist/rsc-publication.json` 加载。与 Gateway 一起部署时，使用同一次构建自动发布的产物。
 
-先启动 Ainess Registry 和配置中心。应用通过 `REGISTRY_HOST` 和 `REGISTRY_PORT` 找到 Registry，本地默认 `127.0.0.1:9900`。所有服务共用配置中心目录下的 `redis.config.yaml`。Redis 文件在顶层使用 `host`、`port` 配置单节点，或使用 `startupNodes` 配置 Redis Cluster。
+先启动 Ainess Registry 和配置中心。应用通过 `REGISTRY_HOST` 和 `REGISTRY_PORT` 找到 Registry，本地默认 `127.0.0.1:9900`。所有服务共用配置中心目录下的 `redis.config.yaml`。单节点在顶层使用 `host`、`port`，需要认证时填写 `password`。Redis Cluster 使用 `startupNodes`，节点密码放在 `clusterOptions.redisOptions.password`。
 
 Micro 监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选择 IP，端口由系统分配。
 
@@ -21,11 +21,10 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 ## 控制台和子服务视图
 
 - Admin 在 Micro 入口启动后向 Gateway 的前台导航发布 `control` 的「后台管理」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Gateway 暂时不可用时，Admin 启动后继续等待并重试发布。
-- `/control/overview` 是 Admin 的总览页面。Admin 返回外壳构建目标，在输出 Flight 时读取控制台导航。Gateway 从自己的构建清单挂载同一份产物。
-- 业务服务的后台页面使用 `/control/{namespace}/{...paths}`，其中 `{...paths}` 必须非空。Gateway 把这类请求交给 `control/view.resolve`。空路径 `/control` 返回 404。
-- 至少发布一个导航条目即启用对应子服务。子服务的全部管理路径由它自己的 `admin.view.resolve` 判断。控制台只提取子服务名，剩余路径和原始请求目标保持原样。空快照停用子服务入口。原有空路径条目保留在快照中，导航只显示指向具体管理页面的条目。
-- 子服务返回成功时，控制台为所有子 slot 标注实际提供方。控制台外壳放在首个 slot，子视图按原顺序接在后面。Gateway 按清单中的服务、构建和入口渲染。
-- 子服务可返回 404，或重定向到自身 `/control/{namespace}/{...paths}` 下的具体页面。控制台保留合法的状态码和原始目标。目标路径为空或越界时返回上游协议错误。发布与调用面向内网，用户中心鉴权随后接入。
+- `/control/overview` 直达 `control` 的 `overview` RPC，由 `src/controllers/overview.rpc.ts` 返回外壳构建目标。Admin 输出 Flight 时读取控制台导航。Gateway 从自己的构建清单挂载同一份产物。
+- 业务服务的后台页面仍通过 `/control/{namespace}/{...paths}` 访问。Gateway 读取 Admin 的导航快照，确认已启用该服务，再按剩余路径调用目标服务的文件 RPC。例如 `/control/blog/posts/drafts` 对应 `blog` 的 `posts.drafts` 方法。
+- 至少发布一个导航条目即启用对应子服务，空快照停用入口。空路径条目保留在快照中，导航只显示指向具体管理页面的条目。
+- Gateway 组合 Admin 外壳和子服务视图，按实际提供方渲染。业务服务负责资源权限，并可重定向到自身 `/control/{namespace}/{...paths}` 下的具体页面。
 
 ### 构建外壳
 
@@ -37,4 +36,4 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 ## 验证
 
-在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、原样委托请求、校验重定向与 slot 提供方，并通过 Micro 验证外壳的 RSC 流式输出。
+在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、`overview` RPC 和外壳的 RSC 流式输出。后台委派从 Gateway 的 HTTP 集成测试验证。

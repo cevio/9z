@@ -1,0 +1,380 @@
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { EventEmitter, once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import {
+  decodeAuthorizationCommand,
+  encodeAuthorizationFailure,
+  encodeAuthorizationResult,
+} from '@9z/auth-center-server/protocol'
+import { decodeHomResponse, encodeHomRequest } from '@9z/gateway-shared'
+import { defineService } from '@ainess/framework'
+import { models } from '@ainess/model'
+import { type RpcCall, RpcError, RpcMode } from '@ainess/rpc'
+import { Context } from '@deepseek-ai/cordis'
+import { Redis } from 'ioredis'
+import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
+
+test('email credentials normalize only the email and reject extra input', () => {
+  assert.deepEqual(accountSchemas.login.parse({ email: ' A@Example.COM ', password: ' secret ' }), {
+    email: 'a@example.com',
+    password: ' secret ',
+  })
+  assert.equal(accountSchemas.login.safeParse({ email: 'a@example.com', password: '' }).success, false)
+  assert.equal(
+    accountSchemas.login.safeParse({ email: 'a@example.com', password: 'secret', code: '012345' }).success,
+    false,
+  )
+  assert.equal(
+    accountSchemas.register.parse({ email: 'A@example.com', password: 'secret', code: '012345' }).code,
+    '012345',
+  )
+  assert.equal(
+    accountSchemas.register.safeParse({ email: 'a@example.com', password: 'secret', code: '12345' }).success,
+    false,
+  )
+})
+
+test('profile completion requires a bounded grant and nickname while accepting empty optional fields', () => {
+  const token = 'x'.repeat(43)
+  assert.deepEqual(accountSchemas.completeProfile.parse({ token, nick_name: ' 新用户 ' }), {
+    token,
+    nick_name: '新用户',
+  })
+  assert.equal(accountSchemas.completeProfile.safeParse({ token, nick_name: ' ' }).success, false)
+  assert.equal(accountSchemas.completeProfile.safeParse({ token: 'short', nick_name: '用户' }).success, false)
+  assert.equal(accountSchemas.completeProfile.safeParse({ token, nick_name: '用户', avatar_url: ' ' }).success, true)
+  assert.equal(
+    accountSchemas.completeProfile.safeParse({
+      token,
+      nick_name: '用户',
+      website_url: 'javascript:alert(1)',
+    }).success,
+    false,
+  )
+})
+
+test('password reset points a mismatch to the confirmation field', () => {
+  const result = accountSchemas.resetPassword.safeParse({
+    email: 'a@example.com',
+    code: '123456',
+    password: 'new password',
+    confirmation: 'other password',
+  })
+  assert.equal(result.success, false)
+  if (!result.success) assert.deepEqual(result.error.issues[0]?.path, ['confirmation'])
+})
+
+test('profile rejects characters that PostgreSQL cannot store in each text field', () => {
+  const invalidValues = {
+    nick_name: 'name\0tail',
+    bio: 'text\0tail',
+    avatar_url: 'https://example.test/\0image',
+    website_url: 'https://example.test/\0page',
+  }
+  for (const [field, value] of Object.entries(invalidValues)) {
+    const result = accountSchemas.completeProfile.safeParse({
+      token: 'x'.repeat(43),
+      nick_name: '用户',
+      [field]: value,
+    })
+    assert.equal(result.success, false, field)
+    if (!result.success) assert.deepEqual(result.error.issues[0]?.path, [field])
+  }
+})
+
+test('password and profile schemas reject malformed Unicode while preserving emoji', () => {
+  const invalid = String.fromCharCode(0xd800)
+  const credentials = { email: 'unicode@example.test', password: invalid }
+  const register = { ...credentials, code: '123456' }
+  assert.equal(accountSchemas.login.safeParse(credentials).success, false)
+  assert.equal(accountSchemas.register.safeParse(register).success, false)
+  assert.equal(accountSchemas.resetPassword.safeParse({ ...register, confirmation: invalid }).success, false)
+  const unicodePassword = '密碼🔑\ufffd'
+  assert.equal(accountSchemas.login.parse({ ...credentials, password: unicodePassword }).password, unicodePassword)
+
+  const token = 'x'.repeat(43)
+  const profile = { token, nick_name: '新用户🪴' }
+  assert.deepEqual(accountSchemas.completeProfile.parse(profile), profile)
+  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, nick_name: invalid }).success, false)
+  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, bio: invalid }).success, false)
+  const url = `https://example.test/${invalid}`
+  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, avatar_url: url }).success, false)
+  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, website_url: url }).success, false)
+})
+
+const redisTestOptions = {
+  skip: spawnSync('redis-server', ['--version']).error ? 'Redis server executable is required' : false,
+  timeout: 10_000,
+}
+
+async function startAccountModel(t: TestContext, repository: object, send?: (signal?: AbortSignal) => Promise<void>) {
+  const cleanup = new AsyncDisposableStack()
+  t.after(() => cleanup.disposeAsync())
+  const directory = await mkdtemp(join(tmpdir(), '9z-account-model-'))
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }))
+  const socket = join(directory, 'redis.sock')
+  const child = spawn(
+    'redis-server',
+    ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no', '--dir', directory],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  cleanup.defer(async () => {
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
+    const exited = once(child, 'exit')
+    child.kill()
+    await exited
+  })
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', code => reject(new Error(`Redis exited before listening: ${code}`)))
+    child.stdout.setEncoding('utf8').on('data', (line: string) => {
+      if (line.includes('ready to accept connections')) resolve()
+    })
+  })
+  const redis = new Redis({ path: socket })
+  cleanup.defer(() => redis.disconnect())
+  const context = new Context()
+  cleanup.defer(() => context.fiber.dispose())
+  let deliveredCode: string | undefined
+  const manager = { getRepository: () => repository }
+  const deps = [
+    defineService('ioredis', { setup: () => redis }),
+    defineService('typeorm', {
+      setup: () => ({
+        ...manager,
+        transaction: <R>(fn: (transaction: typeof manager) => Promise<R>) => fn(manager),
+      }),
+    }),
+    defineService('micro', {
+      setup: () => ({
+        async request() {
+          return Buffer.from('{"ok":true,"value":null}')
+        },
+      }),
+    }),
+    defineService('userCenterSettings', {
+      setup: () => ({ verificationSecret: 'test-verification-secret-0123456789' }),
+    }),
+    defineService('userCenterMail', {
+      setup: () => ({
+        async sendCode(_email: string, code: string, _purpose: string, signal?: AbortSignal) {
+          await send?.(signal)
+          deliveredCode = code
+        },
+      }),
+    }),
+  ]
+  for (const service of deps) await service.mount(context).await()
+  await context.plugin(models).await()
+  await context.models.register(accountModel).fiber.await()
+  return {
+    account: context.models.userAccount,
+    redis,
+    lastCode() {
+      assert.ok(deliveredCode)
+      return deliveredCode
+    },
+  }
+}
+
+test('cancelling verification delivery releases its reservation for retry', redisTestOptions, async t => {
+  const email = 'cancelled-delivery@example.test'
+  const request = new AbortController()
+  const delivery = new EventEmitter()
+  const entered = once(delivery, 'started')
+  let attempts = 0
+  const { account, redis } = await startAccountModel(t, { existsBy: async () => false }, signal => {
+    if (++attempts > 1) return Promise.resolve()
+    delivery.emit('started', signal)
+    if (!signal) return Promise.reject(new Error('The delivery did not receive the caller signal'))
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  const result = account.sendRegistrationCode({ email }, { caller: null, signal: request.signal })
+  const rejected = assert.rejects(result, { name: 'AbortError' })
+  const [signal] = await entered
+  request.abort()
+  await rejected
+  assert.equal(signal, request.signal)
+  const key = `9z:user-center:code:register:${createHash('sha256').update(email).digest('hex')}`
+  assert.equal(await redis.exists(key), 0)
+  await account.sendRegistrationCode({ email }, { caller: null })
+  assert.match((await redis.hget(key, 'digest')) ?? '', /^[a-f0-9]{64}$/u)
+})
+
+test('verification already delivered stays active when its caller cancels', redisTestOptions, async t => {
+  const email = 'delivered-before-cancellation@example.test'
+  const request = new AbortController()
+  const { account, redis } = await startAccountModel(t, { existsBy: async () => false }, async () => request.abort())
+  await account.sendRegistrationCode({ email }, { caller: null, signal: request.signal })
+  const key = `9z:user-center:code:register:${createHash('sha256').update(email).digest('hex')}`
+  assert.match((await redis.hget(key, 'digest')) ?? '', /^[a-f0-9]{64}$/u)
+})
+
+test(
+  'an older password reset cannot overwrite a newer reset after its Redis claim expires',
+  redisTestOptions,
+  async t => {
+    const resetBarrier = new EventEmitter()
+    const paused = once(resetBarrier, 'paused')
+    const resume = once(resetBarrier, 'resume')
+    let passwordHash = 'original-password-hash'
+    let blockFirstWrite = true
+    const repository = {
+      async existsBy() {
+        return true
+      },
+      async findOne() {
+        return { id: 'db1dad91-c82f-47ad-bb5e-4de6cd916818', password_hash: passwordHash }
+      },
+      async update(where: { password_hash?: string }, values: { password_hash: string }) {
+        if (blockFirstWrite) {
+          blockFirstWrite = false
+          resetBarrier.emit('paused')
+          await resume
+        }
+        if (where.password_hash !== undefined && where.password_hash !== passwordHash) return { affected: 0 }
+        passwordHash = values.password_hash
+        return { affected: 1 }
+      },
+    }
+    const { account, redis, lastCode } = await startAccountModel(t, repository)
+    const call = { caller: null }
+    const email = 'reset@example.test'
+    const key = `9z:user-center:code:reset:${createHash('sha256').update(email).digest('hex')}`
+    async function requestCode() {
+      await account.sendResetCode({ email }, call)
+      return lastCode()
+    }
+    function reset(code: string, password: string) {
+      return account.resetPassword({ email, code, password, confirmation: password }, call)
+    }
+    const older = reset(await requestCode(), 'older-reset-password').then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    let newerPasswordHash: string
+    try {
+      await Promise.race([
+        paused,
+        older.then(() => {
+          throw new Error('The older reset completed before reaching the controlled write')
+        }),
+      ])
+      assert.equal(await redis.pexpire(key, 0), 1)
+      await reset(await requestCode(), 'newer-reset-password')
+      newerPasswordHash = passwordHash
+    } finally {
+      resetBarrier.emit('resume')
+      await older
+    }
+    const staleReset = await older
+    assert.ok(staleReset instanceof AccountError)
+    assert.equal(staleReset.status, 400)
+    assert.equal(passwordHash, newerPasswordHash)
+  },
+)
+
+test('registration clears prior login limits only after inserting the new account', redisTestOptions, async t => {
+  type StoredAccount = { id: string; password_hash: string }
+  let stored: StoredAccount | undefined
+  let failInsert = true
+  const repository = {
+    async existsBy() {
+      return Boolean(stored)
+    },
+    async findOne() {
+      return stored ? { ...stored, nick_name: null } : null
+    },
+    async insert(record: StoredAccount) {
+      if (failInsert) throw new Error('test insert failed')
+      stored = record
+    },
+  }
+  const { account, redis, lastCode } = await startAccountModel(t, repository)
+  const email = 'new-account@example.test'
+  const password = '密码🔑'
+  const key = `9z:user-center:login:${createHash('sha256').update(email).digest('hex')}`
+  const call = { caller: null }
+  await redis.set(key, 10, 'PX', 900_000)
+  await assert.rejects(
+    account.login({ email, password }, call),
+    (error: unknown) => error instanceof AccountError && error.status === 429,
+  )
+  await account.sendRegistrationCode({ email }, call)
+  const input = { email, password, code: lastCode() }
+  await assert.rejects(account.register(input, call), /test insert failed/u)
+  assert.equal(await redis.get(key), '11')
+
+  failInsert = false
+  await account.register(input, call)
+  assert.equal(await redis.get(key), null)
+  assert.ok(await account.login({ email, password }, call))
+})
+
+test('profile completion preserves the saved result when authorization cannot continue', async t => {
+  const { default: profile } = await import('../dist/controllers/profile.rpc.js')
+  const token = 'p'.repeat(43)
+  const userId = '24e3fec9-3e76-4665-8798-af97861a8b4c'
+  const data = encodeHomRequest({
+    namespace: 'user-center',
+    path: 'profile',
+    method: 'POST',
+    requestTarget: '/-/api/user-center/profile',
+    requestId: 'profile-continuation',
+    rawQuery: {},
+    headers: {
+      cookie: [`user_center_profile=${token}`],
+      'if-match': [`"${createHash('sha256').update(token).digest('hex')}"`],
+    },
+    body: { nick_name: '测试用户', loginChallenge: 'a'.repeat(43) },
+  })
+  const unavailable = () => Promise.reject(new RpcError('UNAVAILABLE'))
+  const timeout = () => Promise.reject(new RpcError('DEADLINE_EXCEEDED'))
+  const expired = () => encodeAuthorizationFailure({ status: 409, message: '已失效', code: 'login_expired' })
+  const unexpected = () => encodeAuthorizationFailure({ status: 500, message: '授权失败' })
+
+  for (const { name, phase, fail, status } of [
+    { name: 'unavailable before saving', phase: 'inspect', fail: unavailable, status: 503 },
+    { name: 'unavailable after saving', phase: 'apply', fail: unavailable, status: 200 },
+    { name: 'times out after saving', phase: 'apply', fail: timeout, status: 200 },
+    { name: 'expires after saving', phase: 'apply', fail: expired, status: 200 },
+    { name: 'unexpected failure after saving', phase: 'apply', fail: unexpected, status: 500 },
+  ]) {
+    await t.test(name, async () => {
+      let saved = false
+      const context = {
+        micro: {
+          async request(_service: string, _method: string, bytes: Uint8Array) {
+            const { action } = decodeAuthorizationCommand(bytes)
+            if (action === 'apply') assert.equal(saved, true)
+            if (action === phase) return fail()
+            assert.equal(action, 'inspect')
+            return encodeAuthorizationResult('inspect', { userId })
+          },
+        },
+        models: {
+          userAccount: {
+            async completeProfile(input: { expectedUserId?: string }) {
+              assert.equal(input.expectedUserId, userId)
+              saved = true
+            },
+          },
+        },
+      }
+      const method = profile(context as unknown as Context)
+      assert.equal(method.mode, RpcMode.Unary)
+      const response = decodeHomResponse(await method.handle({ data, signal: new AbortController().signal } as RpcCall))
+      assert.equal(saved, phase === 'apply')
+      assert.equal(response.status, status)
+      if (status === 200) assert.deepEqual(response.body, { ok: true })
+      assert.equal(response.headers?.['set-cookie'], undefined)
+    })
+  }
+})

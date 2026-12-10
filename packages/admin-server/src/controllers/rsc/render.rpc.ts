@@ -1,6 +1,6 @@
 import type { MicroControllerModule } from '@ainess/micro/controllers'
 import { createRscRpcMethod } from '@ainess/rsc/micro'
-import { controlNavigationLinks } from '../../views/control-shell.js'
+import { controlNavigationLinks } from '../../views/navigation-links.js'
 
 const render: MicroControllerModule = ctx =>
   createRscRpcMethod({

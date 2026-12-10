@@ -44,7 +44,8 @@ function fieldMap(name: z.ZodString, value: z.ZodString) {
 }
 
 const fieldValues = fieldMap(z.string(), z.string())
-const headers = fieldMap(httpMethodSchema, z.string().regex(/^[\t\x20-\x7e\x80-\xff]*$/u))
+const headerValue = z.string().regex(/^[\t\x20-\x7e\x80-\xff]*$/u)
+const headers = fieldMap(httpMethodSchema, headerValue)
 const request = {
   namespace: namespaceSchema,
   method: httpMethodSchema,
@@ -97,8 +98,6 @@ export type HomResponse = z.infer<typeof homResponseSchema>
 export const { encode: encodeHomRequest, decode: decodeHomRequest } = codec(homRequestSchema)
 export const { encode: encodeHomResponse, decode: decodeHomResponse } = codec(homResponseSchema)
 
-export const viewResolveMethod = 'view.resolve'
-export const adminViewResolveMethod = 'admin.view.resolve'
 const rscId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u)
 export const viewTargetSchema = z.strictObject({ moduleId: rscId, buildId: rscId, entryId: rscId })
 const viewSlot = z.strictObject({
@@ -119,10 +118,17 @@ export const viewResolutionSchema = z.union([
     title: z.string().optional(),
     layout: z.literal('control').optional(),
   }),
+  z.strictObject({ status: z.literal(400) }),
   z.strictObject({ status: z.literal(404) }),
   z.strictObject({
     status: z.literal([301, 302, 303, 307, 308]),
     location: z.string().min(1).regex(redirectLocationPattern),
+    headers: z
+      .strictObject({
+        'set-cookie': z.array(headerValue).optional(),
+        'cache-control': z.tuple([z.literal('no-store')]).optional(),
+      })
+      .optional(),
   }),
 ])
 

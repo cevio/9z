@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { parseRscManifest } from '@ainess/rsc/manifest'
 
 const run = promisify(execFile)
 const packageDirectory = fileURLToPath(new URL('../', import.meta.url))
@@ -28,6 +29,8 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   await cp(currentArtifact, unreferencedArtifact, { recursive: true })
   const artifactManifest = 'rsc-manifest.json'
   const currentManifest = await readFile(join(currentArtifact, artifactManifest), 'utf8')
+  const { styles } = parseRscManifest(JSON.parse(currentManifest))
+  assert.ok(styles?.length, 'The control shell needs a published stylesheet')
   const archive = join(output, 'admin.tgz')
 
   await run('pnpm', ['pack', '--silent', '--out', archive], { cwd: packageDirectory })
@@ -36,8 +39,22 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
 
   const { stdout } = await run('tar', ['-tzf', archive])
   const files = stdout.split('\n')
+  const developmentFiles = files.filter(file =>
+    /^package\/(?:AGENTS\.md$|(?:scripts|src|test)\/|tsconfig[^/]*\.json$)/u.test(file),
+  )
+  assert.deepEqual(developmentFiles, [])
+  assert.deepEqual(files.filter(file => file.endsWith('.d.ts')).sort(), [
+    'package/dist/app.d.ts',
+    'package/dist/index.d.ts',
+  ])
+  assert.ok(files.includes('package/dist/views/navigation-links.js'))
+  assert.ok(files.includes('package/dist/controllers/overview.rpc.js'))
+  assert.ok(!files.includes('package/dist/controllers/view/resolve.rpc.js'))
+  assert.ok(!files.includes('package/dist/views/control-shell.js'))
+  assert.ok(!files.includes('package/dist/views/control-navigation.js'))
   const artifacts = files.filter(path => path.startsWith('package/dist/rsc/') && !path.endsWith('/'))
   const currentPrefix = `package/dist/${publication.directory}/`
+  for (const style of styles) assert.ok(artifacts.includes(`${currentPrefix}${style}`), style)
   assert.deepEqual(
     files.filter(path => path.startsWith('package/dist/') && path.endsWith(`/${artifactManifest}`)),
     [`${currentPrefix}${artifactManifest}`],

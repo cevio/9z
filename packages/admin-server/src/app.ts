@@ -22,10 +22,8 @@ export function createAdminApp(address: RpcAddress) {
               'controlShell',
               'models',
               'models.adminNavigation',
-              'models.controlView',
               'models.adminNavigation.publish',
               'models.adminNavigation.list',
-              'models.controlView.resolve',
             ],
           },
         }),
@@ -33,7 +31,7 @@ export function createAdminApp(address: RpcAddress) {
       use(
         ioredisFromConfig({
           namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions']],
+          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
         }),
       ),
       use(models, { directory: new URL('./models/', import.meta.url) }),

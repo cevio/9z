@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import { buildTailwind } from '@9z/ui-shared/build-tailwind'
 import { build } from 'esbuild'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -41,3 +42,5 @@ await build({
     },
   ],
 })
+
+await buildTailwind({ root, input: 'src/views/tailwind.css', output: 'dist/browser/home.css' })

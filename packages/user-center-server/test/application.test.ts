@@ -1,0 +1,693 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { AuthorizationScene } from '@9z/auth-center-server/scene'
+import { ConfigCenterServer } from '@ainess/config-center-server'
+import { RegistryClient, type RpcAddress } from '@ainess/registry-client'
+import { RegistryServer } from '@ainess/registry-server'
+import pg from 'pg'
+import { createUserCenterApp } from '../dist/app.js'
+import { startTestGateway } from './support/gateway.ts'
+import { listenSmtp } from './support/smtp.ts'
+
+const host = '127.0.0.1'
+const databaseUrl = process.env.USER_CENTER_PG_TEST_URL
+const sessionCookieName = '__Host-9z_session'
+const authStartPath = '/auth-center/start'
+const continuePath = '/auth-center/continue'
+const loginPath = '/user-center/login'
+
+const authCenterSource = `
+import { createAuthCenterApp } from '@9z/auth-center-server'
+const [host, port] = process.argv.slice(1)
+const service = await createAuthCenterApp({ host, port: Number(port) }).start()
+process.once('SIGTERM', async () => {
+  await service.stop()
+  process.disconnect()
+})
+process.send('listening')
+`
+
+async function startTestAuthCenter(registry: RpcAddress, cleanup: AsyncDisposableStack) {
+  const child = spawn(
+    process.execPath,
+    ['--conditions=react-server', '--input-type=module', '-e', authCenterSource, registry.host, String(registry.port)],
+    {
+      cwd: fileURLToPath(new URL('../', import.meta.url)),
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    },
+  )
+  const stop = async () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+    const exited = once(child, 'exit', { signal: AbortSignal.timeout(10_000) })
+    child.kill('SIGTERM')
+    const [code] = await exited
+    assert.equal(code, 0)
+  }
+  cleanup.defer(stop)
+  const signal = AbortSignal.timeout(10_000)
+  await Promise.race([
+    once(child, 'message', { signal }),
+    once(child, 'exit', { signal }).then(([code]) => {
+      throw new Error(`Test Auth Center exited before listening: ${code}`)
+    }),
+  ])
+  return stop
+}
+
+function responseCookie(response: Response, name: string) {
+  return response.headers.getSetCookie().find(value => value.startsWith(`${name}=`))
+}
+
+function cookiePair(value: string) {
+  return value.split(';', 1)[0]
+}
+
+function withReturnTo(path: string, target: string) {
+  return target === '/' ? path : `${path}?${new URLSearchParams({ returnTo: target }).toString()}`
+}
+
+function loginFlowCookie(response: Response, loginChallenge: string, path = '/-/api/user-center') {
+  const name = `__Secure-9z_flow-${loginChallenge}`
+  const value = response.headers
+    .getSetCookie()
+    .find(cookie => cookie.startsWith(`${name}=`) && cookie.includes(`; Path=${path};`))
+  assert.ok(value)
+  assert.match(value, /; HttpOnly(?:;|$)/u)
+  assert.match(value, /; Secure(?:;|$)/u)
+  return cookiePair(value)
+}
+
+test('the Gateway serves and completes the user center workflow', { skip: !databaseUrl }, async t => {
+  const cleanup = new AsyncDisposableStack()
+  t.after(() => cleanup.disposeAsync())
+
+  const schema = `user_center_test_${randomBytes(8).toString('hex')}`
+  const db = new pg.Client({ connectionString: databaseUrl })
+  await db.connect()
+  cleanup.defer(() => db.end())
+  await db.query(`CREATE SCHEMA "${schema}"`)
+  cleanup.defer(async () => {
+    await db.query(`DROP SCHEMA "${schema}" CASCADE`)
+  })
+
+  const directory = await mkdtemp(join(tmpdir(), '9z-user-center-'))
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }))
+  const socket = join(directory, 'redis.sock')
+  const clusterNodes = process.env.USER_CENTER_TEST_REDIS_NODES
+  if (!clusterNodes) {
+    const redis = spawn(
+      'redis-server',
+      ['--port', '0', '--unixsocket', socket, '--save', '', '--appendonly', 'no', '--dir', directory],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    cleanup.defer(async () => {
+      if (redis.exitCode !== null || redis.signalCode !== null) return
+      const exited = once(redis, 'exit')
+      redis.kill()
+      await exited
+    })
+    await new Promise<void>((resolve, reject) => {
+      redis.once('error', reject)
+      redis.once('exit', code => reject(new Error(`Redis exited before listening: ${code}`)))
+      redis.stdout.setEncoding('utf8').on('data', (line: string) => {
+        if (line.includes('ready to accept connections')) resolve()
+      })
+    })
+  }
+
+  const smtp = await listenSmtp()
+  cleanup.defer(() => smtp.close())
+  await writeFile(
+    join(directory, 'gateway.config.yaml'),
+    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') } }),
+  )
+  await writeFile(
+    join(directory, 'redis.config.yaml'),
+    clusterNodes ? `startupNodes: ${clusterNodes}\n` : `path: ${JSON.stringify(socket)}\n`,
+  )
+  await writeFile(
+    join(directory, 'typeorm.config.yaml'),
+    JSON.stringify({ type: 'postgres', url: databaseUrl, schema, installExtensions: false, synchronize: true }),
+  )
+  await writeFile(
+    join(directory, 'user-center.config.yaml'),
+    JSON.stringify({
+      verification: { secret: randomBytes(32).toString('hex') },
+      smtp: { ...smtp.address, tls: 'none', from: { name: 'Example', address: 'accounts@example.com' } },
+    }),
+  )
+
+  const registry = await RegistryServer.listen({ host, port: 0 })
+  cleanup.defer(() => registry.close())
+  const center = await ConfigCenterServer.listen({ directory, registry: registry.address, host, port: 0 })
+  cleanup.defer(() => center.close())
+  const observer = await RegistryClient.connect(registry.address)
+  cleanup.defer(() => observer.close())
+  const users = await createUserCenterApp(registry.address).start()
+  cleanup.defer(() => users.stop())
+  const origin = await startTestGateway(registry.address, cleanup)
+
+  const pages = {
+    login: { title: '登录账号', inputs: ['email'], password: true },
+    register: { title: '注册账号', inputs: ['email', 'code'], password: true },
+    profile: { title: '完善资料', inputs: ['nick_name', 'avatar_url', 'website_url'], password: false },
+    'forgot-password': { title: '找回密码', inputs: ['email'], password: false },
+  }
+  for (const [path, { title, inputs, password }] of Object.entries(pages)) {
+    const url = `${origin}/user-center/${path}`
+    const response = await fetch(url)
+    assert.equal(response.status, 200, path)
+    const html = await response.text()
+    assert.match(html, new RegExp(`<h1\\b[^>]*>${title}</h1>`, 'u'))
+    assert.doesNotMatch(html, /<(?:header|nav)[ >]/u)
+    assert.match(html, /<form\b[^>]*\bmethod="post"/u)
+    assert.match(html, /\bdata-ui-theme="site"/u)
+    assert.match(html, /\bdata-slot="field-group"/u)
+    assert.match(html, /\bdata-slot="field-label"/u)
+    assert.match(html, /<button\b(?=[^>]*\btype="submit")(?=[^>]*\bdata-slot="button")/u)
+    assert.match(
+      html,
+      /<button\b(?=[^>]*\btype="submit")(?=[^>]*\sdisabled="")/u,
+      `${path} should block native form submission before hydration`,
+    )
+    for (const name of inputs) {
+      const input = new RegExp(`<input\\b(?=[^>]*\\bname="${name}")(?=[^>]*\\bdata-slot="input")`, 'u')
+      assert.match(html, input, `${path} should render ${name} through the Input component`)
+    }
+    if (password) {
+      assert.match(html, /\bdata-slot="input-group"/u)
+      assert.match(html, /<input\b(?=[^>]*\bname="password")(?=[^>]*\bdata-slot="input-group-control")/u)
+    }
+    if (path === 'register') {
+      assert.match(html, /<input\b(?=[^>]*\bname="code")(?=[^>]*\bautocomplete="one-time-code")/iu)
+    }
+    if (path === 'profile') {
+      assert.match(html, /<textarea\b(?=[^>]*\bname="bio")(?=[^>]*\bdata-slot="textarea")/u)
+      const requiredFields = [
+        ...html.matchAll(/<(?:input|textarea)\b(?=[^>]*\brequired="")(?=[^>]*\bname="([^"]+)")/gu),
+      ]
+      assert.deepEqual(
+        requiredFields.map(([, name]) => name),
+        ['nick_name'],
+      )
+    }
+    if (path === 'login') {
+      const stylesheets = [
+        ...html.matchAll(/<link\b[^>]*\bdata-ainess-rsc-style[^>]*\bhref="(\/-\/rsc\/assets\/[^"\s]+\.css)"/gu),
+      ]
+      assert.ok(stylesheets.length > 0, 'The Gateway should link the published login stylesheet')
+      for (const [, href] of stylesheets) {
+        const stylesheet = await fetch(`${origin}${href}`)
+        assert.equal(stylesheet.status, 200, href)
+        assert.match(stylesheet.headers.get('content-type') ?? '', /^text\/css\b/u)
+        assert.ok((await stylesheet.text()).trim(), href)
+      }
+    }
+    assert.equal((await fetch(url, { method: 'HEAD' })).status, 200)
+  }
+  assert.equal((await fetch(`${origin}/user-center/unknown`)).status, 404)
+  const prefixedLogin = await fetch(`${origin}/~/user-center/login`)
+  assert.equal(prefixedLogin.status, 200)
+  assert.match(await prefixedLogin.text(), /<h1\b[^>]*>登录账号<\/h1>/u)
+
+  const post = async (
+    path: string,
+    body: object,
+    cookie?: string,
+    profileTag?: string,
+    prefix = '/-/api/user-center',
+  ) => {
+    const response = await fetch(`${origin}${prefix}/${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(cookie && { cookie }),
+        ...(profileTag && { 'if-match': profileTag }),
+      },
+      body: JSON.stringify(body),
+    })
+    assert.equal(
+      response.headers.get('cache-control'),
+      'no-store',
+      `${path} returned ${response.status}: ${await response.clone().text()}`,
+    )
+    return response
+  }
+
+  function get(path: string, cookie?: string) {
+    return fetch(`${origin}${path}`, {
+      redirect: 'manual',
+      headers: cookie ? { cookie } : undefined,
+    })
+  }
+
+  const returnTo = '/favorites'
+  const authStartWithoutTarget = `${authStartPath}?scene=web`
+  const authStartWithReturnTo = `${authStartPath}?${new URLSearchParams({ scene: 'web', returnTo }).toString()}`
+  const continueWithReturnTo = withReturnTo(continuePath, returnTo)
+  const loginRequest = { scene: AuthorizationScene.Web, params: { returnTo } }
+
+  await t.test('account links preserve the destination before the browser loads JavaScript', async () => {
+    const loginHtml = await (await get(withReturnTo(loginPath, returnTo))).text()
+    for (const page of ['register', 'forgot-password']) {
+      const next = withReturnTo(`/user-center/${page}`, returnTo)
+      assert.ok(loginHtml.includes(`href="${next}"`), `missing server-rendered link to ${next}`)
+      const nextHtml = await (await get(next)).text()
+      assert.ok(nextHtml.includes(`href="${authStartWithReturnTo.replace('&', '&amp;')}"`))
+    }
+  })
+
+  async function assertAuthorizationUnavailable() {
+    const response = await post('login', loginRequest)
+    assert.equal(response.status, 503)
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json\b/u)
+    assert.equal(typeof (await response.json()).error, 'string')
+    assert.deepEqual(response.headers.getSetCookie(), [])
+  }
+
+  const userCenterPeers = await observer.discovery.list({ service: 'user-center' })
+  assert.equal(userCenterPeers.length, 1)
+  assert.deepEqual(await observer.discovery.list({ service: 'auth-center' }), [])
+  await assertAuthorizationUnavailable()
+  const canonicalApi = '/-/user-center'
+  const canonicalLogin = await post('login', loginRequest, undefined, undefined, canonicalApi)
+  assert.equal(canonicalLogin.status, 503)
+
+  let stopAuthCenter = await startTestAuthCenter(registry.address, cleanup)
+  const authCenterPeers = await observer.discovery.list({ service: 'auth-center' })
+  assert.equal(authCenterPeers.length, 1)
+  assert.notDeepEqual(authCenterPeers, userCenterPeers)
+  const privateRoute = await fetch(`${origin}/-/api/auth-center/authorization.web`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(loginRequest),
+  })
+  assert.ok(privateRoute.status >= 400)
+  assert.deepEqual(privateRoute.headers.getSetCookie(), [])
+
+  const guestStart = await get(authStartWithReturnTo)
+  assert.equal(guestStart.status, 302)
+  assert.equal(guestStart.headers.get('cache-control'), 'no-store')
+  const loginLocation = guestStart.headers.get('location')
+  assert.ok(loginLocation)
+  const startLogin = new URL(loginLocation, origin)
+  assert.equal(startLogin.origin, origin)
+  assert.equal(startLogin.pathname, loginPath)
+  assert.deepEqual(startLogin.searchParams.getAll('returnTo'), [returnTo])
+  const [loginChallenge] = startLogin.searchParams.getAll('loginChallenge')
+  assert.equal(startLogin.searchParams.getAll('loginChallenge').length, 1)
+  assert.match(loginChallenge, /^[A-Za-z0-9_-]{43}$/u)
+  const flow = { loginChallenge, flowCookie: loginFlowCookie(guestStart, loginChallenge) }
+  assert.equal(loginFlowCookie(guestStart, loginChallenge, canonicalApi), flow.flowCookie)
+  assert.equal(responseCookie(guestStart, sessionCookieName), undefined)
+  assert.equal((await get(startLogin.pathname + startLogin.search, flow.flowCookie)).status, 200)
+
+  for (const invalidStart of [
+    authStartPath,
+    `${authStartPath}?scene=oidc`,
+    `${authStartWithoutTarget}&scene=web`,
+    `${authStartWithoutTarget}&returnTo=${encodeURIComponent('https://example.com/')}`,
+  ]) {
+    const rejected = await get(invalidStart)
+    assert.equal(rejected.status, 400, invalidStart)
+    assert.equal(rejected.headers.get('location'), null)
+    assert.deepEqual(rejected.headers.getSetCookie(), [])
+  }
+
+  const guest = await get(continueWithReturnTo)
+  assert.equal(guest.status, 302)
+  assert.equal(guest.headers.get('location'), authStartWithReturnTo)
+  assert.deepEqual(guest.headers.getSetCookie(), [])
+  const guestWithoutTarget = await get(`${continuePath}?returnTo=`)
+  assert.equal(guestWithoutTarget.status, 302)
+  assert.equal(guestWithoutTarget.headers.get('location'), authStartWithoutTarget)
+  const externalContinue = await get(withReturnTo(continuePath, 'https://example.com/'))
+  assert.equal(externalContinue.status, 404)
+  assert.equal(externalContinue.headers.get('location'), null)
+
+  async function beginWebLogin(returnTo: string) {
+    const response = await post('login', { scene: AuthorizationScene.Web, params: { returnTo } })
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.equal(result.ok, true)
+    assert.equal(result.loginRequired, true)
+    assert.ok(typeof result.loginChallenge === 'string' && result.loginChallenge.length > 0)
+    assert.equal(responseCookie(response, sessionCookieName), undefined)
+    return { loginChallenge: result.loginChallenge, flowCookie: loginFlowCookie(response, result.loginChallenge) }
+  }
+
+  function deliveredCode() {
+    const message = smtp.messages.at(-1)
+    assert.ok(message)
+    const split = message.split(/\r?\n\r?\n/u)
+    const body = split.slice(1).join('\n\n')
+    const readable = /Content-Transfer-Encoding: base64/iu.test(split[0])
+      ? Buffer.from(body, 'base64').toString()
+      : body
+    const code = /\b\d{6}\b/u.exec(readable)?.[0]
+    assert.ok(code)
+    return code
+  }
+
+  const email = `accounts-${schema}@example.com`
+  const password = 'example-password'
+  const wrongCode = (code: string) => (code === '000000' ? '999999' : '000000')
+  assert.deepEqual(Object.values(AuthorizationScene), ['web'])
+  const unknownScene = await post('login', { scene: 'unknown', params: { returnTo } })
+  assert.equal(unknownScene.status, 400)
+  assert.equal((await unknownScene.json()).field, 'scene')
+  assert.deepEqual(unknownScene.headers.getSetCookie(), [])
+  assert.equal(
+    (await post('login', { scene: AuthorizationScene.Web, params: { returnTo: 'https://example.com/' } })).status,
+    400,
+  )
+  const otherFlow = await beginWebLogin('/other')
+  assert.notEqual(flow.loginChallenge, otherFlow.loginChallenge)
+  assert.notEqual(flow.flowCookie, otherFlow.flowCookie)
+  assert.equal((await post('login', { email, password })).status, 401)
+  assert.equal((await post('profile', { nick_name: '未认证' })).status, 401)
+  assert.equal((await post('register', { email: email.toUpperCase() })).status, 200)
+  const registrationCode = deliveredCode()
+  assert.equal((await post('register', { email })).status, 429)
+  assert.ok((await post('register', { email, password, code: wrongCode(registrationCode) })).status >= 400)
+  const registered = await post('register', { email, password, code: registrationCode })
+  assert.equal(registered.status, 200)
+  assert.equal(responseCookie(registered, sessionCookieName), undefined)
+  const received = registered.headers.get('set-cookie')
+  assert.ok(received)
+  assert.match(received, /HttpOnly/u)
+  assert.match(received, /SameSite=Strict/u)
+  const cookie = received.split(';', 1)[0]
+
+  const otherEmail = `second-${schema}@example.com`
+  assert.equal((await post('register', { email: otherEmail })).status, 200)
+  const otherRegistration = await post('register', { email: otherEmail, password, code: deliveredCode() })
+  assert.equal(otherRegistration.status, 200)
+  const otherCookie = otherRegistration.headers.get('set-cookie')?.split(';', 1)[0]
+  assert.ok(otherCookie)
+  const originalTag = registered.headers.get('etag')
+  const otherTag = otherRegistration.headers.get('etag')
+  assert.ok(originalTag && otherTag)
+  assert.match(originalTag, /^"[0-9a-f]{64}"$/u)
+  assert.notEqual(originalTag, otherTag)
+  assert.equal((await post('profile', { nick_name: '旧页面的资料' }, otherCookie, originalTag)).status, 401)
+  const otherRow = await db.query(`SELECT nick_name FROM "${schema}".users WHERE email = $1`, [otherEmail])
+  assert.equal(otherRow.rows[0]?.nick_name, null)
+
+  const resumed = await post('login', { email, password })
+  assert.equal(resumed.status, 200)
+  const resumedLogin = await resumed.json()
+  assert.equal(resumedLogin.ok, true)
+  assert.equal(resumedLogin.profileRequired, true)
+  assert.ok(typeof resumedLogin.loginChallenge === 'string' && resumedLogin.loginChallenge.length > 0)
+  const oldGrant = responseCookie(resumed, 'user_center_profile')
+  const oldTag = resumed.headers.get('etag')
+  assert.ok(oldGrant && oldTag)
+  const oldProfileCookie = `${cookiePair(oldGrant)}; ${loginFlowCookie(resumed, resumedLogin.loginChallenge)}`
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.equal((await post('login', { email, password: 'wrong-password' })).status, 401)
+  }
+  assert.equal((await post('login', { email, password })).status, 429)
+
+  const deliveries = smtp.messages.length
+  assert.equal((await post('forgot-password', { email: `unknown-${schema}@example.com` })).status, 200)
+  assert.equal(smtp.messages.length, deliveries)
+  assert.equal((await post('forgot-password', { email })).status, 200)
+  const resetCode = deliveredCode()
+  const reset = { email, code: resetCode, password: 'new-password' }
+  assert.equal((await post('forgot-password', { ...reset, confirmation: 'mismatch' })).status, 400)
+  assert.equal((await post('forgot-password', { ...reset, confirmation: 'new-password' })).status, 200)
+  const staleProfile = await post(
+    'profile',
+    { nick_name: '旧凭证', loginChallenge: resumedLogin.loginChallenge },
+    oldProfileCookie,
+    oldTag,
+  )
+  assert.equal(staleProfile.status, 409)
+  assert.equal((await staleProfile.json()).code, 'login_expired')
+
+  const loginInput = { email, password: 'new-password', loginChallenge: flow.loginChallenge }
+  const invalidFlow = await post('login', loginInput, otherFlow.flowCookie)
+  assert.ok(invalidFlow.status >= 400 && invalidFlow.status < 500)
+  assert.equal(responseCookie(invalidFlow, sessionCookieName), undefined)
+  const incorrectPassword = await post('login', { ...loginInput, password }, flow.flowCookie)
+  assert.equal(incorrectPassword.status, 401)
+  assert.equal(responseCookie(incorrectPassword, sessionCookieName), undefined)
+
+  const recovered = await post('login', loginInput, flow.flowCookie, undefined, canonicalApi)
+  assert.equal(recovered.status, 200)
+  assert.deepEqual(await recovered.json(), { ok: true, profileRequired: true, loginChallenge: flow.loginChallenge })
+  assert.equal(responseCookie(recovered, sessionCookieName), undefined)
+  const profileGrant = responseCookie(recovered, 'user_center_profile')
+  const activeTag = recovered.headers.get('etag')
+  assert.ok(profileGrant && activeTag)
+  const activeCookie = cookiePair(profileGrant)
+  assert.equal(
+    recovered.headers
+      .getSetCookie()
+      .find(value => value.includes('; Path=/-/user-center/profile;'))
+      ?.split(';', 1)[0],
+    activeCookie,
+  )
+  assert.equal((await post('profile', { nick_name: '缺少流程标记' }, activeCookie)).status, 401)
+  assert.equal((await post('profile', { nick_name: ' ' }, activeCookie, activeTag)).status, 400)
+  const profileInput = { nick_name: '示例用户', loginChallenge: flow.loginChallenge }
+  const wrongProfileFlow = await post('profile', profileInput, `${activeCookie}; ${otherFlow.flowCookie}`, activeTag)
+  assert.ok(wrongProfileFlow.status >= 400 && wrongProfileFlow.status < 500)
+  assert.equal(responseCookie(wrongProfileFlow, sessionCookieName), undefined)
+  const completedProfile = await post(
+    'profile',
+    profileInput,
+    `${activeCookie}; ${flow.flowCookie}`,
+    activeTag,
+    canonicalApi,
+  )
+  assert.equal(completedProfile.status, 200)
+  assert.deepEqual(await completedProfile.json(), { ok: true, redirectTo: continueWithReturnTo })
+  // A late save response must not erase a newer profile grant placed by another tab.
+  assert.equal(responseCookie(completedProfile, 'user_center_profile'), undefined)
+  const sessionCookie = responseCookie(completedProfile, sessionCookieName)
+  assert.ok(sessionCookie)
+  assert.match(sessionCookie, /; Path=\/(?:;|$)/u)
+  assert.match(sessionCookie, /; HttpOnly(?:;|$)/u)
+  assert.match(sessionCookie, /; Secure(?:;|$)/u)
+  const session = cookiePair(sessionCookie)
+  const signedInStart = await get(authStartWithReturnTo, session)
+  assert.equal(signedInStart.status, 302)
+  assert.equal(signedInStart.headers.get('location'), continueWithReturnTo)
+  assert.equal(signedInStart.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(signedInStart.headers.getSetCookie(), [])
+  const authorized = await get(continueWithReturnTo, session)
+  assert.equal(authorized.status, 200)
+  const continueHtml = await authorized.text()
+  assert.match(continueHtml, /<h1\b[^>]*>已登录<\/h1>/u)
+  const continueLink = /<a\b[^>]*href="\/favorites"[^>]*>(.*?)<\/a>/su.exec(continueHtml)
+  assert.ok(continueLink)
+  assert.equal(continueLink[1].replace(/<[^>]*>/gu, '').trim(), '继续')
+  const unsafeContinue = await get(withReturnTo(continuePath, '//example.com/'), session)
+  assert.equal(unsafeContinue.status, 404)
+  assert.equal(unsafeContinue.headers.get('location'), null)
+  const signedInLogin = await get(loginPath, session)
+  assert.equal(signedInLogin.status, 302)
+  assert.equal(signedInLogin.headers.get('location'), continuePath)
+  assert.equal(signedInLogin.headers.get('cache-control'), 'no-store')
+  const signedInLoginHead = await fetch(`${origin}${loginPath}`, {
+    method: 'HEAD',
+    headers: { cookie: session },
+    redirect: 'manual',
+  })
+  assert.equal(signedInLoginHead.status, 302)
+  assert.equal(signedInLoginHead.headers.get('location'), continuePath)
+  assert.equal(signedInLoginHead.headers.get('cache-control'), 'no-store')
+  const loginWithTarget = await get(withReturnTo(loginPath, returnTo), session)
+  assert.equal(loginWithTarget.status, 302)
+  assert.equal(loginWithTarget.headers.get('location'), continueWithReturnTo)
+  const reuse = await post('login', loginRequest, session)
+  assert.equal(reuse.status, 200)
+  assert.deepEqual(await reuse.json(), { ok: true, redirectTo: continueWithReturnTo })
+  assert.equal(responseCookie(reuse, sessionCookieName), undefined)
+  const replay = await post('login', loginInput, flow.flowCookie)
+  assert.ok(replay.status >= 400 && replay.status < 500)
+  assert.equal(responseCookie(replay, sessionCookieName), undefined)
+  assert.equal((await post('profile', { nick_name: '重复修改' }, cookie, originalTag)).status, 401)
+  assert.equal((await post('profile', { nick_name: '重复修改' }, activeCookie, activeTag)).status, 401)
+
+  const continued = await post(
+    'login',
+    { ...loginInput, loginChallenge: otherFlow.loginChallenge },
+    otherFlow.flowCookie,
+  )
+  assert.equal(continued.status, 200)
+  assert.deepEqual(await continued.json(), { ok: true, redirectTo: withReturnTo(continuePath, '/other') })
+  const continuedCookie = responseCookie(continued, sessionCookieName)
+  assert.ok(continuedCookie)
+  const signedOutSession = cookiePair(continuedCookie)
+  assert.notEqual(signedOutSession, session)
+
+  await t.test('logout revokes only the current browser session and can be safely retried', async () => {
+    const logoutPath = '/-/api/auth-center/logout'
+    const logoutWithoutTarget = `${logoutPath}?scene=web`
+    const logoutWithReturnTo = `${logoutWithoutTarget}&${new URLSearchParams({ returnTo })}`
+    const canonicalLogout = `/-/auth-center/logout?${new URLSearchParams({ scene: 'web', returnTo })}`
+    function logout(path: string, cookie?: string, headers?: HeadersInit, method = 'DELETE') {
+      const requestHeaders = new Headers(headers)
+      if (cookie) requestHeaders.set('cookie', cookie)
+      return fetch(`${origin}${path}`, { method, headers: requestHeaders, redirect: 'manual' })
+    }
+
+    async function assertLoggedOut(response: Response, redirectTo: string) {
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+      assert.deepEqual(await response.json(), { ok: true, redirectTo })
+      const [clearing] = response.headers.getSetCookie()
+      assert.equal(response.headers.getSetCookie().length, 1)
+      const [clearedCookie, ...attributes] = clearing.split(';').map(value => value.trim())
+      assert.equal(clearedCookie, `${sessionCookieName}=`)
+      for (const attribute of ['Path=/', 'Max-Age=0', 'HttpOnly', 'Secure', 'SameSite=Lax']) {
+        assert.ok(attributes.includes(attribute), `missing ${attribute} on clearing cookie`)
+      }
+      assert.equal(
+        attributes.some(attribute => /^domain=/iu.test(attribute)),
+        false,
+      )
+    }
+    await assertLoggedOut(
+      await logout(canonicalLogout, signedOutSession, { origin, 'sec-fetch-site': 'same-origin' }),
+      returnTo,
+    )
+    await assertLoggedOut(await logout(logoutWithReturnTo, signedOutSession), returnTo)
+    await assertLoggedOut(await logout(logoutWithoutTarget), '/')
+
+    for (const path of [
+      logoutPath,
+      `${logoutPath}?scene=oidc`,
+      `${logoutWithoutTarget}&scene=web`,
+      `${logoutWithReturnTo}&returnTo=%2Fother`,
+      `${logoutWithoutTarget}&returnTo=${encodeURIComponent('https://example.com/')}`,
+    ]) {
+      const invalid = await logout(path, session)
+      assert.equal(invalid.status, 400, path)
+      assert.deepEqual(invalid.headers.getSetCookie(), [])
+    }
+    const wrongMethod = await logout(logoutWithReturnTo, session, undefined, 'GET')
+    assert.equal(wrongMethod.status, 405)
+    assert.equal(wrongMethod.headers.get('allow'), 'DELETE')
+    assert.deepEqual(wrongMethod.headers.getSetCookie(), [])
+    const unknown = await logout(`${logoutPath}/unknown?scene=web`, session)
+    assert.equal(unknown.status, 404)
+    assert.deepEqual(unknown.headers.getSetCookie(), [])
+    const crossSiteHeaders: HeadersInit[] = [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://other.example' }]
+    for (const headers of crossSiteHeaders) {
+      const forbidden = await logout(logoutWithReturnTo, session, headers)
+      assert.equal(forbidden.status, 403)
+      assert.deepEqual(forbidden.headers.getSetCookie(), [])
+    }
+
+    const peerStart = await get(authStartWithReturnTo, session)
+    assert.equal(peerStart.status, 302)
+    assert.equal(peerStart.headers.get('location'), continueWithReturnTo)
+    assert.equal((await get(continueWithReturnTo, session)).status, 200)
+
+    const signedOutStart = await get(authStartWithReturnTo, signedOutSession)
+    assert.equal(signedOutStart.status, 302)
+    const freshLocation = signedOutStart.headers.get('location')
+    assert.ok(freshLocation)
+    const freshLogin = new URL(freshLocation, origin)
+    assert.equal(freshLogin.origin, origin)
+    assert.equal(freshLogin.pathname, loginPath)
+    assert.deepEqual(freshLogin.searchParams.getAll('returnTo'), [returnTo])
+    const freshChallenge = freshLogin.searchParams.get('loginChallenge')
+    assert.ok(freshChallenge)
+    const noCookieStart = await get(authStartWithReturnTo)
+    assert.equal(noCookieStart.status, 302)
+    assert.equal(noCookieStart.headers.get('location')?.split('?', 1)[0], loginPath)
+
+    const freshFlowCookie = loginFlowCookie(signedOutStart, freshChallenge)
+    const fresh = await post('login', { ...loginInput, loginChallenge: freshChallenge }, freshFlowCookie)
+    assert.equal(fresh.status, 200)
+    assert.deepEqual(await fresh.json(), { ok: true, redirectTo: continueWithReturnTo })
+    const freshCookie = responseCookie(fresh, sessionCookieName)
+    assert.ok(freshCookie)
+    assert.notEqual(cookiePair(freshCookie), signedOutSession)
+    const freshContinue = await get(continueWithReturnTo, cookiePair(freshCookie))
+    assert.equal(freshContinue.status, 200)
+    assert.match(await freshContinue.text(), /<a\b[^>]*href="\/favorites"/u)
+  })
+
+  const loggedIn = await post('login', { email, password: 'new-password' })
+  assert.equal(loggedIn.status, 200)
+  assert.deepEqual(await loggedIn.json(), { ok: true, redirectTo: continuePath })
+  assert.ok(responseCookie(loggedIn, sessionCookieName))
+  // A completed-account login must replace any earlier account's profile grant, even
+  // though the profile-only cookie did not accompany this login request.
+  const clearedGrant = responseCookie(loggedIn, 'user_center_profile')
+  assert.match(clearedGrant ?? '', /^user_center_profile=; Path=\/-\/api\/user-center\/profile; Max-Age=0;/u)
+  const rows = await db.query(
+    `SELECT email, password_hash, nick_name, avatar_url, bio, website_url FROM "${schema}".users WHERE email = $1`,
+    [email],
+  )
+  assert.equal(rows.rowCount, 1)
+  const record = rows.rows[0]
+  assert.equal(record.email, email)
+  assert.equal(record.nick_name, '示例用户')
+  assert.notEqual(record.password_hash, 'new-password')
+  assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, null, null])
+  const tables = await db.query('SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = $1 ORDER BY tablename', [
+    schema,
+  ])
+  assert.deepEqual(tables.rows, [{ tablename: 'users' }])
+  assert.equal((await post('login', { email, password })).status, 401)
+  assert.equal((await post('login', { email, password: 'new-password' })).status, 200)
+
+  const standaloneProfile = await post('profile', { nick_name: '另一位用户' }, otherCookie, otherTag)
+  assert.equal(standaloneProfile.status, 200)
+  assert.deepEqual(await standaloneProfile.json(), { ok: true })
+  assert.equal(responseCookie(standaloneProfile, sessionCookieName), undefined)
+  const otherLogin = await post('login', { email: otherEmail, password })
+  const otherSessionCookie = responseCookie(otherLogin, sessionCookieName)
+  assert.ok(otherSessionCookie)
+  const otherSession = cookiePair(otherSessionCookie)
+  assert.deepEqual(await (await post('login', loginRequest, otherSession)).json(), {
+    ok: true,
+    redirectTo: continueWithReturnTo,
+  })
+  assert.equal((await post('forgot-password', { email: otherEmail })).status, 200)
+  const retryableReset = { ...reset, email: otherEmail, code: deliveredCode(), confirmation: reset.password }
+  const storedPassword = async () => {
+    const result = await db.query(`SELECT password_hash FROM "${schema}".users WHERE email = $1`, [otherEmail])
+    return result.rows[0]?.password_hash
+  }
+  const passwordBeforeFailure = await storedPassword()
+  assert.ok(passwordBeforeFailure)
+  await stopAuthCenter()
+  assert.equal((await post('forgot-password', retryableReset)).status, 503)
+  assert.ok(
+    (await storedPassword()) === passwordBeforeFailure,
+    'the password must remain unchanged when revocation fails',
+  )
+  stopAuthCenter = await startTestAuthCenter(registry.address, cleanup)
+  assert.equal((await post('forgot-password', retryableReset)).status, 200, 'the original code must support a retry')
+  const revoked = await post('login', loginRequest, otherSession)
+  assert.equal(revoked.status, 200)
+  assert.equal((await revoked.json()).loginRequired, true)
+  const revokedPage = await get(continueWithReturnTo, otherSession)
+  assert.equal(revokedPage.status, 302)
+  assert.equal(revokedPage.headers.get('location'), authStartWithReturnTo)
+  assert.deepEqual(await (await post('login', loginRequest, session)).json(), {
+    ok: true,
+    redirectTo: continueWithReturnTo,
+  })
+
+  await stopAuthCenter()
+  assert.deepEqual(await observer.discovery.list({ service: 'auth-center' }), [])
+  assert.deepEqual(await observer.discovery.list({ service: 'user-center' }), userCenterPeers)
+  assert.equal((await fetch(`${origin}/user-center/login`)).status, 200)
+  await assertAuthorizationUnavailable()
+})

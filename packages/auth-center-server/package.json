@@ -1,0 +1,78 @@
+{
+  "name": "@9z/auth-center-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24.11.0"
+  },
+  "files": [
+    "dist/app.js",
+    "dist/app.d.ts",
+    "dist/ainess.config.js",
+    "dist/cli.js",
+    "dist/adapters/**/*.js",
+    "dist/controllers/**/*.js",
+    "dist/http/**/*.js",
+    "dist/models/**/*.js",
+    "dist/protocol",
+    "dist/services/**/*.js",
+    "dist/stores/**/*.js",
+    "dist/views/rsc-publication.js",
+    "dist/rsc",
+    "dist/rsc-publication.json"
+  ],
+  "bin": {
+    "auth-center-server": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol/authorization-protocol.d.ts",
+      "default": "./dist/protocol/authorization-protocol.js"
+    },
+    "./scene": {
+      "types": "./dist/protocol/authorization-scene.d.ts",
+      "default": "./dist/protocol/authorization-scene.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && NODE_ENV=production node scripts/build-view.ts",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "NODE_ENV=production node --conditions=react-server --test test/*.test.ts",
+    "prepack": "node scripts/prepack.ts",
+    "start": "node -- ./dist/cli.js"
+  },
+  "dependencies": {
+    "@9z/gateway-shared": "workspace:*",
+    "@9z/ui-shared": "workspace:*",
+    "@ainess/cli": "4.0.0",
+    "@ainess/config-center-client": "4.0.0",
+    "@ainess/framework": "4.0.0",
+    "@ainess/ioredis": "4.0.0",
+    "@ainess/micro": "4.0.0",
+    "@ainess/model": "4.0.2",
+    "@ainess/registry-client": "4.0.0",
+    "@ainess/rpc": "4.0.0",
+    "@ainess/rsc": "4.0.0",
+    "@deepseek-ai/cordis": "4.1.0",
+    "commander": "15.1.0",
+    "ioredis": "6.1.1",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-server-dom-webpack": "19.3.1",
+    "webpack": "5.113.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ainess/rsc-build": "4.0.0",
+    "@tailwindcss/cli": "4.3.5",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "tailwindcss": "4.3.5"
+  }
+}

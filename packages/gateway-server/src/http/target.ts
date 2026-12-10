@@ -3,6 +3,23 @@ import { GatewayHttpError } from './http-error.js'
 
 export const apiPrefix = '/-/api/'
 export const uploadPrefix = '/-/upload/'
+export const ingressPrefix = '/-/'
+export const alternateViewPrefix = '/~/'
+
+const invalidRpcSegment = /[\\:*?#{}()[\].]/u
+
+export function serviceRouteMethod(path: string): string {
+  // Dots are RPC separators. The ~ directory is reserved for internal methods in service Controllers.
+  const segments = path.split('/')
+  if (
+    segments[0] === '~' ||
+    Buffer.byteLength(path) > 255 ||
+    segments.some(part => !part || invalidRpcSegment.test(part))
+  ) {
+    throw new GatewayHttpError(404, 'No matching service route')
+  }
+  return segments.join('.')
+}
 
 export function splitServiceRoute(
   requestTarget: string,

@@ -1,6 +1,7 @@
 packages:
   - 'packages/*'
 allowBuilds:
+  '@parcel/watcher@2.6.0': false
   esbuild@0.28.2: false
 minimumReleaseAgeExclude:
   - '@ainess/app-start@4.0.0'
@@ -22,3 +23,4 @@ minimumReleaseAgeExclude:
   - '@ainess/config-center-server@4.0.0'
   - '@ainess/config-center-shared@4.0.0'
   - '@ainess/config-center-client@4.0.0'
+  - nodemailer@10.6.6

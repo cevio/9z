@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { decodeAuthorizationCommand, encodeAuthorizationResult, webAuthorizationMethod } from '@9z/auth-center-shared'
 import {
   decodeHomResponse,
@@ -69,14 +71,19 @@ test('the internal account lookup reads only the identity verified by Auth Cente
   }
 })
 
-test('the published User Center users list renders with its navigation and bounded page links', async () => {
-  const view = await loadPublishedRscEntry(new URL('../dist/rsc-publication.json', import.meta.url), {
+test('the published User Center users list renders user identities, account actions and bounded page links', async () => {
+  const publication = new URL('../dist/rsc-publication.json', import.meta.url)
+  const view = await loadPublishedRscEntry(publication, {
     service: userCenter,
     entryId: 'admin-users',
   })
+  const actorId = 'f1da2fde-3ebf-42da-97f7-127b15c8c103'
+  const account = { email: 'admin@example.test', nick_name: '管理员', avatar_url: null }
   const { flight } = await view.render({
     target: view.target,
     input: {
+      account,
+      actorId,
       navigation: [
         {
           namespace: userCenter,
@@ -93,10 +100,30 @@ test('the published User Center users list renders with its navigation and bound
       list: {
         users: [
           {
+            id: actorId,
+            email: account.email,
+            nick_name: account.nick_name,
+            avatar_url: null,
+            is_admin: true,
+            forbidden: false,
+            created_at: '2025-02-02T10:00:00.000Z',
+          },
+          {
             id: '08454e4b-6542-42a7-a41f-016d18d245bd',
             email: 'member@example.test',
             nick_name: '成员',
+            avatar_url: 'https://example.test/member.png',
             is_admin: false,
+            forbidden: false,
+            created_at: '2025-02-02T10:00:00.000Z',
+          },
+          {
+            id: '7b753132-00d2-4608-8c59-710f2a170718',
+            email: 'disabled@example.test',
+            nick_name: null,
+            avatar_url: null,
+            is_admin: false,
+            forbidden: true,
             created_at: '2025-02-02T10:00:00.000Z',
           },
         ],
@@ -112,6 +139,7 @@ test('the published User Center users list renders with its navigation and bound
   const output = Buffer.concat(chunks).toString('utf8')
   assert.match(output, /用户列表/u)
   assert.match(output, /member@example\.test/u)
+  assert.match(output, /"src":"https:\/\/example\.test\/member\.png"/u)
   assert.match(output, /"data-slot":"table"/u)
   assert.match(output, /"data-slot":"table-head"/u)
   assert.match(output, /"overview":"\/control\/overview"/u)
@@ -120,6 +148,60 @@ test('the published User Center users list renders with its navigation and bound
   assert.match(output, /"\/control\/user-center\/users\/list\?page=1"/u)
   assert.match(output, /"\/control\/user-center\/users\/list\?page=3"/u)
   assert.doesNotMatch(output, /\?page=(?:0|4)\b/u)
+
+  const html = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { createRscClientModuleLoader } from '@ainess/rsc/flight/modules'
+       import { createRscSsrDecoder } from '@ainess/rsc/flight/ssr'
+       import { loadRscSsrBuild } from '@ainess/rsc/modules'
+       import { renderToPipeableStream } from 'react-dom/server'
+
+       const build = await loadRscSsrBuild(process.argv[1])
+       const decode = createRscSsrDecoder(createRscClientModuleLoader([build]))
+       const stream = renderToPipeableStream(await decode(process.stdin), {
+         onAllReady() { stream.pipe(process.stdout) },
+         onShellError(error) { throw error },
+       })`,
+      fileURLToPath(new URL(`rsc/${view.target.buildId}`, publication)),
+    ],
+    { cwd: new URL('../', import.meta.url), encoding: 'utf8', input: output, timeout: 5_000 },
+  )
+  assert.equal(html.status, 0, html.stderr)
+  const tableContainer = html.stdout.match(/<div\b[^>]*\bdata-slot="table-container"[^>]*>/u)?.[0]
+  assert.ok(tableContainer)
+  assert.doesNotMatch(tableContainer, /\bborder(?=\s|")/u)
+  const headings = Array.from(html.stdout.matchAll(/<th\b[^>]*>([^<]+)<\/th>/gu), match => match[1])
+  assert.deepEqual(headings, ['用户', '角色', '注册时间', '状态', '操作'])
+  const row = (email: string) => {
+    const result = html.stdout.match(/<tr\b[^>]*>.*?<\/tr>/gsu)?.find(item => item.includes(`>${email}</span>`))
+    assert.ok(result, `Expected a user row for ${email}`)
+    return result
+  }
+  assert.match(row(account.email), />正常<\/td>/u)
+  assert.match(row(account.email), /当前账号/u)
+  assert.doesNotMatch(row(account.email), /role="switch"/u)
+  assert.match(
+    row('member@example.test'),
+    /data-slot="avatar".*>成员<\/span><span\b[^>]*>member@example\.test<\/span>/su,
+  )
+  assert.match(row('disabled@example.test'), /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
+  assert.match(row('disabled@example.test'), />未填写<\/span>/u)
+  for (const [email, checked, status] of [
+    ['member@example.test', false, '正常'],
+    ['disabled@example.test', true, '已禁用'],
+  ] as const) {
+    const html = row(email)
+    assert.ok(html.includes(`>${status}</td>`))
+    const control = html.match(/<[^>]*\brole="switch"[^>]*>/u)?.[0]
+    assert.ok(control, `Expected an account switch for ${email}`)
+    assert.ok(control.includes(`aria-checked="${checked}"`))
+    assert.ok(control.includes('aria-label="禁用账号"'))
+    const emailLabel = html.match(/<span\b[^>]*\bid="(user-email-[a-f0-9-]+)"[^>]*>/u)?.[1]
+    assert.ok(emailLabel && control.includes(`aria-describedby="${emailLabel}"`))
+  }
 })
 
 test('the Admin users list preserves authorization service transport failures', async () => {
@@ -208,4 +290,37 @@ test('each account page streams Flight and has a separate submission API', async
       assert.equal(decodeHomResponse(submission).status, 405)
     })
   }
+
+  await t.test('login-forbidden is an HTTP 403 page without an API or account data', async () => {
+    const path = 'login-forbidden'
+    const operation = `view.${path}`
+    assert.ok(methods.includes(operation))
+    assert.ok(!methods.includes(path))
+    for (const method of ['GET', 'HEAD']) {
+      const stream = client.stream(
+        operation,
+        encodeViewRequest({
+          namespace: userCenter,
+          requestId: path,
+          method,
+          path,
+          requestTarget: `/user-center/${path}?returnTo=private-email%40example.test`,
+          rawQuery: { returnTo: ['private-email@example.test'] },
+          headers: {},
+        }),
+      )
+      const metadata = await stream.next()
+      assert.equal(metadata.done, false)
+      assert.deepEqual(decodeJson(metadata.value), { status: 403, title: '账号已禁用 · 个人网站', target: view.target })
+      const chunks: Uint8Array[] = []
+      for await (const chunk of stream) chunks.push(chunk)
+      const output = Buffer.concat(chunks).toString('utf8')
+      if (method === 'HEAD') {
+        assert.equal(output, '')
+      } else {
+        assert.match(output, /"page":"login-forbidden"/u)
+        assert.doesNotMatch(output, /private-email/u)
+      }
+    }
+  })
 })

@@ -13,6 +13,7 @@
 | `@9z/ui-shared/textarea` | `Textarea` |
 | `@9z/ui-shared/field` | `FieldGroup`、`Field`、`FieldLabel`、`FieldDescription`、`FieldError` |
 | `@9z/ui-shared/alert` | `Alert`、`AlertTitle`、`AlertDescription`、`AlertAction` |
+| `@9z/ui-shared/alert-dialog` | `AlertDialog`、`AlertDialogTrigger`、`AlertDialogContent`、`AlertDialogHeader`、`AlertDialogTitle`、`AlertDialogDescription`、`AlertDialogFooter`、`AlertDialogCancel`、`AlertDialogAction`、`AlertDialogMedia`、`AlertDialogOverlay`、`AlertDialogPortal` |
 | `@9z/ui-shared/breadcrumb` | `Breadcrumb`、`BreadcrumbList`、`BreadcrumbItem`、`BreadcrumbLink`、`BreadcrumbPage`、`BreadcrumbSeparator` |
 | `@9z/ui-shared/collapsible` | `Collapsible`、`CollapsibleTrigger`、`CollapsibleContent` |
 | `@9z/ui-shared/dropdown-menu` | `DropdownMenu`、`DropdownMenuTrigger`、`DropdownMenuContent`、`DropdownMenuGroup`、`DropdownMenuItem`、`DropdownMenuLabel`、`DropdownMenuSeparator` |
@@ -21,6 +22,7 @@
 | `@9z/ui-shared/separator` | `Separator` |
 | `@9z/ui-shared/sheet` | `Sheet`、`SheetContent`、`SheetTitle`、`SheetClose` |
 | `@9z/ui-shared/sidebar` | `SidebarProvider`、`Sidebar`、`SidebarTrigger`、`useSidebar` |
+| `@9z/ui-shared/switch` | `Switch` |
 | `@9z/ui-shared/table` | `Table`、`TableHeader`、`TableBody`、`TableFooter`、`TableRow`、`TableHead`、`TableCell`、`TableCaption` |
 | `@9z/ui-shared/tailwind.css` | 站点使用的 Tailwind v4 层、utilities 和共享主题 |
 | `@9z/ui-shared/theme.css` | Tailwind v4 的主题输入 |

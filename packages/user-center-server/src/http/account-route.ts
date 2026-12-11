@@ -30,14 +30,27 @@ export function isEmailOnlyRequest(body: unknown) {
   return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && Object.hasOwn(body, 'email')
 }
 
+export function isSameOrigin({ origin, 'sec-fetch-site': site }: FieldValues) {
+  if (!site) return !origin
+  return (
+    site.length === 1 &&
+    site[0] === 'same-origin' &&
+    (!origin || (origin.length === 1 && URL.parse(origin[0])?.origin === origin[0]))
+  )
+}
+
 export function accountSubmission(page: UserCenterPage, submit: SubmitForm) {
+  return accountHOM(page, 'POST', submit)
+}
+
+export function accountHOM(path: string, method: 'POST' | 'PATCH', handle: SubmitForm) {
   return definePublicHOMController(ctx => ({
     mode: RpcMode.Unary,
     async handle({ data: request, signal }) {
-      if (request.namespace !== userCenter || request.path !== page) return respond(404, { error: '页面不存在。' })
-      if (request.method !== 'POST') return respond(405, { error: '请使用 POST。' }, { allow: ['POST'] })
+      if (request.namespace !== userCenter || request.path !== path) return respond(404, { error: '页面不存在。' })
+      if (request.method !== method) return respond(405, { error: `请使用 ${method}。` }, { allow: [method] })
       try {
-        return await submit(ctx, request, { caller: null, signal })
+        return await handle(ctx, request, { caller: null, signal })
       } catch (error) {
         if (error instanceof AuthorizationCallError) {
           const { status, message, code } = error.failure
@@ -46,7 +59,11 @@ export function accountSubmission(page: UserCenterPage, submit: SubmitForm) {
         if (error instanceof AccountError) {
           return respond(
             error.status,
-            { error: error.message, ...(error.field && { field: error.field }) },
+            {
+              error: error.message,
+              ...(error.field && { field: error.field }),
+              ...(error.code && { code: error.code }),
+            },
             error.retryAfter === undefined ? undefined : { 'retry-after': [String(error.retryAfter)] },
           )
         }

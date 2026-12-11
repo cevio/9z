@@ -13,11 +13,12 @@ import {
 } from '@9z/auth-center-shared'
 import { decodeHomResponse, encodeHomRequest } from '@9z/gateway-shared'
 import { defineService } from '@ainess/framework'
+import type { MicroClient } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { type RpcCall, RpcError, RpcMode } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import { Redis } from 'ioredis'
-import type { FindManyOptions, FindOneOptions } from 'typeorm'
+import { type FindManyOptions, type FindOneOptions, type FindOptionsWhere, In } from 'typeorm'
 import type { User } from '../dist/entities/user.js'
 import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
 import userProfileModel from '../dist/models/user-profile.model.js'
@@ -118,7 +119,9 @@ test('only a current administrator can read their account summary with a page of
     id: '08454e4b-6542-42a7-a41f-016d18d245bd',
     email: 'member@example.test',
     nick_name: null,
+    avatar_url: 'https://example.test/member.png',
     is_admin: false,
+    forbidden: true,
     created_at: createdAt,
   }
   let isAdmin = true
@@ -126,14 +129,22 @@ test('only a current administrator can read their account summary with a page of
   const repository = {
     async findOne(options: FindOneOptions<User>) {
       assert.deepEqual(options, {
-        where: { id: userId, is_admin: true },
+        where: { id: userId, is_admin: true, forbidden: false },
         select: { email: true, nick_name: true, avatar_url: true },
       })
       return isAdmin ? { ...account, password_hash: 'fixture-private-field' } : null
     },
     async findAndCount(options: FindManyOptions<User>) {
       assert.deepEqual(options, {
-        select: { id: true, email: true, nick_name: true, is_admin: true, created_at: true },
+        select: {
+          id: true,
+          email: true,
+          nick_name: true,
+          avatar_url: true,
+          is_admin: true,
+          forbidden: true,
+          created_at: true,
+        },
         order: { created_at: 'DESC', id: 'ASC' },
         skip: 20,
         take: 20,
@@ -176,12 +187,106 @@ test('only a current administrator can read their account summary with a page of
   assert.equal(reads, 1)
 })
 
+test('only an enabled administrator can change another account and disabling revokes before commit', async t => {
+  const actorId = 'f9b14725-e533-411f-996a-202dd88c24d2'
+  const userId = '08454e4b-6542-42a7-a41f-016d18d245bd'
+  const target: Pick<User, 'id' | 'is_admin' | 'forbidden'> = { id: userId, is_admin: false, forbidden: false }
+  const actor = { id: actorId, is_admin: true, forbidden: false }
+  const state = new Map([
+    [actorId, actor],
+    [userId, target],
+  ])
+  let pending = new Map(state)
+  const call = { caller: null }
+  let revokeFailure = false
+  let revocations = 0
+  let updateAttempts = 0
+  const repository = {
+    async find(options: FindManyOptions<User>) {
+      assert.deepEqual(options.where, { id: In([actorId, userId]) })
+      assert.deepEqual(options.order, { id: 'ASC' })
+      assert.deepEqual(options.lock, { mode: 'pessimistic_write' })
+      return [...pending.values()]
+    },
+    async update(where: { id: string }, { forbidden }: { forbidden: boolean }) {
+      assert.equal(where.id, userId)
+      pending.set(where.id, { ...target, forbidden })
+      updateAttempts++
+      return { affected: 1 }
+    },
+  }
+  const context = new Context()
+  t.after(() => context.fiber.dispose())
+  await defineService('typeorm', {
+    setup: () => ({
+      async transaction<T>(apply: (transaction: { getRepository: () => typeof repository }) => Promise<T>) {
+        pending = new Map(state)
+        const result = await apply({ getRepository: () => repository })
+        for (const [id, account] of pending) state.set(id, account)
+        return result
+      },
+    }),
+  })
+    .mount(context)
+    .await()
+  const request: MicroClient['request'] = async (_service, _method, bytes) => {
+    assert.ok(bytes)
+    assert.deepEqual(decodeAuthorizationCommand(bytes), { action: 'revoke', input: { userId } })
+    assert.equal(state.get(userId)?.forbidden, false)
+    revocations++
+    if (revokeFailure) throw new RpcError('UNAVAILABLE', 'authorization fixture unavailable')
+    return encodeAuthorizationResult('revoke', null)
+  }
+  await defineService('micro', { setup: () => ({ request }) })
+    .mount(context)
+    .await()
+  await context.plugin(models).await()
+  await context.models.register(accountModel).fiber.await()
+
+  const setForbidden = context.models.userAccount.setForbidden
+  const update = (forbidden: boolean, id = userId) =>
+    setForbidden(
+      setForbidden.inputSchema.parse({ actorId: actorId.toUpperCase(), userId: id.toUpperCase(), forbidden }),
+      call,
+    )
+  await update(true)
+  assert.equal(state.get(userId)?.forbidden, true)
+  await update(true)
+  assert.equal(updateAttempts, 1)
+  assert.equal(revocations, 1)
+  await update(false)
+  assert.equal(state.get(userId)?.forbidden, false)
+  assert.equal(revocations, 1)
+
+  revokeFailure = true
+  await assert.rejects(update(true), /授权服务暂不可用/u)
+  assert.equal(state.get(userId)?.forbidden, false)
+  assert.equal(updateAttempts, 3)
+  assert.equal(revocations, 2)
+
+  await assert.rejects(update(true, actorId), { status: 403 })
+  state.set(actorId, { ...actor, forbidden: true })
+  await assert.rejects(update(true), { status: 403 })
+  state.set(actorId, { ...actor, is_admin: false })
+  await assert.rejects(update(true), { status: 403 })
+  state.set(actorId, actor)
+  state.delete(userId)
+  await assert.rejects(update(true), { status: 404 })
+  assert.equal(updateAttempts, 3)
+  assert.equal(revocations, 2)
+})
+
 const redisTestOptions = {
   skip: spawnSync('redis-server', ['--version']).error ? 'Redis server executable is required' : false,
   timeout: 10_000,
 }
 
-async function startAccountModel(t: TestContext, repository: object, send?: (signal?: AbortSignal) => Promise<void>) {
+async function startAccountModel(
+  t: TestContext,
+  repository: object,
+  send?: (signal?: AbortSignal) => Promise<void>,
+  request: MicroClient['request'] = async () => Buffer.from('{"ok":true,"value":null}'),
+) {
   const cleanup = new AsyncDisposableStack()
   t.after(() => cleanup.disposeAsync())
   const directory = await mkdtemp(join(tmpdir(), '9z-account-model-'))
@@ -219,13 +324,8 @@ async function startAccountModel(t: TestContext, repository: object, send?: (sig
         transaction: <R>(fn: (transaction: typeof manager) => Promise<R>) => fn(manager),
       }),
     }),
-    defineService('micro', {
-      setup: () => ({
-        async request() {
-          return Buffer.from('{"ok":true,"value":null}')
-        },
-      }),
-    }),
+    defineService('micro', { setup: () => ({ request }) }),
+    defineService('userProfileCache', { setup: () => ({ refresh: async () => undefined }) }),
     defineService('userCenterSettings', {
       setup: () => ({ verificationSecret: 'test-verification-secret-0123456789' }),
     }),
@@ -434,6 +534,56 @@ test('registration clears prior login limits only after inserting the new accoun
   await account.register(input, call)
   assert.equal(await redis.get(key), null)
   assert.ok(await account.login({ email, password }, call))
+})
+
+test('a disabled account cannot log in or use a pending profile grant', redisTestOptions, async t => {
+  type StoredAccount = Pick<User, 'id' | 'password_hash' | 'forbidden' | 'nick_name'>
+  let user: StoredAccount | undefined
+  let authReads = 0
+  let profileWrites = 0
+  const repository = {
+    async existsBy() {
+      return Boolean(user)
+    },
+    async findOne(options: FindOneOptions<User>) {
+      if (options.lock) assert.deepEqual(options.lock, { mode: 'pessimistic_read' })
+      return user
+    },
+    async insert(record: Pick<StoredAccount, 'id' | 'password_hash'>) {
+      user = { ...record, forbidden: false, nick_name: null }
+    },
+    async update(where: FindOptionsWhere<User>) {
+      if (user?.forbidden && where.forbidden === false) return { affected: 0 }
+      profileWrites++
+      return { affected: 1 }
+    },
+  }
+  const { account, redis, lastCode } = await startAccountModel(t, repository, undefined, async () => {
+    authReads++
+    return encodeAuthorizationResult('readEpoch', null)
+  })
+  const email = 'disabled@example.test'
+  const password = 'Passphrase for disabled account'
+  const loginKey = `9z:user-center:login:${createHash('sha256').update(email).digest('hex')}`
+  const call = { caller: null }
+  await account.sendRegistrationCode({ email }, call)
+  const { profileToken } = await account.register({ email, password, code: lastCode() }, call)
+  assert.ok(user)
+  user.forbidden = true
+
+  await assert.rejects(account.login({ email, password: 'wrong password' }, call), { status: 401 })
+  assert.equal(await redis.get(loginKey), '1')
+  await assert.rejects(account.login({ email, password }, call), {
+    status: 403,
+    code: 'ACCOUNT_FORBIDDEN',
+    message: '账号已禁用',
+  })
+  assert.equal(await redis.get(loginKey), null)
+  assert.equal(authReads, 0)
+  await assert.rejects(account.completeProfile({ token: profileToken, nick_name: 'Disabled' }, call), {
+    status: 401,
+  })
+  assert.equal(profileWrites, 0)
 })
 
 test('profile completion preserves the saved result when authorization cannot continue', async t => {

@@ -14,7 +14,9 @@
   --accent: var(--muted);
   --accent-foreground: lab(7.782% 0 0);
   --border: lab(90.952% 0 0);
+  --input: lab(58% 0 0);
   --ring: lab(66.128% 0 0);
+  --destructive: #a3302b;
   --sidebar: lab(98.26% 0 0);
   --sidebar-primary: var(--accent-foreground);
   --sidebar-primary-foreground: var(--sidebar);

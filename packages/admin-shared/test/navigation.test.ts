@@ -47,6 +47,16 @@ test('navigation accepts top-level links, a folder with one child, and a withdra
   assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(withdrawal)), withdrawal)
 })
 
+test('navigation preserves icon names on top-level links and folders', () => {
+  const link = { id: 'overview', title: 'Overview', path: 'overview', icon: 'layout-grid' }
+  const snapshot = { ...manifest, entries: [link, { ...folder, icon: 'users' }] }
+  assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(adminNavigationSchema.parse(snapshot))), snapshot)
+  assert.equal(
+    adminNavigationSchema.safeParse({ ...manifest, entries: [{ ...link, icon: 'future-icon' }] }).success,
+    true,
+  )
+})
+
 test('navigation IDs are unique across links and folders in a service snapshot', () => {
   for (const entries of [
     [articles, articles],
@@ -64,7 +74,9 @@ test('navigation rejects both destinations and children, deeper levels, and old 
     { ...folder, path: 'content' },
     { ...folder, children: [] },
     { ...folder, children: [{ ...articles, path: '/posts' }] },
+    { ...folder, children: [{ ...articles, icon: 'file-text' }] },
     { ...folder, children: [{ id: 'nested', title: 'Nested', children: [articles] }] },
+    { ...articles, icon: 42 },
     { ...articles, group: 'Content' },
     { ...articles, permission: 'posts.write' },
   ]) {

@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import {
+  type AdminNavigation,
   adminNavigationListMethod,
   adminNavigationService,
   decodeAdminNavigationList,
@@ -265,12 +266,13 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewFlight, /管理员示例/u)
   assert.match(overviewFlight, /admin@example\.com/u)
   assert.match(overviewFlight, /https:\/\/example\.com\/avatar\.png/u)
-  const overviewHtml = spawnSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `import { createRscClientModuleLoader } from '@ainess/rsc/flight/modules'
+  const renderHtml = (flight: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { createRscClientModuleLoader } from '@ainess/rsc/flight/modules'
        import { createRscSsrDecoder } from '@ainess/rsc/flight/ssr'
        import { loadRscSsrBuild } from '@ainess/rsc/modules'
        import { renderToPipeableStream } from 'react-dom/server'
@@ -281,10 +283,11 @@ test('control streams the authorized overview through its page method and shares
          onAllReady() { stream.pipe(process.stdout) },
          onShellError(error) { throw error },
        })`,
-      fileURLToPath(new URL(`rsc/${overview.target.buildId}`, publicationFile)),
-    ],
-    { cwd: new URL('../', import.meta.url), encoding: 'utf8', input: overviewFlight, timeout: 5_000 },
-  )
+        fileURLToPath(new URL(`rsc/${overview.target.buildId}`, publicationFile)),
+      ],
+      { cwd: new URL('../', import.meta.url), encoding: 'utf8', input: flight, timeout: 5_000 },
+    )
+  const overviewHtml = renderHtml(overviewFlight)
   assert.equal(overviewHtml.status, 0, overviewHtml.stderr)
   assert.match(overviewHtml.stdout, /data-site-layout="control"/u)
   assert.match(overviewHtml.stdout, /data-slot="sidebar-gap"/u)
@@ -294,6 +297,7 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewHtml.stdout, /data-slot="breadcrumb-page"[^>]*>总览</u)
   assert.match(overviewHtml.stdout, /aria-label="账户菜单"/u)
   assert.match(overviewHtml.stdout, />管理员示例<\//u)
+  assert.match(overviewHtml.stdout, /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
   assert.match(overviewHtml.stdout, />admin@example\.com<\//u)
   assert.match(overviewHtml.stdout, /<main\b[^>]*data-slot="sidebar-inset"/u)
   assert.match(overviewHtml.stdout, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
@@ -319,10 +323,26 @@ test('control streams the authorized overview through its page method and shares
   await registerAdminNavigation(first.ctx.micro, withdrawnUnicode)
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [withdrawnUnicode])
 
-  const snapshot = {
+  const snapshot: AdminNavigation = {
     namespace: 'blog',
     revision: 2,
-    entries: [{ id: 'posts', title: 'Posts', path: 'posts' }],
+    entries: [
+      { id: 'posts', title: 'Posts', path: 'posts', icon: 'layout-grid' },
+      { id: 'site', title: 'Site', path: 'site' },
+      { id: 'other', title: 'Other', path: 'other', icon: 'constructor' },
+      {
+        id: 'people',
+        title: 'People',
+        icon: 'users',
+        children: [{ id: 'directory', title: 'Directory', path: 'directory' }],
+      },
+      {
+        id: 'zz-archive',
+        title: 'Archive',
+        icon: 'unavailable',
+        children: [{ id: 'old-posts', title: 'Old posts', path: 'old-posts' }],
+      },
+    ],
   }
   await registerAdminNavigation(first.ctx.micro, snapshot)
   await registerAdminNavigation(second.ctx.micro, snapshot)
@@ -348,6 +368,14 @@ test('control streams the authorized overview through its page method and shares
   assert.deepEqual(page.target, overview.target)
   const flight = await renderFlight(page)
   assert.match(flight, /"href":"\/control\/blog\/posts"/u)
+  const html = renderHtml(flight)
+  assert.equal(html.status, 0, html.stderr)
+  assert.match(html.stdout, /<a\b[^>]*href="\/control\/blog\/posts"[^>]*><svg\b[^>]*\blucide-layout-grid\b/u)
+  assert.match(html.stdout, /<a\b[^>]*href="\/control\/blog\/site"[^>]*><svg\b[^>]*\blucide-frame\b/u)
+  assert.match(html.stdout, /<a\b[^>]*href="\/control\/blog\/other"[^>]*><svg\b[^>]*\blucide-frame\b/u)
+  assert.match(html.stdout, /<svg\b[^>]*\blucide-users\b[^>]*>(?:(?!<\/svg>).)*<\/svg><span>People<\/span>/su)
+  assert.match(html.stdout, /<svg\b[^>]*\blucide-file-text\b[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Archive<\/span>/su)
+  assert.match(html.stdout, /<a\b[^>]*href="\/control\/blog\/directory"[^>]*><span>Directory<\/span><\/a>/u)
 
   await registerAdminNavigation(first.ctx.micro, { ...snapshot, revision: 3, entries: [] })
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [{ ...snapshot, revision: 3, entries: [] }])

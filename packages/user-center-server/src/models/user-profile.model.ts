@@ -16,7 +16,7 @@ export const adminUserListSchema = userLookupSchema.extend({
 
 async function findAccount(
   users: Repository<User>,
-  where: Pick<User, 'id'> & Partial<Pick<User, 'is_admin'>>,
+  where: Pick<User, 'id'> & Partial<Pick<User, 'is_admin' | 'forbidden'>>,
 ): Promise<UserAccount | null> {
   const user = await users.findOne({ where, select: { email: true, nick_name: true, avatar_url: true } })
   if (!user) return null
@@ -38,7 +38,7 @@ const model = defineModel('userProfile', {
     inject: ['typeorm'],
     execute({ userId }, { signal }, { typeorm }) {
       signal?.throwIfAborted()
-      return findAccount(typeorm.getRepository(userEntity), { id: userId })
+      return findAccount(typeorm.getRepository(userEntity), { id: userId, forbidden: false })
     },
   }),
   isAdmin: defineModelOperation({
@@ -46,7 +46,7 @@ const model = defineModel('userProfile', {
     inject: ['typeorm'],
     execute({ userId }, { signal }, { typeorm }) {
       signal?.throwIfAborted()
-      return typeorm.getRepository(userEntity).existsBy({ id: userId, is_admin: true })
+      return typeorm.getRepository(userEntity).existsBy({ id: userId, is_admin: true, forbidden: false })
     },
   }),
   listForAdmin: defineModelOperation({
@@ -56,22 +56,32 @@ const model = defineModel('userProfile', {
       signal?.throwIfAborted()
       return typeorm.transaction('REPEATABLE READ', async transaction => {
         const users = transaction.getRepository(userEntity)
-        const account = await findAccount(users, { id: userId, is_admin: true })
+        const account = await findAccount(users, { id: userId, is_admin: true, forbidden: false })
         if (!account) return null
         signal?.throwIfAborted()
         const [records, total] = await users.findAndCount({
-          select: { id: true, email: true, nick_name: true, is_admin: true, created_at: true },
+          select: {
+            id: true,
+            email: true,
+            nick_name: true,
+            avatar_url: true,
+            is_admin: true,
+            forbidden: true,
+            created_at: true,
+          },
           order: { created_at: 'DESC', id: 'ASC' },
           skip: (page - 1) * adminUserPageSize,
           take: adminUserPageSize,
         })
         return {
           account,
-          users: records.map(({ id, email, nick_name, is_admin, created_at }) => ({
+          users: records.map(({ id, email, nick_name, avatar_url, is_admin, forbidden, created_at }) => ({
             id,
             email,
             nick_name,
+            avatar_url,
             is_admin,
+            forbidden,
             created_at: created_at.toISOString(),
           })),
           page,

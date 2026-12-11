@@ -25,6 +25,7 @@ const relativePath = z.string().refine(path => {
 
 const entryFields = { id: identifier, title: label }
 const order = z.number().int().optional()
+const icon = z.string().optional()
 const link = z.strictObject({
   ...entryFields,
   path: relativePath,
@@ -33,9 +34,10 @@ const link = z.strictObject({
 const folder = z.strictObject({
   ...entryFields,
   order,
+  icon,
   children: z.tuple([link], link),
 })
-const entry = z.union([link, folder])
+const entry = z.union([link.extend({ icon }), folder])
 
 export const adminNavigationSchema = z
   .strictObject({

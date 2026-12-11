@@ -9,12 +9,18 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z
 import { Input } from '@9z/ui-shared/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
 import { Textarea } from '@9z/ui-shared/textarea'
-import { type UserCenterPage, userCenterApiPath, userCenterPagePath } from '@9z/user-center-shared'
+import {
+  type UserCenterPage,
+  userAccountForbiddenCode,
+  userCenterApiPath,
+  userCenterLoginForbiddenPath,
+  userCenterPagePath,
+} from '@9z/user-center-shared'
 import Eye from 'lucide-react/icons/eye'
 import EyeOff from 'lucide-react/icons/eye-off'
 import type { ComponentProps, FormEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { EditableProfile } from '../http/account-page.js'
+import type { AccountPageView, EditableProfile } from '../http/account-page.js'
 import {
   normalizeAccountEmail,
   verificationCodeLength,
@@ -501,7 +507,9 @@ function Login({ returnTo }: AccountViewProps) {
           )
         },
         onError(status, code) {
-          if (isLoginExpired(status, code)) setFlow('expired')
+          if (status === 403 && code === userAccountForbiddenCode) {
+            window.location.replace(userCenterLoginForbiddenPath)
+          } else if (isLoginExpired(status, code)) setFlow('expired')
         },
       },
     )
@@ -1036,14 +1044,21 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
   )
 }
 
+function LoginForbidden() {
+  return (
+    <Completion title="账号已禁用" description="如需恢复登录权限，请联系站点管理员。" link="返回登录" returnTo="" />
+  )
+}
+
 const views = {
   login: Login,
+  'login-forbidden': LoginForbidden,
   register: Register,
   profile: Profile,
   'forgot-password': ForgotPassword,
 }
 
-export default function AccountPage({ input }: { input: AccountViewProps & { page: UserCenterPage } }) {
+export default function AccountPage({ input }: { input: AccountViewProps & { page: AccountPageView } }) {
   const { page, returnTo, profile } = input
   const View = views[page]
   return (

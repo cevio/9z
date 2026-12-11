@@ -48,6 +48,10 @@
       "types": "./dist/components/alert.d.ts",
       "default": "./dist/components/alert.js"
     },
+    "./alert-dialog": {
+      "types": "./dist/components/alert-dialog.d.ts",
+      "default": "./dist/components/alert-dialog.js"
+    },
     "./breadcrumb": {
       "types": "./dist/components/breadcrumb.d.ts",
       "default": "./dist/components/breadcrumb.js"
@@ -79,6 +83,10 @@
     "./sidebar": {
       "types": "./dist/components/sidebar.d.ts",
       "default": "./dist/components/sidebar.js"
+    },
+    "./switch": {
+      "types": "./dist/components/switch.d.ts",
+      "default": "./dist/components/switch.js"
     },
     "./table": {
       "types": "./dist/components/table.d.ts",

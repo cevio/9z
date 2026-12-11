@@ -1,23 +1,14 @@
 import { loginChallengeSchema } from '@9z/auth-center-shared'
 import { isLoginExpired } from '@9z/auth-center-shared/failure'
-import { type FieldValues, joinCookieHeaders } from '@9z/gateway-shared'
+import { joinCookieHeaders } from '@9z/gateway-shared'
 import { z } from 'zod'
 import { authorizationClient, AuthorizationCallError } from '../clients/authorization-client.js'
-import { accountSubmission, respond, respondAuthorization } from '../http/account-route.js'
+import { accountSubmission, isSameOrigin, respond, respondAuthorization } from '../http/account-route.js'
 import { validatedProfileToken } from '../http/profile-grant.js'
 import { profileFields } from '../models/account.model.js'
 
 const completionSchema = profileFields.extend({ loginChallenge: loginChallengeSchema.optional() })
 const editSchema = profileFields.extend({ expectedUserId: z.uuid() })
-
-function isSameOrigin({ origin, 'sec-fetch-site': site }: FieldValues) {
-  if (!site) return !origin
-  return (
-    site.length === 1 &&
-    site[0] === 'same-origin' &&
-    (!origin || (origin.length === 1 && URL.parse(origin[0])?.origin === origin[0]))
-  )
-}
 
 export default accountSubmission('profile', async (ctx, { body, headers }, call) => {
   const cookie = joinCookieHeaders(headers.cookie)

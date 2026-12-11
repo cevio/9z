@@ -2,6 +2,10 @@ import { gatewayHomPath, gatewayViewPath } from '@9z/gateway-shared/paths'
 
 export const userCenter = 'user-center'
 export const userCenterUsersListPath = 'users/list'
+export const userCenterUserForbiddenPath = 'users/forbidden'
+export const userCenterUserForbiddenApiPath = gatewayHomPath(userCenter, userCenterUserForbiddenPath)
+export const userCenterLoginForbiddenPath = gatewayViewPath(userCenter, 'login-forbidden')
+export const userAccountForbiddenCode = 'ACCOUNT_FORBIDDEN'
 export type UserCenterPage = 'login' | 'register' | 'profile' | 'forgot-password'
 
 export function userCenterPagePath(page: UserCenterPage) {

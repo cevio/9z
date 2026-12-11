@@ -19,7 +19,7 @@ interface NavigationGroup extends NavigationItem {
   children: NavigationLink[]
 }
 
-export type NavigationEntry = NavigationLink | NavigationGroup
+export type NavigationEntry = (NavigationLink | NavigationGroup) & Pick<AdminNavigationEntry, 'icon'>
 
 function navigationOrder(left: NavigationItem, right: NavigationItem) {
   return left.order - right.order || left.id.localeCompare(right.id, 'en')
@@ -36,14 +36,15 @@ function navigationLink(namespace: string, link: AdminNavigationLink): Navigatio
 export function controlNavigationEntries(snapshots: readonly AdminNavigation[]): NavigationEntry[] {
   return snapshots
     .flatMap(({ namespace, entries }) =>
-      entries.map(entry =>
-        'children' in entry
+      entries.map(entry => ({
+        icon: entry.icon,
+        ...('children' in entry
           ? {
               ...navigationItem(namespace, entry),
               children: entry.children.map(link => navigationLink(namespace, link)).sort(navigationOrder),
             }
-          : navigationLink(namespace, entry),
-      ),
+          : navigationLink(namespace, entry)),
+      })),
     )
     .sort(navigationOrder)
 }

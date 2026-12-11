@@ -4,6 +4,16 @@
 import { AuthorizationScene, authCenter, authLogoutOperation } from '@9z/auth-center-shared/scene'
 import { gatewayHomPath, normalizeGatewayViewPath } from '@9z/gateway-shared/paths'
 import { Alert, AlertDescription } from '@9z/ui-shared/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@9z/ui-shared/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@9z/ui-shared/avatar'
 import {
   Breadcrumb,
@@ -43,7 +53,8 @@ import BadgeCheck from 'lucide-react/icons/badge-check'
 import ChevronsUpDown from 'lucide-react/icons/chevrons-up-down'
 import LogOut from 'lucide-react/icons/log-out'
 import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
-import { type ComponentProps, type ReactNode, useState } from 'react'
+import UserRound from 'lucide-react/icons/user-round'
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react'
 import './control-navigation.css'
 import ControlNavigation from './control-navigation.js'
 import type { NavigationEntry } from './navigation-links.js'
@@ -103,13 +114,12 @@ function SiteMenu({ overview }: { overview: string }) {
 
 function AccountIdentity({ email, nick_name, avatar_url }: UserAccount) {
   const name = nick_name ?? email.split('@', 1)[0]
-  const initials = Array.from(name.toUpperCase()).slice(0, 2).join('')
   return (
     <>
       <Avatar className="overflow-hidden rounded-lg after:rounded-lg">
         {avatar_url && <AvatarImage className="rounded-lg" src={avatar_url} alt="" />}
         <AvatarFallback className="rounded-lg" aria-hidden="true">
-          {initials}
+          <UserRound className="size-4" />
         </AvatarFallback>
       </Avatar>
       <div className="grid flex-1 text-left text-sm leading-tight">
@@ -122,7 +132,16 @@ function AccountIdentity({ email, nick_name, avatar_url }: UserAccount) {
 
 function AccountMenu({ account }: { account: UserAccount }) {
   const { isMobile } = useSidebar()
+  const accountTrigger = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const loggingOut = logoutState === 'pending'
+
+  function openConfirmation() {
+    setLogoutState('idle')
+    setConfirmLogout(true)
+  }
 
   async function logout() {
     setLogoutState('pending')
@@ -143,7 +162,11 @@ function AccountMenu({ account }: { account: UserAccount }) {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className={openMenu} />} aria-label="账户菜单">
+          <DropdownMenuTrigger
+            ref={accountTrigger}
+            render={<SidebarMenuButton size="lg" className={openMenu} />}
+            aria-label="账户菜单"
+          >
             <AccountIdentity {...account} />
             <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
           </DropdownMenuTrigger>
@@ -153,6 +176,7 @@ function AccountMenu({ account }: { account: UserAccount }) {
             align="end"
             sideOffset={4}
             data-ui-theme="control"
+            finalFocus={confirmLogout ? false : undefined}
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="p-0 font-normal">
@@ -170,18 +194,45 @@ function AccountMenu({ account }: { account: UserAccount }) {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem closeOnClick={false} disabled={logoutState === 'pending'} onClick={logout}>
+              <DropdownMenuItem aria-haspopup="dialog" onClick={openConfirmation}>
                 <LogOut aria-hidden="true" />
                 退出登录
               </DropdownMenuItem>
             </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <AlertDialog
+          open={confirmLogout}
+          onOpenChange={(open, event) => {
+            if (loggingOut) event.cancel()
+            else setConfirmLogout(open)
+          }}
+        >
+          <AlertDialogContent
+            data-ui-theme="control"
+            initialFocus={cancelButton}
+            finalFocus={accountTrigger}
+            aria-busy={loggingOut}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle className="m-0">退出登录？</AlertDialogTitle>
+              <AlertDialogDescription className="m-0">退出后需要重新登录才能访问后台。</AlertDialogDescription>
+            </AlertDialogHeader>
             {logoutState === 'failed' && (
-              <Alert variant="destructive" className="mt-1">
+              <Alert variant="destructive">
                 <AlertDescription>退出登录失败，请重试。</AlertDescription>
               </Alert>
             )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <AlertDialogFooter className="border-border [--ring:var(--primary)]">
+              <AlertDialogCancel ref={cancelButton} disabled={loggingOut}>
+                取消
+              </AlertDialogCancel>
+              <AlertDialogAction disabled={loggingOut} focusableWhenDisabled onClick={logout}>
+                {loggingOut ? '正在退出…' : '确认退出'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SidebarMenuItem>
     </SidebarMenu>
   )

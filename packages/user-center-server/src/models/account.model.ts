@@ -1,9 +1,11 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { userAccountForbiddenCode } from '@9z/user-center-shared'
+import { userLookupSchema } from '@9z/user-center-shared/users'
 import type {} from '@ainess/ioredis'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type {} from '@ainess/typeorm'
 import type { Context } from '@deepseek-ai/cordis'
-import { IsNull, QueryFailedError } from 'typeorm'
+import { In, IsNull, QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { authorizationClient } from '../clients/authorization-client.js'
 import { userEntity } from '../entities/user.js'
@@ -64,6 +66,7 @@ export const accountSchemas = {
     expectedUserId: z.uuid().optional(),
   }),
   updateProfile: profileFields.extend({ userId: z.uuid() }),
+  setForbidden: userLookupSchema.extend({ actorId: userLookupSchema.shape.userId, forbidden: z.boolean() }),
   sendResetCode: z.strictObject({ email }),
   resetPassword: z
     .strictObject({ email, code, password, confirmation: password })
@@ -74,6 +77,7 @@ export const accountSchemas = {
 } as const
 
 export class AccountError extends Error {
+  declare readonly code?: string
   readonly status: number
   readonly field?: string
   readonly retryAfter?: number
@@ -84,6 +88,14 @@ export class AccountError extends Error {
     this.status = status
     this.field = field
     this.retryAfter = retryAfter
+  }
+}
+
+class DisabledAccountError extends AccountError {
+  override readonly code = userAccountForbiddenCode
+
+  constructor() {
+    super(403, '账号已禁用')
   }
 }
 
@@ -363,19 +375,21 @@ const model = defineModel('userAccount', {
       if (!(await passwordMatches(password, user?.password_hash)) || !user) throw invalidCredentials()
       signal?.throwIfAborted()
       const current = await typeorm.transaction(async transaction => {
-        // Read the epoch while holding a shared row lock. Reset holds the write lock until it advances the epoch.
+        // Read the epoch under the same row lock used by password reset and account disabling.
         const account = await transaction.getRepository(userEntity).findOne({
           where: { id: user.id, password_hash: user.password_hash },
-          select: { id: true, nick_name: true },
+          select: { id: true, nick_name: true, forbidden: true },
           lock: { mode: 'pessimistic_read' },
         })
         if (!account) throw invalidCredentials()
+        if (account.forbidden) return null
         const credentialEpoch = await authorizationClient(micro, signal)('readEpoch', { userId: account.id })
         return { nickName: account.nick_name, identity: { userId: account.id, authTime, credentialEpoch } }
       })
       const grant =
-        current.nickName === null ? await issueProfileGrant(ioredis, user.id, user.password_hash) : undefined
+        current?.nickName === null ? await issueProfileGrant(ioredis, user.id, user.password_hash) : undefined
       await ioredis.del(key).catch(() => undefined)
+      if (!current) throw new DisabledAccountError()
       return { identity: current.identity, ...grant }
     },
   }),
@@ -395,7 +409,7 @@ const model = defineModel('userAccount', {
       if (!user || fingerprint(user.password_hash) !== credential) throw invalidGrant()
       signal?.throwIfAborted()
       const result = await users.update(
-        { id, password_hash: user.password_hash, nick_name: IsNull() },
+        { id, password_hash: user.password_hash, nick_name: IsNull(), forbidden: false },
         profileValues(profile),
       )
       // The guarded database update also makes other active grants for the same account single-use.
@@ -410,9 +424,39 @@ const model = defineModel('userAccount', {
     inject: ['typeorm', 'userProfileCache'],
     async execute({ userId, ...profile }, { signal }, { typeorm, userProfileCache }) {
       signal?.throwIfAborted()
-      const { affected } = await typeorm.getRepository(userEntity).update({ id: userId }, profileValues(profile))
+      const { affected } = await typeorm
+        .getRepository(userEntity)
+        .update({ id: userId, forbidden: false }, profileValues(profile))
       if (affected !== 1) throw new AccountError(401, '请登录后修改个人信息。')
       await userProfileCache.refresh(userId)
+    },
+  }),
+
+  setForbidden: defineModelOperation({
+    schema: accountSchemas.setForbidden,
+    inject: ['typeorm', 'micro'],
+    async execute({ actorId, userId, forbidden }, { signal }, { typeorm, micro }) {
+      signal?.throwIfAborted()
+      if (actorId === userId) throw new AccountError(403, '不能更改自己的禁用状态。')
+      await typeorm.transaction(async transaction => {
+        const users = transaction.getRepository(userEntity)
+        // Lock both accounts in a consistent order when administrators act on each other.
+        const accounts = await users.find({
+          where: { id: In([actorId, userId]) },
+          select: { id: true, is_admin: true, forbidden: true },
+          order: { id: 'ASC' },
+          lock: { mode: 'pessimistic_write' },
+        })
+        const actor = accounts.find(account => account.id === actorId)
+        if (!actor?.is_admin || actor.forbidden) throw new AccountError(403, '没有管理账号的权限。')
+        const target = accounts.find(account => account.id === userId)
+        if (!target) throw new AccountError(404, '账号不存在。')
+        if (target.forbidden === forbidden) return
+
+        signal?.throwIfAborted()
+        await users.update({ id: userId }, { forbidden })
+        if (forbidden) await authorizationClient(micro, signal)('revoke', { userId })
+      })
     },
   }),
 

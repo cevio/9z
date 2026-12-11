@@ -2,6 +2,17 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { Alert, AlertDescription, AlertTitle } from '@9z/ui-shared/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@9z/ui-shared/alert-dialog'
 import { Avatar, AvatarFallback } from '@9z/ui-shared/avatar'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
@@ -11,9 +22,51 @@ import { Input } from '@9z/ui-shared/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
 import { Separator } from '@9z/ui-shared/separator'
 import { Sidebar, SidebarMenuButton, SidebarMenuSubButton, SidebarProvider } from '@9z/ui-shared/sidebar'
+import { Switch } from '@9z/ui-shared/switch'
 import { Textarea } from '@9z/ui-shared/textarea'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+
+test('AlertDialog uses the composed trigger and keeps a closed confirmation unmounted', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      AlertDialog,
+      { open: false },
+      createElement(AlertDialogTrigger, { render: createElement(Button, { variant: 'outline' }) }, '退出登录'),
+      createElement(
+        AlertDialogContent,
+        null,
+        createElement(
+          AlertDialogHeader,
+          null,
+          createElement(AlertDialogTitle, null, '确认退出登录'),
+          createElement(AlertDialogDescription, null, '退出当前登录会话。'),
+        ),
+        createElement(
+          AlertDialogFooter,
+          null,
+          createElement(AlertDialogCancel, null, '取消'),
+          createElement(AlertDialogAction, null, '确认退出'),
+        ),
+      ),
+    ),
+  )
+  assert.match(html, /^<button\b/u)
+  assert.match(html, /data-slot="alert-dialog-trigger"/u)
+  assert.match(html, /aria-haspopup="dialog"/u)
+  assert.match(html, /aria-expanded="false"/u)
+  assert.doesNotMatch(html, /确认退出登录|role="alertdialog"/u)
+})
+
+test('AlertDialogAction preserves the shared Button pending and destructive states', () => {
+  const html = renderToStaticMarkup(
+    createElement(AlertDialogAction, { type: 'button', variant: 'destructive', disabled: true }, '确认退出'),
+  )
+  assert.match(html, /^<button\b/u)
+  assert.match(html, /data-slot="alert-dialog-action"/u)
+  assert.match(html, /\bdisabled=""/u)
+  assert.match(html, /\btext-destructive\b/u)
+})
 
 test('Avatar renders its fallback and keeps the shared sizing and caller shape', () => {
   const html = renderToStaticMarkup(
@@ -22,6 +75,23 @@ test('Avatar renders its fallback and keeps the shared sizing and caller shape',
   assert.match(html, /data-slot="avatar"[^>]+data-size="sm"/u)
   assert.match(html, /\brounded-lg\b/u)
   assert.match(html, /data-slot="avatar-fallback"[^>]*>EV<\//u)
+})
+
+test('Switch exposes controlled checked and disabled states with its accessible name', () => {
+  const checked = renderToStaticMarkup(
+    createElement(Switch, { checked: true, disabled: true, size: 'sm', 'aria-label': '启用账号' }),
+  )
+  assert.match(checked, /role="switch"/u)
+  assert.match(checked, /aria-checked="true"/u)
+  assert.match(checked, /aria-label="启用账号"/u)
+  assert.match(checked, /data-slot="switch"/u)
+  assert.match(checked, /data-slot="switch-thumb"/u)
+  assert.match(checked, /data-disabled=""/u)
+  assert.match(checked, /data-size="sm"/u)
+
+  const unchecked = renderToStaticMarkup(createElement(Switch, { checked: false, 'aria-label': '启用账号' }))
+  assert.match(unchecked, /aria-checked="false"/u)
+  assert.doesNotMatch(unchecked, /data-disabled=""/u)
 })
 
 test('DropdownMenu uses its rendered trigger and leaves the closed popup unmounted', () => {

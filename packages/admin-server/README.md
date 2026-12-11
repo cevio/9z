@@ -23,8 +23,9 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 - Admin 在 Micro 入口启动后向 Gateway 的前台导航发布 `control` 的「后台管理」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Gateway 暂时不可用时，Admin 启动后继续等待并重试发布。
 - `/control/overview` 直达 `control` 的 `view.overview`。后台页面共享 Admin 的访问检查。未登录时跳转到授权中心并携带返回地址，当前 `is_admin` 为 `false` 时返回 403。鉴权通过后，Admin 读取导航并用已发布的外壳生成包含完整布局的 Flight 流，Gateway 通过通用宿主输出页面。
 - 控制台布局与菜单沿用 sidebar-07 源码，通过共享 UI 组件实现。桌面侧栏可收起为图标栏，窄屏使用抽屉，按 Ctrl+B 或 ⌘B 可以切换。侧栏固定展示「总览」，随后按顺序展示服务发布的一级链接和折叠分组。分组的 `children` 显示为二级链接，总览的正文区域留空。 [官方源码](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json)
+- 一级导航可指定 Lucide 图标名 `users`、`file-text`、`frame`、`gamepad-2` 或 `layout-grid`。省略 `icon` 或名称未登记时，显示原有默认图标。
 - 控制台把导航条目渲染为 `/control/{namespace}/{...paths}`。例如 `blog` 发布 `posts/drafts` 后，用户访问 `/control/blog/posts/drafts`。Gateway 将请求交给 `control`，Admin 校验管理员身份和导航发布记录，再调用 `blog` 的 `view.posts.drafts`。目标服务渲染 Flight，浏览器保留原始后台 URL。
-- 侧栏底部显示当前登录账号的头像、昵称和邮箱。菜单沿用 sidebar-07 的账号布局，提供「修改个人信息」和「退出登录」。前者打开 `/user-center/profile`，后者调用 Auth Center 撤销当前会话。
+- 侧栏底部显示当前登录账号的头像、昵称和邮箱。菜单沿用 sidebar-07 的账号布局，提供「修改个人信息」和「退出登录」。资料入口打开 `/user-center/profile`。退出入口打开确认弹窗，确认后才调用 Auth Center 撤销当前会话。
 - 发布服务可在自己的 RSC 构建中从 `@9z/admin-server/layout` 导入 `ControlShell`。页面鉴权后，传入当前会话的 `account`、通过 `listAdminNavigation()` 读取的导航快照、当前页面的绝对路径（不含查询参数）、标题和正文。发布服务以自己的 RSC 目标输出完整页面。
 - 空快照撤回该服务的导航条目。业务服务负责判断具体资源的访问权限。
 

@@ -17,7 +17,16 @@ import FileText from 'lucide-react/icons/file-text'
 import Frame from 'lucide-react/icons/frame'
 import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import LayoutGrid from 'lucide-react/icons/layout-grid'
+import Users from 'lucide-react/icons/users'
 import type { NavigationEntry } from './navigation-links.js'
+
+const navigationIcons = new Map([
+  ['file-text', FileText],
+  ['frame', Frame],
+  ['gamepad-2', Gamepad2],
+  ['layout-grid', LayoutGrid],
+  ['users', Users],
+])
 
 interface ControlNavigationProps {
   items: NavigationEntry[]
@@ -52,7 +61,9 @@ export default function ControlNavigation({
             </SidebarMenuButton>
           </SidebarMenuItem>
           {items.map(item => {
+            const publishedIcon = navigationIcons.get(item.icon ?? '')
             if ('children' in item) {
+              const Icon = publishedIcon ?? FileText
               return (
                 <Collapsible
                   key={item.id}
@@ -61,7 +72,7 @@ export default function ControlNavigation({
                   className="group/collapsible"
                 >
                   <CollapsibleTrigger render={<SidebarMenuButton tooltip={item.title} />}>
-                    <FileText aria-hidden="true" />
+                    <Icon aria-hidden="true" />
                     <span>{item.title}</span>
                     <ChevronRight
                       className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90"
@@ -86,7 +97,7 @@ export default function ControlNavigation({
               )
             }
 
-            const Icon = item.id.startsWith('playground/') ? Gamepad2 : Frame
+            const Icon = publishedIcon ?? (item.id.startsWith('playground/') ? Gamepad2 : Frame)
             return (
               <SidebarMenuItem key={item.id}>
                 <SidebarMenuButton

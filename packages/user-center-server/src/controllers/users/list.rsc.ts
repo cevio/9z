@@ -50,7 +50,13 @@ export default definePageController(ctx => async ({ data, signal }) => {
     target,
     async openStream() {
       const navigation = await listAdminNavigation(ctx.micro, { signal })
-      return render({ target, input: { account, list, navigation }, context: null, identifierPrefix: '0', signal })
+      return render({
+        target,
+        input: { account, actorId: input.data.userId, list, navigation },
+        context: null,
+        identifierPrefix: '0',
+        signal,
+      })
     },
   }
 })

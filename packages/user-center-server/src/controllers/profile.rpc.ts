@@ -2,7 +2,7 @@ import { loginChallengeSchema } from '@9z/auth-center-shared'
 import { isLoginExpired } from '@9z/auth-center-shared/failure'
 import { joinCookieHeaders } from '@9z/gateway-shared'
 import { authorizationClient, AuthorizationCallError } from '../clients/authorization-client.js'
-import { accountRoute, respond, respondAuthorization } from '../http/account-route.js'
+import { accountSubmission, respond, respondAuthorization } from '../http/account-route.js'
 import { validatedProfileToken } from '../http/profile-grant.js'
 import { accountSchemas } from '../models/account.model.js'
 
@@ -10,7 +10,7 @@ const profileSchema = accountSchemas.completeProfile
   .omit({ token: true, expectedUserId: true })
   .extend({ loginChallenge: loginChallengeSchema.optional() })
 
-export default accountRoute('profile', '完善资料', async (ctx, { body, headers }, call) => {
+export default accountSubmission('profile', async (ctx, { body, headers }, call) => {
   const token = validatedProfileToken(headers)
   if (!token) return respond(401, { error: '请登录后继续完善资料。' })
 

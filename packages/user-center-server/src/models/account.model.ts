@@ -15,6 +15,7 @@ import {
 } from '../protocol/account-rules.js'
 import type {} from '../services/account-settings.service.js'
 import type {} from '../services/mail.service.js'
+import type {} from '../services/user-profile-cache.service.js'
 
 const verificationTtlMs = 600_000
 const verificationCooldownMs = 60_000
@@ -373,11 +374,11 @@ const model = defineModel('userAccount', {
 
   completeProfile: defineModelOperation({
     schema: accountSchemas.completeProfile,
-    inject: ['typeorm', 'ioredis'],
+    inject: ['typeorm', 'ioredis', 'userProfileCache'],
     async execute(
       { token, expectedUserId, nick_name, avatar_url, bio, website_url },
       { signal },
-      { typeorm, ioredis },
+      { typeorm, ioredis, userProfileCache },
     ) {
       signal?.throwIfAborted()
       const key = profileKey(token)
@@ -396,6 +397,7 @@ const model = defineModel('userAccount', {
       // The guarded database update also makes other active grants for the same account single-use.
       await ioredis.del(key).catch(() => undefined)
       if (result.affected !== 1) throw invalidGrant()
+      await userProfileCache.refresh(id)
     },
   }),
 

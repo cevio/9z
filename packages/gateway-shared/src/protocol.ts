@@ -110,11 +110,6 @@ export const { encode: encodeHomResponse, decode: decodeHomResponse } = codec(ho
 
 const rscId = z.string().refine(isRscIdentifier, 'Expected an RSC identifier')
 export const viewTargetSchema = z.strictObject({ moduleId: rscId, buildId: rscId, entryId: rscId })
-const viewSlot = z.strictObject({
-  target: viewTargetSchema,
-  input: jsonValue.optional(),
-  context: jsonValue.optional(),
-})
 
 export const viewRequestSchema = z.strictObject({ kind: z.literal('view'), ...request })
 const gatewayRequestSchema = z.union([viewRequestSchema, homRequestSchema])
@@ -122,41 +117,29 @@ export type GatewayRequest = z.infer<typeof gatewayRequestSchema>
 export const decodeGatewayRequest = codec(gatewayRequestSchema).decode
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject controls in HTTP Location values.
 const redirectLocationPattern = /^[^\u0000-\u001f\u007f]+$/u
-
-export const viewResolutionSchema = z.union([
-  z.strictObject({
-    status: z.literal(200),
-    slots: z.array(viewSlot),
-    title: z.string().optional(),
-  }),
-  z.strictObject({ status: z.literal(400) }),
-  z.strictObject({ status: z.literal(404) }),
-  z.strictObject({
-    status: z.literal([301, 302, 303, 307, 308]),
-    location: z.string().min(1).regex(redirectLocationPattern),
-    headers: z
-      .strictObject({
-        'set-cookie': z.array(headerValue).optional(),
-        'cache-control': z.tuple([z.literal('no-store')]).optional(),
-      })
-      .optional(),
-  }),
-])
+export const viewRedirectSchema = z.strictObject({
+  status: z.literal([301, 302, 303, 307, 308]),
+  location: z.string().min(1).regex(redirectLocationPattern),
+  headers: z
+    .strictObject({
+      'set-cookie': z.array(headerValue).optional(),
+      'cache-control': z.tuple([z.literal('no-store')]).optional(),
+    })
+    .optional(),
+})
 
 export type ViewTarget = z.infer<typeof viewTargetSchema>
 export type ViewRequest = z.infer<typeof viewRequestSchema>
-export type ViewSlot = z.infer<typeof viewSlot>
-export type ViewResolution = z.infer<typeof viewResolutionSchema>
+export type ViewSlot = { target: ViewTarget; input?: JsonValue; context?: JsonValue }
 const viewRequestCodec = codec(viewRequestSchema)
 export const decodeViewRequest = viewRequestCodec.decode
 export function encodeViewRequest(request: ViewRequestInput) {
   return viewRequestCodec.encode({ ...request, kind: 'view' })
 }
-export const { encode: encodeViewResolution, decode: decodeViewResolution } = codec(viewResolutionSchema)
 
 export const frontNavigationService = 'gateway'
-export const frontNavigationPublishMethod = '~.navigation.home.publish'
-export const frontNavigationListMethod = '~.navigation.home.list'
+export const frontNavigationPublishMethod = 'navigation.home.publish'
+export const frontNavigationListMethod = 'navigation.home.list'
 
 function isRelativePath(path: string): boolean {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII controls and whitespace in URL paths.

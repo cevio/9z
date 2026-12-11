@@ -24,8 +24,13 @@ export abstract class BaseAuthorizationAdapter<
   Result,
   R,
   Payload extends object,
+  LogoutCommand,
+  LogoutResult,
 > {
-  constructor(private readonly execute: (command: Command, context: Context) => Promise<Result>) {}
+  constructor(
+    private readonly execute: (command: Command, context: Context) => Promise<Result>,
+    private readonly executeLogout: (command: LogoutCommand) => Promise<LogoutResult>,
+  ) {}
 
   async check(request: AuthorizationRequest<Scene>): Promise<CheckDecision<P>> {
     const state = await this.checkState(request)
@@ -39,7 +44,16 @@ export abstract class BaseAuthorizationAdapter<
   }
 
   buildResponse({ data }: AppliedAuthorization<R>): ResponseEnvelope & Payload {
-    const response = this.responseReturn(data)
+    return this.normalizeResponse(this.responseReturn(data))
+  }
+
+  async logout(request: AuthorizationRequest<Scene>): Promise<ResponseEnvelope & Payload> {
+    const command = this.logoutInput(request)
+    const result = await this.executeLogout(command)
+    return this.normalizeResponse(this.logoutReturn(result))
+  }
+
+  private normalizeResponse(response: ResponseParts<Payload>): ResponseEnvelope & Payload {
     return {
       ...response,
       status: response.status ?? 200,
@@ -52,4 +66,6 @@ export abstract class BaseAuthorizationAdapter<
   protected abstract applyInput(params: P): Command
   protected abstract applyReturn(params: P, result: Result): R
   protected abstract responseReturn(data: R): ResponseParts<Payload>
+  protected abstract logoutInput(request: AuthorizationRequest<Scene>): LogoutCommand
+  protected abstract logoutReturn(result: LogoutResult): ResponseParts<Payload>
 }

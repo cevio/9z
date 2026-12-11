@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { userCenter } from '@9z/user-center-shared'
+import { getUserAdminStatus, getUserProfile, userProfileMethod } from '@9z/user-center-shared/users'
 import { ConfigCenterServer } from '@ainess/config-center-server'
+import { createMicroClient } from '@ainess/micro'
 import { RegistryClient, type RpcAddress } from '@ainess/registry-client'
 import { RegistryServer } from '@ainess/registry-server'
+import { RpcError } from '@ainess/rpc'
 import pg from 'pg'
 import { createUserCenterApp } from '../dist/app.js'
 import { startTestGateway } from './support/gateway.ts'
@@ -95,11 +100,13 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   t.after(() => cleanup.disposeAsync())
 
   const schema = `user_center_test_${randomBytes(8).toString('hex')}`
+  const alternateSchema = `${schema}_alternate`
   const db = new pg.Client({ connectionString: databaseUrl })
   await db.connect()
   cleanup.defer(() => db.end())
   await db.query(`CREATE SCHEMA "${schema}"`)
   cleanup.defer(async () => {
+    await db.query(`DROP SCHEMA IF EXISTS "${alternateSchema}" CASCADE`)
     await db.query(`DROP SCHEMA "${schema}" CASCADE`)
   })
 
@@ -138,10 +145,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     join(directory, 'redis.config.yaml'),
     clusterNodes ? `startupNodes: ${clusterNodes}\n` : `path: ${JSON.stringify(socket)}\n`,
   )
-  await writeFile(
-    join(directory, 'typeorm.config.yaml'),
-    JSON.stringify({ type: 'postgres', url: databaseUrl, schema, installExtensions: false, synchronize: true }),
-  )
+  const databaseConfigFile = join(directory, 'typeorm.config.yaml')
+  const databaseConfig = { type: 'postgres', url: databaseUrl, schema, installExtensions: false, synchronize: true }
+  await writeFile(databaseConfigFile, JSON.stringify(databaseConfig))
   await writeFile(
     join(directory, 'user-center.config.yaml'),
     JSON.stringify({
@@ -156,9 +162,20 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   cleanup.defer(() => center.close())
   const observer = await RegistryClient.connect(registry.address)
   cleanup.defer(() => observer.close())
+  const userQueries = createMicroClient({ discovery: observer.discovery })
+  cleanup.defer(() => userQueries.close())
   const users = await createUserCenterApp(registry.address).start()
   cleanup.defer(() => users.stop())
   const origin = await startTestGateway(registry.address, cleanup)
+
+  await t.test('serves a login navigation stream on the existing Gateway URL', async () => {
+    const navigationType = 'application/vnd.ainess.rsc-navigation.v1'
+    const url = `${origin}${withReturnTo(loginPath, '/favorites')}`
+    const response = await fetch(url, { headers: { accept: navigationType } })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type')?.split(';')[0], navigationType)
+    assert.match(await response.text(), /"page":"login","returnTo":"\/favorites"/u)
+  })
 
   const pages = {
     login: { title: '登录账号', inputs: ['email'], password: true },
@@ -219,9 +236,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal((await fetch(url, { method: 'HEAD' })).status, 200)
   }
   assert.equal((await fetch(`${origin}/user-center/unknown`)).status, 404)
-  const prefixedLogin = await fetch(`${origin}/~/user-center/login`)
-  assert.equal(prefixedLogin.status, 200)
-  assert.match(await prefixedLogin.text(), /<h1\b[^>]*>登录账号<\/h1>/u)
+  assert.equal((await fetch(`${origin}/~${loginPath}`, { redirect: 'manual' })).status, 404)
 
   const post = async (path: string, body: object, cookie?: string, profileTag?: string) => {
     const response = await fetch(`${origin}/-/user-center/${path}`, {
@@ -385,6 +400,49 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.ok((await post('register', { email, password, code: wrongCode(registrationCode) })).status >= 400)
   const registered = await post('register', { email, password, code: registrationCode })
   assert.equal(registered.status, 200)
+  const registeredUser = await db.query<{ id: string; is_admin: boolean }>(
+    `SELECT id, is_admin FROM "${schema}".users WHERE email = $1`,
+    [email],
+  )
+  assert.equal(registeredUser.rows[0]?.is_admin, false)
+  const { id: userId } = registeredUser.rows[0]
+  const emptyProfile = {
+    userId,
+    nick_name: null,
+    avatar_url: null,
+    bio: null,
+    website_url: null,
+    is_admin: false,
+  }
+  await t.test('serves cached profiles and current admin permissions only through Micro', async () => {
+    const missingUser = { userId: randomUUID() }
+    assert.equal(await getUserProfile(userQueries, missingUser), null)
+    assert.equal(await getUserAdminStatus(userQueries, missingUser.userId), false)
+    assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), emptyProfile)
+    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [
+      'Only in PostgreSQL',
+      userId,
+    ])
+    assert.deepEqual(await getUserProfile(userQueries, { userId }), emptyProfile)
+    assert.equal(await getUserAdminStatus(userQueries, userId), true)
+    await assert.rejects(userQueries.request(userCenter, userProfileMethod, Buffer.from('{"userId":"invalid"}')), {
+      code: 'INVALID_ARGUMENT',
+    })
+    for (const operation of ['profile', 'admin-status']) {
+      const path = `/user-center/users/${operation}`
+      assert.equal(
+        (
+          await fetch(`${origin}/-${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userId }),
+          })
+        ).status,
+        404,
+      )
+      assert.equal((await fetch(`${origin}${path}?userId=${userId}`)).status, 404)
+    }
+  })
   assert.equal(responseCookie(registered, sessionCookieName), undefined)
   const received = registered.headers.get('set-cookie')
   assert.ok(received)
@@ -464,13 +522,32 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(recovered.headers.getSetCookie().filter(cookie => cookie.startsWith('user_center_profile=')).length, 1)
   assert.equal((await post('profile', { nick_name: '缺少流程标记' }, activeCookie)).status, 401)
   assert.equal((await post('profile', { nick_name: ' ' }, activeCookie, activeTag)).status, 400)
-  const profileInput = { nick_name: '示例用户', loginChallenge: flow.loginChallenge }
+  const profileInput = { nick_name: '示例用户', bio: '公开简介', loginChallenge: flow.loginChallenge }
   const wrongProfileFlow = await post('profile', profileInput, `${activeCookie}; ${otherFlow.flowCookie}`, activeTag)
   assert.ok(wrongProfileFlow.status >= 400 && wrongProfileFlow.status < 500)
   assert.equal(responseCookie(wrongProfileFlow, sessionCookieName), undefined)
-  const completedProfile = await post('profile', profileInput, `${activeCookie}; ${flow.flowCookie}`, activeTag)
+  const profileWithFlow = `${activeCookie}; ${flow.flowCookie}`
+  const attemptedRoleEdit = await post('profile', { ...profileInput, is_admin: false }, profileWithFlow, activeTag)
+  assert.equal(attemptedRoleEdit.status, 400)
+  const completedProfile = await post('profile', profileInput, profileWithFlow, activeTag)
   assert.equal(completedProfile.status, 200)
   assert.deepEqual(await completedProfile.json(), { ok: true, redirectTo: continueWithReturnTo })
+  assert.equal(await getUserAdminStatus(userQueries, userId), true)
+  await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = false WHERE id = $2`, [
+    'Changed outside User Center',
+    userId,
+  ])
+  try {
+    assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), {
+      ...emptyProfile,
+      nick_name: profileInput.nick_name,
+      bio: profileInput.bio,
+      is_admin: true,
+    })
+    assert.equal(await getUserAdminStatus(userQueries, userId), false)
+  } finally {
+    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [profileInput.bio, userId])
+  }
   // A late save response must not erase a newer profile grant placed by another tab.
   assert.equal(responseCookie(completedProfile, 'user_center_profile'), undefined)
   const sessionCookie = responseCookie(completedProfile, sessionCookieName)
@@ -635,9 +712,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(rows.rowCount, 1)
   const record = rows.rows[0]
   assert.equal(record.email, email)
-  assert.equal(record.nick_name, '示例用户')
+  assert.equal(record.nick_name, profileInput.nick_name)
   assert.notEqual(record.password_hash, 'new-password')
-  assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, null, null])
+  assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, profileInput.bio, null])
   const tables = await db.query('SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = $1 ORDER BY tablename', [
     schema,
   ])
@@ -689,4 +766,34 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.deepEqual(await observer.discovery.list({ service: 'user-center' }), userCenterPeers)
   assert.equal((await fetch(`${origin}/user-center/login`)).status, 200)
   await assertAuthorizationUnavailable()
+
+  await t.test('uses the configured PostgreSQL schema when Redis stays connected', async () => {
+    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, profileInput.nick_name)
+    await db.query(`CREATE SCHEMA "${alternateSchema}"`)
+    await db.query(`CREATE TABLE "${alternateSchema}".users (LIKE "${schema}".users INCLUDING ALL)`)
+    await db.query(
+      `INSERT INTO "${alternateSchema}".users (id, email, password_hash, nick_name) VALUES ($1, $2, $3, $4)`,
+      [userId, email, 'other-schema-fixture', '另一资料库'],
+    )
+    await writeFile(
+      databaseConfigFile,
+      JSON.stringify({ ...databaseConfig, schema: alternateSchema, synchronize: false }),
+    )
+
+    const timeout = AbortSignal.timeout(8_000)
+    let switchedProfile: Awaited<ReturnType<typeof getUserProfile>>
+    for (;;) {
+      if (users.ctx.get('typeorm')?.driver.schema === alternateSchema && users.ctx.get('userProfileCache')) {
+        try {
+          switchedProfile = await getUserProfile(userQueries, { userId }, { signal: timeout })
+          break
+        } catch (error) {
+          // Dependency reload can close the old Micro connection before the new listener is ready.
+          if (!(error instanceof RpcError) || error.code !== 'UNAVAILABLE') throw error
+        }
+      }
+      await delay(25, undefined, { signal: timeout })
+    }
+    assert.deepEqual(switchedProfile, { ...emptyProfile, nick_name: '另一资料库' })
+  })
 })

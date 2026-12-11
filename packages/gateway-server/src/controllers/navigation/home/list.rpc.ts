@@ -1,7 +1,7 @@
 import { encodeJson } from '@9z/gateway-shared'
 import type { MicroControllerModule } from '@ainess/micro/controllers'
 import { RpcError, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
-import '../../../../models/front-navigation.model.js'
+import '../../../models/front-navigation.model.js'
 
 const list: MicroControllerModule = ctx => ({
   mode: RpcMode.Unary,

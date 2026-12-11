@@ -25,6 +25,7 @@
   "dependencies": {
     "@9z/gateway-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
+    "@9z/user-center-shared": "workspace:*",
     "@ainess/micro": "4.0.0",
     "lucide-react": "1.89.0",
     "zod": "4.6.7"

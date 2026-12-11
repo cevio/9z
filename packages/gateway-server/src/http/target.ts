@@ -1,12 +1,9 @@
 import { namespaceSchema, publicHOMMethodName, type FieldValues } from '@9z/gateway-shared'
-export {
-  gatewayIngressPrefix as ingressPrefix,
-  gatewayAlternateViewPrefix as alternateViewPrefix,
-} from '@9z/gateway-shared/paths'
+export { gatewayIngressPrefix as ingressPrefix } from '@9z/gateway-shared/paths'
 import { GatewayHttpError } from './http-error.js'
 
-export function serviceRouteMethod(path: string): string {
-  const operation = publicHOMMethodName(path)
+export function serviceRouteMethod(path: string, prefix?: string): string {
+  const operation = publicHOMMethodName(path, prefix)
   if (!operation) throw new GatewayHttpError(404, 'No matching service route')
   return operation
 }

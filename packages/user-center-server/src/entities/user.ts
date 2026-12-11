@@ -4,6 +4,7 @@ export interface User {
   id: string
   email: string
   password_hash: string
+  is_admin: boolean
   nick_name: string | null
   avatar_url: string | null
   bio: string | null
@@ -19,6 +20,7 @@ export const userEntity = new EntitySchema<User>({
     id: { type: 'uuid', primary: true },
     email: { type: 'varchar', length: 254 },
     password_hash: { type: 'text' },
+    is_admin: { type: 'boolean', default: false },
     nick_name: { type: 'varchar', length: 80, nullable: true },
     avatar_url: { type: 'varchar', length: 2048, nullable: true },
     bio: { type: 'varchar', length: 500, nullable: true },

@@ -1,6 +1,6 @@
 import { authContinueLocation, webAuthorizationInputs } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
-import { joinCookieHeaders, type ViewRequest, type ViewResolution } from '@9z/gateway-shared'
+import { joinCookieHeaders, type PageControllerResponse, type ViewRequest } from '@9z/gateway-shared'
 import { defineService, type InferService } from '@ainess/framework'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '../models/web-authorization.model.js'
@@ -9,7 +9,7 @@ export type AuthorizationStartHandler = (
   ctx: Context,
   request: ViewRequest,
   signal: AbortSignal,
-) => Promise<ViewResolution>
+) => Promise<PageControllerResponse>
 
 export type LoginEntry = {
   path: string

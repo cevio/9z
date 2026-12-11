@@ -11,7 +11,7 @@
 | `buildResponse(result)` | `responseReturn` | 把结果转换成 HTTP 状态、响应头及响应体。Web 会把新会话写入 HttpOnly Cookie。 |
 | `logout(request)` | Web 适配器实现 | 撤销请求 Cookie 对应的会话，生成清除 Cookie 和站内跳转的响应。 |
 
-Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 指定应用已装配的场景，默认应用提供 `web`。`returnTo` 可省略，默认回首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后续接该挑战，需要补资料时在资料保存后签发会话。直接访问继续页时，过期会话会回到授权入口。
+Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 指定应用已装配的场景，默认应用提供 `web`。`returnTo` 可省略，默认回首页。已停用的 `/~` 页面地址也会回到首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后续接该挑战，需要补资料时在资料保存后签发会话。直接访问继续页时，过期会话会回到授权入口。
 
 用户点击「继续」后才去已校验的站内目标。可选的页面说明与按钮文案由场景适配器提供。
 
@@ -19,13 +19,15 @@ Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。
 
 登录续接绑定到发起浏览器，15 分钟过期并只允许成功消费一次。Web 会话签发后固定 7 天过期。密码重置成功会撤销该账号的旧会话和先前验证的续接。MCP、OIDC 和通用 Access Token 是后续接入项。
 
-Gateway 通过独立的 `start` 和 `continue` RPC 调用授权入口，对应 `src/controllers/start.rpc.ts` 和 `src/controllers/continue.rpc.ts` 声明的 HOM Controller。这两个入口根据 Gateway 声明的页面类型处理请求。登录续接 Cookie 的路径是 `/-/user-center`，完成登录后清除。
+Gateway 通过 `view.start` 和 `view.continue` 调用授权页面，对应 `src/controllers/start.rsc.ts` 和 `src/controllers/continue.rsc.ts`。开始页返回重定向，继续页返回重定向或直接流式传输 RSC。登录续接 Cookie 的路径是 `/-/user-center`，完成登录后清除。
 
 ## Web 退出
 
 通过 Gateway 调用 `DELETE /-/auth-center/logout?scene=web&returnTo=%2F`，对应 `src/controllers/logout.rpc.ts` 声明的 `logout` HOM Controller。`scene=web` 必填，`returnTo` 接受同站路径，省略时回到首页。请求使用当前会话 Cookie，参数放在查询串。
 
 授权中心撤销当前会话后返回 `200` 和 `{ "ok": true, "redirectTo": "/" }`，并发送 `Cache-Control: no-store` 和清除 `__Host-9z_session` 的响应头。会话已失效或 Cookie 缺失时仍返回成功。浏览器请求通过 `Sec-Fetch-Site: same-origin` 验证来源，命令行调用可以直接携带 Cookie。
+
+适配器基类的 `logout()` 统一组装撤销命令、执行场景的撤销操作并规范化响应。Web 场景通过 `logoutInput()` 读取凭证和跳转参数，通过 `logoutReturn()` 生成清除 Cookie 的响应。
 
 ## 服务间调用
 
@@ -37,7 +39,7 @@ Gateway 通过独立的 `start` 和 `continue` RPC 调用授权入口，对应 `
 | `inspect` | 校验续接凭证与浏览器绑定，返回是否已保存等待补资料的身份。 |
 | `hold` | 保存用户中心刚验证的身份，供资料补全后继续。 |
 | `apply` | 使用已验证身份或已保存的认证结果完成授权，生成 Web 响应。 |
-| `identity` | 用请求 Cookie 查询已验证的 Web 身份。 |
+| `identity` | 用请求 Cookie 经 Web 适配器的 `check()` 只读查询会话，返回已验证身份或 `null`。 |
 | `readEpoch` | 用户中心在确认密码记录时读取当前凭据标记，并随已验证身份提交。 |
 | `revoke` | 提交密码重置前更新凭据标记，撤销指定账号此前的会话和已验证续接。 |
 

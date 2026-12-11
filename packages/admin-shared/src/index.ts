@@ -4,8 +4,8 @@ import { z } from 'zod'
 
 export const adminNavigationService = 'control'
 export const adminOverviewPath = 'overview'
-export const adminNavigationPublishMethod = '~.navigation.publish'
-export const adminNavigationListMethod = '~.navigation.list'
+export const adminNavigationPublishMethod = 'navigation.publish'
+export const adminNavigationListMethod = 'navigation.list'
 
 const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._~-]*$/u)
 const label = z.string().trim().min(1)

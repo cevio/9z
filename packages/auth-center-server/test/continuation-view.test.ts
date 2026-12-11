@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { BaseAuthorizationAdapter } from '../dist/adapters/base-authorization-adapter.js'
+import { type AuthorizationRequest, BaseAuthorizationAdapter } from '../dist/adapters/base-authorization-adapter.js'
 import { fileURLToPath } from 'node:url'
 import { userCenterLoginEntry } from '@9z/user-center-shared'
 import { openRscArtifact } from '@ainess/rsc/artifact'
@@ -37,18 +37,25 @@ test('validates the encoded return target before starting a Web authorization fl
   const check = (returnTo: string) =>
     adapter.check({ scene: AuthorizationScene.Web, headers: new Headers(), params: { returnTo } })
 
-  for (const returnTo of ['/~/user-center/login', '/~/auth-center/start?scene=web', '/~/auth-center/continue/']) {
+  for (const returnTo of [
+    '/user-center/login',
+    '/auth-center/start?scene=web',
+    '/auth-center/continue/',
+    '/~',
+    '/~/',
+    '/~/blog/posts?tag=auth',
+    '/%2e/~/blog/posts',
+  ]) {
     assert.equal((await check(returnTo)).params.returnTo, '/', returnTo)
   }
-  const destination = '/~/blog/posts?tag=auth'
+  const destination = '/blog/posts?tag=auth'
   assert.equal((await check(destination)).params.returnTo, destination)
-  const logoutTarget = '/~/auth-center/start?scene=web'
-  const logout = await adapter.logout({
-    scene: AuthorizationScene.Web,
-    headers: new Headers(),
-    params: { returnTo: logoutTarget },
-  })
-  assert.equal(logout.body.redirectTo, logoutTarget)
+  assert.equal((await check('/~editor/posts')).params.returnTo, '/~editor/posts')
+  const logout = (returnTo: string) =>
+    adapter.logout({ scene: AuthorizationScene.Web, headers: new Headers(), params: { returnTo } })
+  const logoutTarget = '/auth-center/start?scene=web'
+  assert.equal((await logout(logoutTarget)).body.redirectTo, logoutTarget)
+  assert.equal((await logout('/~/auth-center/start?scene=web')).body.redirectTo, '/')
 
   await assert.rejects(check(`/搜索?q=${'文'.repeat(235)}`), { status: 400 })
 
@@ -80,11 +87,13 @@ test('Web anti-loop policy uses the login page supplied by application assembly'
   )
   const check = (returnTo: string) =>
     adapter.check({ scene: AuthorizationScene.Web, headers: new Headers(), params: { returnTo } })
-  assert.equal((await check('/~/accounts/sign-in?reason=expired')).params.returnTo, '/')
+  assert.equal((await check('/accounts/sign-in?reason=expired')).params.returnTo, '/')
   assert.equal((await check('/user-center/login')).params.returnTo, '/user-center/login')
 })
 
 test('the base adapter preserves the response fields supplied by a scene', async () => {
+  const logoutSteps: string[] = []
+  const logoutFailure = new Error('Fixture could not revoke its session')
   class AppAdapter extends BaseAuthorizationAdapter<
     string,
     string,
@@ -93,7 +102,9 @@ test('the base adapter preserves the response fields supplied by a scene', async
     undefined,
     string,
     string,
-    { approval: string }
+    { approval: string } | { signedOut: boolean },
+    { session: string | null },
+    boolean
   > {
     protected async checkState() {
       return 'request'
@@ -114,9 +125,26 @@ test('the base adapter preserves the response fields supplied by a scene', async
     protected responseReturn(approval: string) {
       return { status: 201, approval }
     }
+
+    protected logoutInput({ headers }: AuthorizationRequest<'fixture'>) {
+      logoutSteps.push('input')
+      return { session: headers.get('x-fixture-session') }
+    }
+
+    protected logoutReturn(signedOut: boolean) {
+      logoutSteps.push('response')
+      return { headers: { 'x-fixture-response': ['logout'] }, signedOut }
+    }
   }
 
-  const adapter = new AppAdapter(async request => `${request}-approved`)
+  const adapter = new AppAdapter(
+    async request => `${request}-approved`,
+    async ({ session }) => {
+      logoutSteps.push(`revoke:${session}`)
+      if (session === 'unavailable') throw logoutFailure
+      return session === 'session-1'
+    },
+  )
   const checked = await adapter.check({ scene: 'fixture', headers: new Headers() })
   const applied = await adapter.applyAuthorization(checked.params, undefined)
   assert.deepEqual(adapter.buildResponse(applied), {
@@ -124,4 +152,14 @@ test('the base adapter preserves the response fields supplied by a scene', async
     headers: { 'cache-control': ['no-store'] },
     approval: 'request-approved',
   })
+  const logout = (session: string) =>
+    adapter.logout({ scene: 'fixture', headers: new Headers({ 'x-fixture-session': session }) })
+  assert.deepEqual(await logout('session-1'), {
+    status: 200,
+    headers: { 'cache-control': ['no-store'], 'x-fixture-response': ['logout'] },
+    signedOut: true,
+  })
+  assert.deepEqual(logoutSteps, ['input', 'revoke:session-1', 'response'])
+  await assert.rejects(logout('unavailable'), error => error === logoutFailure)
+  assert.deepEqual(logoutSteps.slice(3), ['input', 'revoke:unavailable'])
 })

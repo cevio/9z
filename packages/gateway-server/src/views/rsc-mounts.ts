@@ -6,6 +6,8 @@ import { isRscIdentifier } from '@ainess/rsc/manifest'
 import { z } from 'zod'
 
 export const rscMountsFile = new URL('../rsc-mounts.json', import.meta.url)
+export const homePublicationFile = new URL('../home-publication.json', import.meta.url)
+export const homeEntryId = 'home'
 
 export const rscMountSchema = z.strictObject({
   service: namespaceSchema,

@@ -2,14 +2,10 @@ import { definePublicHOMController, encodeHomResponse } from '@9z/gateway-shared
 import { RpcMode } from '@ainess/rpc'
 import { handleLogout } from '../http/logout.js'
 
-export default definePublicHOMController(
-  ctx => ({
-    mode: RpcMode.Unary,
-    async handle({ data: request, signal }) {
-      signal.throwIfAborted()
-      if (request.method !== 'DELETE') return encodeHomResponse({ status: 405, headers: { allow: ['DELETE'] } })
-      return encodeHomResponse(await handleLogout(ctx, request, signal))
-    },
-  }),
-  'hom',
-)
+export default definePublicHOMController(ctx => ({
+  mode: RpcMode.Unary,
+  async handle({ data: request, signal }) {
+    if (request.method !== 'DELETE') return encodeHomResponse({ status: 405, headers: { allow: ['DELETE'] } })
+    return encodeHomResponse(await handleLogout(ctx, request, signal))
+  },
+}))

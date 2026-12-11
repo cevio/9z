@@ -44,13 +44,13 @@ test('both navigation helpers use the control namespace and pass caller options 
   const client: Parameters<typeof registerAdminNavigation>[0] = {
     async request(service, method, bytes, options) {
       calls.push([service, method, bytes && decodeAdminNavigation(bytes), options])
-      return method === '~.navigation.list' ? encodeAdminNavigationList([manifest]) : new Uint8Array()
+      return bytes === undefined ? encodeAdminNavigationList([manifest]) : new Uint8Array()
     },
   }
   await registerAdminNavigation(client, manifest, { signal })
   assert.deepEqual(await listAdminNavigation(client, { signal }), [manifest])
   assert.deepEqual(calls, [
-    ['control', '~.navigation.publish', manifest, { signal }],
-    ['control', '~.navigation.list', undefined, { signal }],
+    ['control', 'navigation.publish', manifest, { signal }],
+    ['control', 'navigation.list', undefined, { signal }],
   ])
 })

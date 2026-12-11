@@ -1,7 +1,7 @@
-import { accountRoute, isEmailOnlyRequest, respond } from '../http/account-route.js'
+import { accountSubmission, isEmailOnlyRequest, respond } from '../http/account-route.js'
 import { accountSchemas } from '../models/account.model.js'
 
-export default accountRoute('forgot-password', '找回密码', async (ctx, { body }, call) => {
+export default accountSubmission('forgot-password', async (ctx, { body }, call) => {
   const account = ctx.models.userAccount
   if (isEmailOnlyRequest(body)) {
     const retryAfter = await account.sendResetCode(accountSchemas.sendResetCode.parse(body), call)

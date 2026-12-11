@@ -11,7 +11,7 @@ import { defineService } from '@ainess/framework'
 import { Context } from '@deepseek-ai/cordis'
 import { Cluster, Redis } from 'ioredis'
 import { createWebAuthorizationAdapter } from '../dist/adapters/web-authorization-adapter.js'
-import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { AuthorizationScene, authContinuePath } from '@9z/auth-center-shared/scene'
 import { createAuthCenterService } from '../dist/services/auth-center.service.js'
 import { RedisWebAuthorizationStore, WEB_FLOW_AGE, WEB_SESSION_AGE } from '../dist/stores/web-store.js'
 
@@ -59,7 +59,7 @@ async function startStore(t: TestContext) {
 }
 
 test('authorization issues and clears a single flow cookie on the user-center ingress path', redisOptions, async t => {
-  const { redis } = await startStore(t)
+  const { redis, store } = await startStore(t)
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const connection = defineService('ioredis', { setup: () => redis })
@@ -91,6 +91,56 @@ test('authorization issues and clears a single flow cookie on the user-center in
     completed.headers['set-cookie'].filter(cookie => cookie.startsWith(`${name}=`)),
     [`${name}=; Path=${path}; Max-Age=0; ${attributes}`],
   )
+
+  const returnTo = '/~/old/path?tag=auth'
+  const previousFlow = { ...(await store.begin({ returnTo })), returnTo, identity: null }
+  const resumed = await ctx.authCenter.completeWebLogin(previousFlow, {
+    userId: randomUUID(),
+    authTime: Date.now(),
+    credentialEpoch: null,
+  })
+  assert.equal(resumed.body.redirectTo, authContinuePath)
+  assert.deepEqual(resumed.view, { href: '/' })
+})
+
+test('silent identity uses the Web adapter check without applying authorization', redisOptions, async t => {
+  const { redis } = await startStore(t)
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await defineService('ioredis', { setup: () => redis })
+    .mount(ctx)
+    .await()
+
+  const signedIn = new Headers({ cookie: '__Host-9z_session=fixture' })
+  const signedOut = new Headers()
+  const interrupted = new Headers()
+  const unavailable = new Error('session store unavailable')
+  const identity = { userId: randomUUID(), authTime: Date.now(), sessionId: 'fixture-session' }
+  const checked: Headers[] = []
+  const unexpected = () => assert.fail('Silent lookup should only call check')
+  await createAuthCenterService({
+    createWebAdapter: () => ({
+      async check({ scene, headers }) {
+        assert.equal(scene, AuthorizationScene.Web)
+        checked.push(headers)
+        if (headers === interrupted) throw unavailable
+        const params = { returnTo: '/' }
+        if (headers === signedIn) return { kind: 'ready', params, identity }
+        return { kind: 'login_required', params }
+      },
+      applyAuthorization: unexpected,
+      buildResponse: unexpected,
+      logout: unexpected,
+    }),
+    submitPath: userCenterLoginEntry.submitPath,
+  })
+    .mount(ctx)
+    .await()
+
+  assert.deepEqual(await ctx.authCenter.findWebIdentity(signedIn), identity)
+  assert.equal(await ctx.authCenter.findWebIdentity(signedOut), null)
+  await assert.rejects(ctx.authCenter.findWebIdentity(interrupted), unavailable)
+  assert.deepEqual(checked, [signedIn, signedOut, interrupted])
 })
 
 test('login continuation is tied to its browser and only one request issues a session', redisOptions, async t => {

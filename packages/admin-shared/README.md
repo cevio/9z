@@ -22,9 +22,9 @@ const snapshots = await listAdminNavigation(ctx.micro)
 | `entries[].path` | 非空的服务内原始相对路径。例如服务 `blog` 的 `posts/drafts` 对应 `/blog/posts/drafts` |
 | `entries[].order`、`group`、`permission` | 可选的排序、分组和权限标识。当前保留 `permission` 字段，资源权限由对应业务服务校验 |
 
-`registerAdminNavigation()` 调用 `~.navigation.publish`，成功返回 `void`。相同修订号和内容可重试。较旧修订号或同修订号的不同内容返回 RPC `INVALID_ARGUMENT`。
+`registerAdminNavigation()` 调用 `navigation.publish`，成功返回 `void`。相同修订号和内容可重试。较旧修订号或同修订号的不同内容返回 RPC `INVALID_ARGUMENT`。
 
-`listAdminNavigation()` 调用 `~.navigation.list`，返回已提交的快照和保留修订号的撤回记录。两个函数均接受 Ainess Micro 调用选项，包括 `signal` 和 `timeoutMs`。`adminNavigationSchema`、类型和编解码函数供发布方与接收方共用。
+`listAdminNavigation()` 调用 `navigation.list`，返回已提交的快照和保留修订号的撤回记录。两个内部方法均接受 Ainess Micro 调用选项，包括 `signal` 和 `timeoutMs`。`adminNavigationSchema`、类型和编解码函数供发布方与接收方共用。
 
 站点通过 `@9z/admin-shared/layout` 为服务端渲染和浏览器装配同一控制台布局。
 

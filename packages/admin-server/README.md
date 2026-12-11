@@ -2,7 +2,7 @@
 
 本包以 `control` 注册到 Ainess Registry，负责后台导航、控制台总览和 RSC 外壳。业务服务通过 [`@9z/admin-shared`](../admin-shared/README.md) 发布后台导航。
 
-`src/app.ts` 装配 Ainess 应用。`src/controllers/` 下的 `*.rpc.ts` 由 Ainess Loader 按相对路径装配，包括总览 `overview` 和外壳流 `rsc.render`。导航 Model 负责快照与修订。
+`src/app.ts` 装配 Ainess 应用。`src/controllers/overview.rsc.ts` 装配为 `view.overview`。`src/controllers/navigation/` 下的 `*.rpc.ts` 装配为内部方法 `navigation.list`、`navigation.publish`。导航 Model 负责快照与修订。
 
 ## 配置与启动
 
@@ -21,9 +21,9 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 ## 控制台和子服务视图
 
 - Admin 在 Micro 入口启动后向 Gateway 的前台导航发布 `control` 的「后台管理」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Gateway 暂时不可用时，Admin 启动后继续等待并重试发布。
-- `/control/overview` 直达 `control` 的 `overview` RPC，由 `src/controllers/overview.rpc.ts` 声明为 HOM Controller 并返回外壳构建目标。Admin 输出 Flight 时读取控制台导航。Gateway 从自己的构建清单挂载同一份产物。
+- `/control/overview` 直达 `control` 的 `view.overview`。后台页面共享 Admin 的访问检查。未登录时跳转到授权中心并携带返回地址，当前 `is_admin` 为 `false` 时返回 403。鉴权通过后读取后台导航，使用已发布的外壳构建生成 Flight 流。
 - 控制台使用共享 UI 的侧栏、面包屑和折叠组件，桌面侧栏可收起为图标栏，窄屏使用抽屉。已发布的导航按服务提供的组名和顺序呈现，总览的正文区域留空。 [布局参考](https://ui.shadcn.com/view/new-york-v4/sidebar-07)
-- 控制台把导航条目渲染为发布服务的页面地址。例如 `blog` 发布 `posts/drafts` 时，链接为 `/blog/posts/drafts`，Gateway 直接调用 `blog` 的 `posts.drafts` RPC。
+- 控制台把导航条目渲染为发布服务的页面地址。例如 `blog` 发布 `posts/drafts` 时，链接为 `/blog/posts/drafts`，Gateway 直接调用 `blog` 的 `view.posts.drafts`。
 - 空快照撤回该服务的导航条目。业务服务负责判断具体资源的访问权限。
 
 ### 构建外壳
@@ -36,4 +36,4 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 ## 验证
 
-在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、`overview` RPC 和外壳输出的服务页面链接。
+在仓库根目录运行 `pnpm test`。后台的集成测试使用本地 `redis-server` 可执行文件，启动真实 Ainess Registry 和 Config Center，验证两个实例共享导航、未登录跳转、权限拒绝和管理员通过 `view.overview` 收到的页面流。

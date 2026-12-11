@@ -1,3 +1,4 @@
 @import "@9z/ui-shared/tailwind.css";
 
 @source "./layout.ts";
+@source "./home-page.ts";

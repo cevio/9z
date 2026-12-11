@@ -27,6 +27,7 @@
     "prepack": "node -e \"for (const entry of Object.values(require('./package.json').exports)) for (const target of Object.values(entry)) require('node:fs').accessSync(target)\""
   },
   "dependencies": {
+    "@ainess/loader": "4.0.0",
     "@ainess/micro": "4.0.0",
     "@ainess/rpc": "4.0.0",
     "@ainess/rsc": "4.0.0",

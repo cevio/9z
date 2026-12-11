@@ -8,7 +8,7 @@
   },
   "files": [
     "dist/*.js",
-    "dist/{controllers,models,services}/**/*.js",
+    "dist/{controllers,http,models,services}/**/*.js",
     "dist/app.d.ts",
     "dist/index.d.ts",
     "dist/views/navigation-links.js",
@@ -35,10 +35,12 @@
   },
   "dependencies": {
     "@9z/admin-shared": "workspace:*",
+    "@9z/auth-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
     "@9z/rsc-shared": "workspace:*",
     "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
+    "@9z/user-center-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
     "@ainess/framework": "4.0.0",

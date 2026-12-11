@@ -5,15 +5,17 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   decodeJson,
-  decodeViewResolution,
   encodeHomRequest,
   encodeViewRequest,
+  openPublicPage,
   publicHOMControllers,
   publicHOMMethodsOperation,
 } from '@9z/gateway-shared'
+import { defineService } from '@ainess/framework'
 import { RpcPeer, RpcServer } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import { createAuthorizationStarts } from '../dist/http/authorization-start.js'
+import continuationView from '../dist/services/continuation-view.service.js'
 import { webAuthorizationMethod } from '@9z/auth-center-shared'
 
 const directory = new URL('../dist/controllers/', import.meta.url)
@@ -26,34 +28,56 @@ test('the authorization server exports the application and the shared package ex
 test('the built controllers directory contains only Ainess Loader entry modules', async () => {
   const files = await readdir(directory, { withFileTypes: true, recursive: true })
   const nonEntrypoints = files
-    .filter(file => file.isFile() && file.name.endsWith('.js') && !/\.(?:rpc|controller)\.js$/u.test(file.name))
+    .filter(file => file.isFile() && file.name.endsWith('.js') && !/\.(?:rpc|controller|rsc)\.js$/u.test(file.name))
     .map(file => file.name)
 
   assert.deepEqual(nonEntrypoints, [])
 })
 
-test('publishes the three HTTP operations under the RPC methods derived from their files', async () => {
+test('publishes authorization pages and the logout API from their file types', async () => {
   const files = await readdir(directory, { withFileTypes: true, recursive: true })
   const controllers = new Set(
     files
-      .filter(file => file.isFile() && file.name.endsWith('.rpc.js'))
+      .filter(file => file.isFile() && /\.(?:rpc|rsc)\.js$/u.test(file.name))
       .map(file => relative(fileURLToPath(directory), join(file.parentPath, file.name))),
   )
 
-  for (const controller of ['start.rpc.js', 'continue.rpc.js', 'logout.rpc.js']) {
+  for (const controller of ['start.rsc.js', 'continue.rsc.js', 'logout.rpc.js']) {
     assert.ok(controllers.has(controller), `Expected ${controller}`)
   }
-  for (const obsolete of [['view', 'resolve.rpc.js'].join(sep), ['hom', 'request.rpc.js'].join(sep)]) {
+  for (const obsolete of [
+    'start.rpc.js',
+    'continue.rpc.js',
+    ['rsc', 'render.rpc.js'].join(sep),
+    ['view', 'resolve.rpc.js'].join(sep),
+    ['hom', 'request.rpc.js'].join(sep),
+  ]) {
     assert.ok(!controllers.has(obsolete), `Expected to remove ${obsolete}`)
   }
 })
 
-test('authorization HTTP operations reject the other Gateway ingress kind independently of the original URL', async t => {
+test('authorization pages stream directly and keep their ingress separate from logout', async t => {
   const context = new Context()
   await createAuthorizationStarts({ test: async () => ({ status: 302, location: '/tested' }) })
     .mount(context)
     .await()
-  await context.plugin(publicHOMControllers({ directory, inject: ['authorizationStarts'] })).await()
+  await defineService('models', {
+    setup: () => ({
+      webAuthorization: {
+        resolveContinuation({ cookie }: { cookie: string }) {
+          return cookie
+            ? { kind: 'ready', view: { href: '/tested' } }
+            : { kind: 'login_required', params: { returnTo: '/tested' } }
+        },
+      },
+    }),
+  })
+    .mount(context)
+    .await()
+  await continuationView.mount(context).await()
+  await context
+    .plugin(publicHOMControllers({ directory, inject: ['authorizationStarts', 'continuationView', 'models'] }))
+    .await()
   const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: context.microControllers })
   const client = await RpcPeer.connect(server.address)
   t.after(async () => {
@@ -63,22 +87,52 @@ test('authorization HTTP operations reject the other Gateway ingress kind indepe
   })
 
   const request = { namespace: 'auth-center', requestId: 'test', rawQuery: {}, headers: {} }
-  assert.deepEqual(decodeJson(await client.request(publicHOMMethodsOperation)), ['continue', 'logout', 'start'])
-  const start = async (scene: string) =>
-    decodeViewResolution(
-      await client.request(
-        'start',
-        encodeViewRequest({
-          ...request,
-          method: 'GET',
-          path: 'start',
-          requestTarget: '/auth-center/start',
-          rawQuery: { scene: [scene] },
-        }),
-      ),
+  const micro = {
+    request: (_namespace: string, operation: string, data?: Uint8Array) => client.request(operation, data),
+    stream: (_namespace: string, operation: string, data?: Uint8Array) => client.stream(operation, data),
+  }
+  assert.deepEqual(decodeJson(await client.request(publicHOMMethodsOperation)), [
+    'logout',
+    'view.continue',
+    'view.start',
+  ])
+  const start = (scene: string) =>
+    openPublicPage(
+      micro,
+      { namespace: request.namespace, operation: 'view.start' },
+      encodeViewRequest({
+        ...request,
+        method: 'GET',
+        path: 'start',
+        requestTarget: '/auth-center/start',
+        rawQuery: { scene: [scene] },
+      }),
     )
   assert.deepEqual(await start('test'), { status: 302, location: '/tested' })
   assert.deepEqual(await start('unconfigured'), { status: 400 })
+  const resume = (cookie?: string) =>
+    openPublicPage(
+      micro,
+      { namespace: request.namespace, operation: 'view.continue' },
+      encodeViewRequest({
+        ...request,
+        method: 'GET',
+        path: 'continue',
+        requestTarget: '/auth-center/continue',
+        headers: cookie ? { cookie: [cookie] } : {},
+      }),
+    )
+  assert.deepEqual(await resume(), {
+    status: 302,
+    location: '/auth-center/start?scene=web&returnTo=%2Ftested',
+    headers: { 'cache-control': ['no-store'] },
+  })
+  const continuation = await resume('session=fixture')
+  assert.equal(continuation.status, 200)
+  assert.equal(continuation.target.entryId, 'continue')
+  const chunks = []
+  for await (const chunk of continuation.stream.flight) chunks.push(chunk)
+  assert.match(Buffer.concat(chunks).toString('utf8'), /"href":"\/tested"/u)
   await assert.rejects(
     client.request(
       webAuthorizationMethod,
@@ -95,10 +149,12 @@ test('authorization HTTP operations reject the other Gateway ingress kind indepe
   )
   for (const path of ['start', 'continue']) {
     await assert.rejects(
-      client.request(
-        path,
-        encodeHomRequest({ ...request, method: 'POST', path, requestTarget: `/auth-center/${path}`, body: {} }),
-      ),
+      client
+        .stream(
+          `view.${path}`,
+          encodeHomRequest({ ...request, method: 'POST', path, requestTarget: `/auth-center/${path}`, body: {} }),
+        )
+        .next(),
       { code: 'NOT_FOUND' },
     )
   }

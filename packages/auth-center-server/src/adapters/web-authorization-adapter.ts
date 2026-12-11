@@ -36,6 +36,7 @@ type WebState = { params: WebParams; identity: VerifiedIdentity | null }
 type WebCommand = { kind: AuthorizationScene.Web; data: WebParams }
 type WebResult = { returnTo: string; session?: { token: string; maxAge: number } }
 type WebResponse = Pick<AuthorizationResponse, 'body' | 'view'>
+type WebLogoutCommand = WebParams & { token: string | undefined }
 type WebAuthorizationContext =
   | { identity: VerifiedIdentity; flow: null }
   | { identity: VerifiedLoginProof; flow: { id: string; proof: string } }
@@ -44,6 +45,10 @@ type WebAuthorizationServices = Pick<RedisWebAuthorizationStore, 'findSession' |
 }
 
 const maximumReturnToLength = 2048
+
+function replaceRetiredViewPath(path: string) {
+  return /^\/~(?:[/?#]|$)/u.test(path) ? '/' : path
+}
 
 function normalizeWebParams(input: unknown, loginPath?: string): WebParams {
   if (input === undefined) return { returnTo: '/' }
@@ -75,7 +80,7 @@ function normalizeWebParams(input: unknown, loginPath?: string): WebParams {
   }
   const canonical = target.pathname + target.search + target.hash
   if (canonical.length > maximumReturnToLength) throw new AuthorizationError(400, '跳转地址必须是站内路径。')
-  return { returnTo: canonical }
+  return { returnTo: replaceRetiredViewPath(canonical) }
 }
 
 export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
@@ -86,7 +91,9 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
   WebAuthorizationContext,
   WebResult,
   WebResult,
-  WebResponse
+  WebResponse,
+  WebLogoutCommand,
+  WebParams
 > {
   private readonly loginPath: string
 
@@ -94,19 +101,14 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
     private readonly services: WebAuthorizationServices,
     loginPath: string,
   ) {
-    super((command, context) => services.execute(command, context))
+    super(
+      (command, context) => services.execute(command, context),
+      async ({ token, returnTo }) => {
+        if (token) await services.revokeSession(token)
+        return { returnTo }
+      },
+    )
     this.loginPath = normalizeGatewayViewPath(loginPath)
-  }
-
-  async logout({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<AuthorizationResponse> {
-    const { returnTo } = normalizeWebParams(params)
-    const token = readCookie(headers, sessionCookieName)
-    if (token) await this.services.revokeSession(token)
-    return {
-      status: 200,
-      headers: { 'cache-control': ['no-store'], 'set-cookie': [sessionCookie('', 0)] },
-      body: { ok: true, redirectTo: returnTo },
-    }
   }
 
   protected async checkState({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<WebState> {
@@ -135,6 +137,17 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
       ...(session && { headers: { 'set-cookie': [sessionCookie(session.token, session.maxAge)] } }),
     }
   }
+
+  protected logoutInput({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): WebLogoutCommand {
+    return { ...normalizeWebParams(params), token: readCookie(headers, sessionCookieName) }
+  }
+
+  protected logoutReturn({ returnTo }: WebParams): ResponseParts<WebResponse> {
+    return {
+      headers: { 'set-cookie': [sessionCookie('', 0)] },
+      body: { ok: true, redirectTo: returnTo },
+    }
+  }
 }
 
 export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore, loginPath: string) {
@@ -147,7 +160,7 @@ export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore,
         const session = await store.finish(flow.id, flow.proof, identity)
         if (!session) throw expiredLogin()
         const { returnTo, token, maxAge } = session
-        return { returnTo, session: { token, maxAge } }
+        return { returnTo: replaceRetiredViewPath(returnTo), session: { token, maxAge } }
       },
     },
     loginPath,

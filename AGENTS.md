@@ -73,10 +73,11 @@
 - Micro 使用 Ainess 原生 `microListener`。监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选 IP。端口由系统分配。服务 YAML 无需填写 Micro 监听参数。
 - 应用入口用 `@ainess/framework` 的 `defineApp()` 和 `use()` 装配。目录服务和 `plugins` 就绪后，框架按声明顺序启动 `entries`。通过 `running.stop()` 停机，由框架先排空入口，再释放根 `Context`。
 - 使用 `@deepseek-ai/cordis` 的 `Context`、`Service` 和 `Fiber` 管理插件。领域服务可以通过 `defineService()` 提供。提供方维护服务注册名、`Context` 类型扩展和公开契约。消费方用 `inject` 声明依赖并从 `ctx` 获取服务。直接挂载插件时，调用 `ctx.plugin()` 返回的 Fiber 的 `await()` 等待就绪。创建连接、定时器等外部资源的插件用 `ctx.effect()` 登记清理。
-- 微服务的 HTTP 和 Micro Controller 共用 `src/controllers/`。源文件分别使用 `*.controller.ts` 和 `*.rpc.ts`。两个 Ainess Loader 指向同一个构建目录 `controllers/`，按各自的文件后缀加载并从相对路径推导路由。
-- **必须遵守 Gateway 的文件路由映射。** `/{namespace}/{...paths}`、`/-/{namespace}/{...paths}`、`/~/{namespace}/{...paths}` 都按 URL 中的 `namespace` 原样查找服务，并将剩余路径用 `.` 连接后直接调用该服务的同名 RPC。例如任一种入口中的 `auth-center/abc/def/ghj` 均调用 `auth-center` 的 `abc.def.ghj`，对应 `src/controllers/abc/def/ghj.rpc.ts`。Gateway 的入口前缀只决定 HTTP 处理方式，同一服务和剩余路径共用同一个 RPC 文件。新增或调整这类路由时，直接创建目标 RPC 文件，禁止用固定 RPC 接收后再按路径分发。
-- **严格遵守 HOM Controller 公开入口规则。** 所有由 Gateway 公开 HTTP 路由转发的 RPC，都必须由所属服务在实际的 `*.rpc.ts` 文件中通过 `@9z/gateway-shared` 的 `definePublicHOMController()` 声明，并用 `publicHOMControllers()` 装配。公开方法清单从这些声明生成。Gateway 在按名调用前必须核对该服务发布的清单。普通 RPC 默认仅供微服务内部调用。Gateway 根据 HTTP 入口写入 `view` 或 `hom` 请求类型，服务 Controller 按该类型处理，禁止从原始 URL 前缀推断响应协议。
-- 首页和后台导航是内部辅助接口。Controller 放在 `src/controllers/~/navigation/`，Ainess Micro Loader 按文件路径生成方法名。Gateway 的首页导航使用 `~.navigation.home.*`，Admin 的后台导航使用 `~.navigation.*`。
+- HTTP、页面和 Micro Controller 共用 `src/controllers/`，分别使用 `*.controller.ts`、`*.rsc.ts` 或 `*.rsc.tsx`、`*.rpc.ts`。装配指向同一个构建目录 `controllers/`，按后缀加载。同一路径可同时拥有一个页面和一个 API。
+- **必须遵守 Gateway 的文件路由映射。** 页面只使用 `/{namespace}/{...paths}`，调用该服务的 `view.` 加点分路径。API 和上传使用 `/-/{namespace}/{...paths}`，调用该服务的点分路径。服务名取 URL 中的 `namespace`。例如 `/auth-center/abc/def/ghj` 调用 `auth-center` 的 `view.abc.def.ghj`，对应 `controllers/abc/def/ghj.rsc.ts(x)`，`/-/auth-center/abc/def/ghj` 调用 `abc.def.ghj`，对应 `controllers/abc/def/ghj.rpc.ts`。禁止用固定 RPC 接收后再按路径分发。
+- **严格遵守 HOM Controller 公开入口规则。** 经 Gateway 转发的页面用 `definePageController()` 声明，公开 API 用 `definePublicHOMController()` 声明，两者由 `@9z/gateway-shared` 的 `publicHOMControllers()` 装配并发布到同一份公开清单。Gateway 按入口检查清单和方法类型，携带 `view` 或 `hom` 请求类型。普通 RPC 默认仅供微服务内部调用。公开页面由所属服务完成鉴权和渲染，返回页面状态及成功时的 Flight 流。Gateway 处理 HTTP 响应和 RSC 宿主装配。本地首页同样由 `index.rsc.ts` 生成 Flight，通过本地 HTTP Controller 装配。
+- Admin 在服务装配层为全部页面注册同一个访问检查。授权中心验证会话，用户中心提供当前的管理员权限，Admin 在打开页面流前检查 `is_admin`。后台页面和权限规则归 Admin 管理。
+- **严格遵守 Gateway 前缀与 Micro 命名的边界。** `/-` 用于 Gateway 的 HTTP API、上传和 RSC 资源，`view.` 保留给页面 Micro 方法。旧的 `/~/…` 页面地址返回 404。首页和后台导航的 Controller 放在所属服务的 `src/controllers/navigation/`，方法名分别为 `navigation.home.*` 和 `navigation.*`。
 - 页面和 API 优先共用 `@ainess/http` 入口。采用 Controller TSX 时，用 `@ainess/rsc-site-build` 的 `buildWeb()` 生成发布目录，再通过 `@ainess/rsc-client` 的 `rscClient({ directory })` 装配页面和共用布局。
 - 接入 Ainess 时，先查本地技能随附的包参考与可运行示例，再核对实际依赖版本的公开导出。需要进一步定位包手册时查阅对应版本的 `llms.txt`。[Ainess 项目技能](.agents/skills/ainess/SKILL.md)
 

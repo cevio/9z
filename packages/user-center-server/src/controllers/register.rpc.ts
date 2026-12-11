@@ -1,8 +1,8 @@
-import { accountRoute, isEmailOnlyRequest, respond } from '../http/account-route.js'
+import { accountSubmission, isEmailOnlyRequest, respond } from '../http/account-route.js'
 import { grantedProfileHeaders } from '../http/profile-grant.js'
 import { accountSchemas } from '../models/account.model.js'
 
-export default accountRoute('register', '注册账号', async (ctx, { body }, call) => {
+export default accountSubmission('register', async (ctx, { body }, call) => {
   const account = ctx.models.userAccount
   if (isEmailOnlyRequest(body)) {
     const retryAfter = await account.sendRegistrationCode(accountSchemas.sendRegistrationCode.parse(body), call)

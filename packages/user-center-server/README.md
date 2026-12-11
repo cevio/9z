@@ -9,7 +9,7 @@
 | 完善资料 | `/user-center/profile` |
 | 找回密码 | `/user-center/forgot-password` |
 
-表单通过 Gateway 提交到 `POST /-/user-center/{页面路径后缀}`。页面和表单提交按相同的路径后缀进入同一个声明为 HOM Controller 的 RPC，例如 `login` 对应 `src/controllers/login.rpc.ts`。Controller 按共享协议中显式携带的入口种类返回页面或 API 响应。表单操作成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
+页面和表单入口都放在 `src/controllers/`。以登录为例，`GET /user-center/login` 对应 `login.rsc.ts`，通过内部方法 `view.login` 由用户中心直接返回 RSC 流。`POST /-/user-center/login` 调用 `login.rpc.ts` 对应的 API 方法 `login`。表单操作成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
 
 注册和找回密码的发码操作在响应头 `Retry-After` 中返回等待秒数。注册发码成功和触发频率限制时，返回 Redis 记录的剩余时间。找回密码发码成功时，已注册和未注册的邮箱返回相同的响应和等待秒数。
 
@@ -23,9 +23,19 @@ Web 会话和资料补全凭证使用 Secure Cookie。浏览器在 HTTPS 下接�
 
 资料已保存但授权服务暂时无法续接时，页面显示保存成功，并引导用户重新登录。密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。
 
+## 微服务查询
+
+其他微服务使用 `@9z/user-center-shared/users` 的 `getUserProfile(micro, { userId }, options?)` 读取昵称、头像、简介、网站及 `is_admin`。用户不存在时返回 `null`。需要识别当前用户时，先用 Auth Center 的 `identity` 验证会话，再使用已验证的用户 ID。
+
+`users.profile` 仅供内部 Micro 调用。完整资料由 User Center 使用 `@ainess/ioredis/cache` 按数据源和用户 ID 缓存 24 小时，未命中时由缓存加载器查询 PostgreSQL。资料保存成功后直接刷新缓存，并重新计算 24 小时的有效期。刷新失败时记录错误。手工改库或刷新失败时，已有条目按原 TTL 到期。
+
+需要判断管理员权限时，`getUserAdminStatus(micro, userId, options?)` 通过内部方法 `users.admin-status` 读取 PostgreSQL 的当前值。用户不存在时返回 `false`。
+
 ## 配置
 
 服务使用全局的 `redis.config.yaml` 和 `typeorm.config.yaml`。初次配置独立的 PostgreSQL 空库时，可以开启 `synchronize` 由实体初始化表。修改该选项或切换启用了它的数据源时重启进程。
+
+后台权限依赖 PostgreSQL `users.is_admin`，列定义为 `boolean NOT NULL DEFAULT false`。升级时，启用 `synchronize` 的部署由 TypeORM 在用户中心启动时补齐该列。关闭 `synchronize` 的部署需先走数据库迁移流程，在 `typeorm.config.yaml` 指定的数据库和 schema 内补齐该列，再启动新版用户中心。新建账号和升级时补列的现有账号默认为普通用户。管理员权限变更后，下一次后台请求直接读取数据库中的当前值。
 
 ```yaml
 # typeorm.config.yaml
@@ -64,4 +74,4 @@ smtp:
 
 从工作区根目录执行 `pnpm build`，Gateway 会纳入用户中心的 RSC 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
-`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Registry、配置中心、Redis 和测试 SMTP，并验证四页、邮件、资料和密码重置链路。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Registry、配置中心、Redis 和测试 SMTP，并验证账户链路、资料缓存与数据源切换。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。

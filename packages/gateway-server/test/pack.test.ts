@@ -63,8 +63,13 @@ test('Gateway rejects a mounted directory in a provider RSC publication', t => {
 test('Gateway tarball contains only the mounted RSC builds', t => {
   const packageRoot = fileURLToPath(new URL('../', import.meta.url))
   const dist = join(packageRoot, 'dist')
-  const mounts: { directory: string }[] = JSON.parse(readFileSync(join(dist, 'rsc-mounts.json'), 'utf8'))
-  assert.ok(mounts.length)
+  const mounts: { service: string; directory: string }[] = JSON.parse(
+    readFileSync(join(dist, 'rsc-mounts.json'), 'utf8'),
+  )
+  assert.ok(
+    mounts.some(mount => mount.service === 'gateway'),
+    'The home build is mounted in the Gateway tarball',
+  )
 
   const output = mkdtempSync(join(tmpdir(), '9z-gateway-pack-'))
   t.after(() => rmSync(output, { recursive: true, force: true }))
@@ -86,6 +91,7 @@ test('Gateway tarball contains only the mounted RSC builds', t => {
   )
   assert.ok(!files.includes('package/dist/views/browser.js'))
   assert.ok(files.includes('package/dist/ainess.config.js'))
+  assert.ok(files.includes('package/dist/controllers/index.rsc.js'))
   assert.ok(files.includes('package/dist/views/site-layouts.js'))
   assert.ok(files.includes('package/dist/browser/entry.mjs'))
   assert.ok(files.includes('package/dist/browser/home.css'))

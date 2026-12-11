@@ -197,6 +197,9 @@ importers:
       '@9z/admin-shared':
         specifier: workspace:*
         version: link:../admin-shared
+      '@9z/auth-center-shared':
+        specifier: workspace:*
+        version: link:../auth-center-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -209,6 +212,9 @@ importers:
       '@9z/ui-shared':
         specifier: workspace:*
         version: link:../ui-shared
+      '@9z/user-center-shared':
+        specifier: workspace:*
+        version: link:../user-center-shared
       '@ainess/cli':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
@@ -294,6 +300,9 @@ importers:
       '@9z/ui-shared':
         specifier: workspace:*
         version: link:../ui-shared
+      '@9z/user-center-shared':
+        specifier: workspace:*
+        version: link:../user-center-shared
       '@ainess/micro':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
@@ -522,6 +531,9 @@ importers:
 
   packages/gateway-shared:
     dependencies:
+      '@ainess/loader':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/micro':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
@@ -722,6 +734,19 @@ importers:
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
+      '@ainess/micro':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rpc':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
 
 packages:
 

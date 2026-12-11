@@ -7,21 +7,31 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@9z/ui-shared/breadcrumb'
-import { ButtonLink } from '@9z/ui-shared/button-link'
 import { Separator } from '@9z/ui-shared/separator'
-import { Sidebar, SidebarProvider, SidebarTrigger, useSidebar } from '@9z/ui-shared/sidebar'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from '@9z/ui-shared/sidebar'
+import { userCenterLoginEntry } from '@9z/user-center-shared'
 import ChevronRight from 'lucide-react/icons/chevron-right'
-import Globe from 'lucide-react/icons/globe'
 import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
+import Users from 'lucide-react/icons/users'
 import type { MouseEvent, ReactNode } from 'react'
 import { adminNavigationService, adminOverviewPath } from './index.js'
 
 export const adminLayoutId = 'control'
 
 const overview = gatewayViewPath(adminNavigationService, adminOverviewPath)
-const identity =
-  'box-border flex h-12 w-full justify-start gap-2 px-2 text-start md:group-data-[state=collapsed]/sidebar:size-8 md:group-data-[state=collapsed]/sidebar:p-0'
-const identityCopy = 'grid min-w-0 flex-1 gap-0.5 leading-tight md:group-data-[state=collapsed]/sidebar:sr-only'
+const identityCopy = 'grid min-w-0 flex-1 leading-tight md:group-data-[state=collapsed]/sidebar:sr-only'
 
 function ControlFrame({ navigation, children }: { navigation: ReactNode; children: ReactNode }) {
   const { open, setOpen, isMobile, openMobile, setOpenMobile } = useSidebar()
@@ -44,6 +54,12 @@ function ControlFrame({ navigation, children }: { navigation: ReactNode; childre
 
   return (
     <>
+      <a
+        href="#control-content"
+        className="sr-only z-20 rounded-lg bg-primary px-3 py-2 text-primary-foreground no-underline focus:not-sr-only focus:fixed focus:top-2 focus:start-2"
+      >
+        跳至正文
+      </a>
       <Sidebar
         collapsible="icon"
         aria-label="控制台导航"
@@ -52,27 +68,44 @@ function ControlFrame({ navigation, children }: { navigation: ReactNode; childre
         className="font-sans text-sm text-foreground"
         onClickCapture={handleSidebarClick}
       >
-        <div className="p-2">
-          <ButtonLink href={overview} variant="ghost" className={identity} aria-label="控制台总览" title="控制台总览">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-              <PanelsTopLeft aria-hidden="true" />
-            </span>
-            <span className={identityCopy}>
-              <span className="truncate">个人网站</span>
-              <span className="truncate text-xs text-muted-foreground">控制台</span>
-            </span>
-          </ButtonLink>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto">{navigation}</div>
-        <div className="p-2">
-          <ButtonLink href="/" variant="ghost" className={identity} aria-label="返回网站首页" title="返回网站首页">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
-              <Globe aria-hidden="true" />
-            </span>
-            <span className={identityCopy}>返回网站首页</span>
-            <ChevronRight aria-hidden="true" className="md:group-data-[state=collapsed]/sidebar:hidden" />
-          </ButtonLink>
-        </div>
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" render={<a href={overview} />} aria-label="控制台总览" title="控制台总览">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+                  <PanelsTopLeft aria-hidden="true" />
+                </span>
+                <span className={identityCopy}>
+                  <span className="truncate font-medium">个人网站</span>
+                  <span className="truncate text-xs text-muted-foreground">控制台</span>
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>{navigation}</SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                render={<a href={userCenterLoginEntry.path} />}
+                aria-label="用户中心"
+                title="用户中心"
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
+                  <Users aria-hidden="true" />
+                </span>
+                <span className={identityCopy}>
+                  <span className="truncate font-medium">用户中心</span>
+                  <span className="truncate text-xs text-muted-foreground">账号与资料</span>
+                </span>
+                <ChevronRight aria-hidden="true" className="md:group-data-[state=collapsed]/sidebar:hidden" />
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail aria-label={toggleLabel} title={toggleLabel} />
       </Sidebar>
       <div className="flex min-w-0 flex-1 flex-col bg-surface">
         <h1 className="sr-only">控制台</h1>
@@ -92,12 +125,14 @@ function ControlFrame({ navigation, children }: { navigation: ReactNode; childre
               </BreadcrumbItem>
               <BreadcrumbSeparator className="hidden md:list-item" />
               <BreadcrumbItem>
-                <BreadcrumbPage>总览</BreadcrumbPage>
+                <BreadcrumbPage id="control-page">总览</BreadcrumbPage>
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
         </header>
-        <main className="min-w-0 flex-1">{children}</main>
+        <main id="control-content" aria-labelledby="control-page" tabIndex={-1} className="min-w-0 flex-1">
+          {children}
+        </main>
       </div>
     </>
   )

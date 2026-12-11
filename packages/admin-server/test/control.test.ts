@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,28 +10,38 @@ import { fileURLToPath } from 'node:url'
 import {
   adminNavigationListMethod,
   adminNavigationService,
+  decodeAdminNavigationList,
+  encodeAdminNavigation,
   encodeAdminNavigationList,
   listAdminNavigation,
   registerAdminNavigation,
 } from '@9z/admin-shared'
 import {
+  authCenter,
+  decodeAuthorizationCommand,
+  encodeAuthorizationResult,
+  webAuthorizationMethod,
+} from '@9z/auth-center-shared'
+import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
+import {
   decodeFrontNavigation,
-  decodeViewResolution,
+  decodeJson,
   encodeHomRequest,
+  encodeJson,
   encodeViewRequest,
   frontNavigationPublishMethod,
   type FrontNavigation,
   listPublicHOMMethods,
-  type ViewSlot,
+  openPublicPage,
+  type PageResponse,
 } from '@9z/gateway-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { listenMicro } from '@ainess/micro'
 import { RegistryServer } from '@ainess/registry-server'
 import { RpcMode, rpcPayloadLimit } from '@ainess/rpc'
-import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { createAdminApp } from '../dist/index.js'
 
-test('control serves overview through its file RPC and shares navigation across replicas', {
+test('control streams the authorized overview through its page method and shares navigation across replicas', {
   skip: spawnSync('redis-server', ['--version']).error ? 'Redis server executable is required' : false,
   timeout: 15_000,
 }, async t => {
@@ -99,6 +110,50 @@ test('control serves overview through its file RPC and shares navigation across 
   assert.equal(published[0].entries[0].title, '后台管理')
   assert.equal(published[0].entries[0].path, 'overview')
 
+  const userId = randomUUID()
+  const verifiedCookie = 'unrelated=1; session=verified-test'
+  const auth = await listenMicro({
+    host: '127.0.0.1',
+    port: 0,
+    registry: first.ctx.registryClient,
+    services: [authCenter],
+    methods: [
+      {
+        name: webAuthorizationMethod,
+        mode: RpcMode.Unary,
+        handle({ data }) {
+          const command = decodeAuthorizationCommand(data)
+          assert.equal(command.action, 'identity')
+          return encodeAuthorizationResult(
+            'identity',
+            command.input.cookie === verifiedCookie ? { userId, authTime: Date.now() } : null,
+          )
+        },
+      },
+    ],
+  })
+  cleanup.defer(() => auth.close())
+  let isAdmin = false
+  let roleReads = 0
+  const users = await listenMicro({
+    host: '127.0.0.1',
+    port: 0,
+    registry: first.ctx.registryClient,
+    services: ['user-center'],
+    methods: [
+      {
+        name: 'users.admin-status',
+        mode: RpcMode.Unary,
+        handle({ data }) {
+          assert.deepEqual(decodeJson(data), { userId })
+          roleReads++
+          return encodeJson(isAdmin)
+        },
+      },
+    ],
+  })
+  cleanup.defer(() => users.close())
+
   const overviewInput = {
     requestId: 'test',
     namespace: 'control',
@@ -109,26 +164,52 @@ test('control serves overview through its file RPC and shares navigation across 
     headers: {},
   }
   const overviewRequest = encodeViewRequest(overviewInput)
-  const requestOverview = async () =>
-    decodeViewResolution(await second.ctx.micro.request('control', 'overview', overviewRequest))
+  const requestOverview = (cookie = ['unrelated=1', 'session=verified-test']) =>
+    openPublicPage(
+      second.ctx.micro,
+      { namespace: 'control', operation: 'view.overview' },
+      encodeViewRequest({
+        ...overviewInput,
+        headers: { cookie },
+      }),
+    )
+  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['view.overview'])
   await assert.rejects(second.ctx.micro.request('control', 'view.resolve', overviewRequest), { code: 'NOT_FOUND' })
   await assert.rejects(second.ctx.micro.request('control', 'overview', encodeHomRequest(overviewInput)), {
     code: 'NOT_FOUND',
   })
-  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['overview'])
-  const removed = second.ctx.micro.stream('control', '~.view.delegate', overviewRequest)
-  await assert.rejects(removed.next(), { code: 'NOT_FOUND' })
+  await assert.rejects(second.ctx.micro.stream('control', 'rsc.render', overviewRequest).next(), { code: 'NOT_FOUND' })
+  const signIn = {
+    status: 302,
+    location: authStartLocation(AuthorizationScene.Web, overviewInput.requestTarget),
+    headers: { 'cache-control': ['no-store'] },
+  }
+  assert.deepEqual(await requestOverview([]), signIn)
+  assert.deepEqual(await requestOverview(['session=expired']), signIn)
+  assert.equal(roleReads, 0)
+  assert.deepEqual(await requestOverview(), { status: 403 })
+  assert.equal(roleReads, 1)
+  isAdmin = true
+  assert.deepEqual(decodeAdminNavigationList(await second.ctx.micro.request('control', 'navigation.list')), [])
+  await assert.rejects(
+    second.ctx.micro.request(
+      'control',
+      'navigation.list',
+      encodeViewRequest({ ...overviewInput, path: 'navigation/list', requestTarget: '/control/navigation/list' }),
+    ),
+    { code: 'NOT_FOUND' },
+  )
+  await assert.rejects(second.ctx.micro.request('control', '~.navigation.list'), { code: 'NOT_FOUND' })
   const overview = await requestOverview()
   assert.equal(overview.status, 200)
   assert.equal(overview.title, '后台管理')
-  const defaultShell = overview.slots[0]
-  assert.equal(defaultShell.target.entryId, 'shell')
+  assert.equal(overview.target.entryId, 'shell')
   const publicationFile = new URL('../dist/rsc-publication.json', import.meta.url)
   const publication = await readFile(publicationFile, 'utf8')
-  assert.deepEqual(JSON.parse(publication), { service: 'control', directory: `rsc/${defaultShell.target.buildId}` })
-  const renderer = createMicroRscRenderer(second.ctx.micro, { service: 'control' })
-  const renderFlight = async ({ target, input }: ViewSlot) => {
-    const stream = await renderer.render({ target, input: input ?? null, context: null })
+  assert.deepEqual(JSON.parse(publication), { service: 'control', directory: `rsc/${overview.target.buildId}` })
+  const renderFlight = async (result: PageResponse) => {
+    assert.equal(result.status, 200)
+    const { stream } = result
     const chunks: Uint8Array[] = []
     try {
       for await (const chunk of stream.flight) chunks.push(chunk)
@@ -137,14 +218,17 @@ test('control serves overview through its file RPC and shares navigation across 
     }
     return Buffer.concat(chunks).toString()
   }
-  assert.match(await renderFlight(defaultShell), /"overview":"\/control\/overview"/u)
+  assert.match(await renderFlight(overview), /"overview":"\/control\/overview"/u)
+  isAdmin = false
+  assert.deepEqual(await requestOverview(), { status: 403 })
+  isAdmin = true
 
   const unicodeSnapshot = {
     namespace: 'blog',
     revision: 0,
     entries: [{ id: 'posts', title: String.fromCharCode(0xd800), path: 'posts' }],
   }
-  await registerAdminNavigation(first.ctx.micro, unicodeSnapshot)
+  await first.ctx.micro.request('control', 'navigation.publish', encodeAdminNavigation(unicodeSnapshot))
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [unicodeSnapshot])
   await registerAdminNavigation(second.ctx.micro, unicodeSnapshot)
   assert.deepEqual(await listAdminNavigation(first.ctx.micro), [unicodeSnapshot])
@@ -178,13 +262,13 @@ test('control serves overview through its file RPC and shares navigation across 
   assert.equal(await readFile(publicationFile, 'utf8'), publication)
   const page = await requestOverview()
   assert.equal(page.status, 200)
-  assert.deepEqual(page.slots[0].target, defaultShell.target)
-  const flight = await renderFlight(page.slots[0])
+  assert.deepEqual(page.target, overview.target)
+  const flight = await renderFlight(page)
   assert.match(flight, /"href":"\/blog\/posts"/u)
 
   await registerAdminNavigation(first.ctx.micro, { ...snapshot, revision: 3, entries: [] })
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [{ ...snapshot, revision: 3, entries: [] }])
-  assert.doesNotMatch(await renderFlight(defaultShell), /"href":"\/blog\/posts"/u)
+  assert.doesNotMatch(await renderFlight(await requestOverview()), /"href":"\/blog\/posts"/u)
 
   const snapshots = await listAdminNavigation(second.ctx.micro)
   const limit = rpcPayloadLimit()
@@ -205,8 +289,7 @@ test('control serves overview through its file RPC and shares navigation across 
   assert.equal(full.byteLength, limit)
   const fullOverview = await requestOverview()
   assert.equal(fullOverview.status, 200)
-  assert.equal(fullOverview.slots[0].input, undefined)
-  assert.match(await renderFlight(fullOverview.slots[0]), /"href":"\/capacity-a\/posts"/u)
+  assert.match(await renderFlight(fullOverview), /"href":"\/capacity-a\/posts"/u)
 
   const entry = boundary.entries[0]
   await registerAdminNavigation(first.ctx.micro, {

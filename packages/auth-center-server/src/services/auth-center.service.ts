@@ -1,4 +1,5 @@
 import type { AuthorizationResponse, VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
+import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { defineService, type InferService } from '@ainess/framework'
 import type {} from '@ainess/ioredis'
 import type { AuthorizationRequest, CheckDecision } from '../adapters/base-authorization-adapter.js'
@@ -6,11 +7,9 @@ import {
   flowCookieName,
   flowCookie,
   readCookie,
-  sessionCookieName,
   type WebAuthorizationAdapter,
 } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
-import type { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { RedisWebAuthorizationStore } from '../stores/web-store.js'
 
 type WebLogin = { challenge: string; binding: string; returnTo: string; identity: VerifiedLoginProof | null }
@@ -90,9 +89,9 @@ class AuthCenter {
     return response
   }
 
-  findWebIdentity(headers: Headers): Promise<VerifiedIdentity | null> {
-    const token = readCookie(headers, sessionCookieName)
-    return token ? this.store.findSession(token) : Promise.resolve(null)
+  async findWebIdentity(headers: Headers): Promise<VerifiedIdentity | null> {
+    const decision = await this.web.check({ scene: AuthorizationScene.Web, headers })
+    return decision.kind === 'ready' ? decision.identity : null
   }
 
   readEpoch(userId: string) {

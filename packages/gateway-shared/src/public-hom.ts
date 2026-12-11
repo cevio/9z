@@ -3,17 +3,15 @@ import { loadMicroControllers, type MicroControllerDirectoryOptions } from '@ain
 import { type RpcMethod, RpcError, RpcMode } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import { decodeGatewayRequest, decodeJson, encodeJson, type GatewayRequest } from './protocol.js'
+import { loadPageControllers, type PageAuthorization, pageMethodPrefix, readPageResponse } from './page.js'
+import { decodeGatewayRequest, decodeJson, encodeJson, type GatewayRequest, type HomRequest } from './protocol.js'
 
 type UnaryMethod = Extract<RpcMethod, { mode: RpcMode.Unary }>
 type UnaryController = (ctx: Context) => Omit<UnaryMethod, 'name'>
-type GatewayRequestKind = GatewayRequest['kind']
-type DecodedCall<Kind extends GatewayRequestKind> = Omit<Parameters<UnaryMethod['handle']>[0], 'data'> & {
-  data: Extract<GatewayRequest, { kind: Kind }>
-}
-type PublicController<Kind extends GatewayRequestKind> = (ctx: Context) => {
+type HomCall = Omit<Parameters<UnaryMethod['handle']>[0], 'data'> & { data: HomRequest }
+type PublicController = (ctx: Context) => {
   mode: RpcMode.Unary
-  handle(call: DecodedCall<Kind>): ReturnType<UnaryMethod['handle']>
+  handle(call: HomCall): ReturnType<UnaryMethod['handle']>
 }
 type Micro = Pick<MicroClient, 'request'>
 type RequestOptions = Parameters<MicroClient['request']>[3]
@@ -21,24 +19,17 @@ const publicHandlers = new WeakSet<UnaryMethod['handle']>()
 const publicMethodList = z.array(z.string().min(1))
 const invalidRpcSegment = /[\\:*?#{}()[\].]/u
 
-export const publicHOMMethodsOperation = '~.hom.list'
+export const publicHOMMethodsOperation = 'hom.list'
 
-export function publicHOMMethodName(path: string): string | undefined {
+export function publicHOMMethodName(path: string, prefix = ''): string | undefined {
   const segments = path.split('/')
-  if (
-    segments[0] === '~' ||
-    Buffer.byteLength(path) > 255 ||
-    segments.some(part => !part || invalidRpcSegment.test(part))
-  ) {
+  if (Buffer.byteLength(prefix + path) > 255 || segments.some(part => !part || invalidRpcSegment.test(part))) {
     return
   }
-  return segments.join('.')
+  return prefix + segments.join('.')
 }
 
-export function definePublicHOMController<Kind extends GatewayRequestKind = GatewayRequestKind>(
-  create: PublicController<Kind>,
-  kind?: Kind,
-): UnaryController {
+export function definePublicHOMController(create: PublicController): UnaryController {
   return ctx => {
     const controller = create(ctx)
     const handle: UnaryMethod['handle'] = call => {
@@ -49,8 +40,8 @@ export function definePublicHOMController<Kind extends GatewayRequestKind = Gate
       } catch (cause) {
         throw new RpcError('INVALID_ARGUMENT', 'Invalid Gateway request', { cause })
       }
-      if (kind !== undefined && data.kind !== kind) throw new RpcError('NOT_FOUND', 'Unsupported Gateway request kind')
-      return controller.handle({ ...call, data: data as DecodedCall<Kind>['data'] })
+      if (data.kind !== 'hom') throw new RpcError('NOT_FOUND', 'Unsupported Gateway request kind')
+      return controller.handle({ ...call, data })
     }
     publicHandlers.add(handle)
     return { mode: controller.mode, handle }
@@ -66,7 +57,11 @@ function isGatewayRequest(data: Uint8Array) {
   }
 }
 
-export function publicHOMControllers({ inject, ...options }: MicroControllerDirectoryOptions) {
+export function publicHOMControllers({
+  inject,
+  authorizePage,
+  ...options
+}: MicroControllerDirectoryOptions & { authorizePage?: PageAuthorization }) {
   return {
     name: 'public-hom-controllers',
     inject,
@@ -74,6 +69,9 @@ export function publicHOMControllers({ inject, ...options }: MicroControllerDire
       const methods = await loadMicroControllers(ctx, options)
       const published: string[] = []
       const guarded = methods.map(method => {
+        if (method.name.startsWith(pageMethodPrefix)) {
+          throw new TypeError(`RPC method "${method.name}" uses the reserved page prefix "${pageMethodPrefix}"`)
+        }
         if (method.mode !== RpcMode.Unary) return method
         if (publicHandlers.has(method.handle)) {
           published.push(method.name)
@@ -86,9 +84,12 @@ export function publicHOMControllers({ inject, ...options }: MicroControllerDire
         }
         return { ...method, handle }
       })
+      const pages = await loadPageControllers(ctx, options, authorizePage)
+      published.push(...pages.map(page => page.name))
       const catalogue = encodeJson(published.sort())
       ctx.provide('microControllers', [
         ...guarded,
+        ...pages,
         {
           name: publicHOMMethodsOperation,
           mode: RpcMode.Unary,
@@ -120,6 +121,7 @@ export async function findPublicHOMRpc(
   { namespace, operation }: { namespace: string; operation: string },
   options?: RequestOptions,
 ) {
+  if (operation.startsWith(pageMethodPrefix)) return
   const published = await listPublicHOMMethods(micro, namespace, options)
   if (!published.includes(operation)) return
   return async <Result>(payload: Uint8Array, decode: (data: Uint8Array) => Result): Promise<Result> => {
@@ -130,4 +132,24 @@ export async function findPublicHOMRpc(
       throw new RpcError('INTERNAL', 'Invalid target response', { cause })
     }
   }
+}
+
+export async function openPublicPage(
+  micro: Pick<MicroClient, 'request' | 'stream'>,
+  { namespace, operation }: { namespace: string; operation: string },
+  payload: Uint8Array,
+  signal?: AbortSignal,
+) {
+  const published = await listPublicHOMMethods(micro, namespace, { signal })
+  if (!operation.startsWith(pageMethodPrefix) || !published.includes(operation)) {
+    throw new RpcError('NOT_FOUND', 'No matching service page')
+  }
+  return readPageResponse(
+    micro.stream(namespace, operation, payload, {
+      signal,
+      timeoutMs: false,
+      firstResponseTimeoutMs: 5_000,
+      readIdleTimeoutMs: 30_000,
+    }),
+  )
 }

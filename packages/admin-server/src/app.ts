@@ -6,6 +6,7 @@ import { ioredisFromConfig } from '@ainess/ioredis/config-center'
 import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
+import { adminPageAccess } from './http/admin-page-access.js'
 import { publishControlNavigation } from './services/front-navigation.js'
 
 export function createAdminApp(address: RpcAddress) {
@@ -18,8 +19,10 @@ export function createAdminApp(address: RpcAddress) {
       use(
         publicHOMControllers({
           directory: new URL('./controllers/', import.meta.url),
+          authorizePage: adminPageAccess,
           inject: [
             'controlShell',
+            'micro',
             'models',
             'models.adminNavigation',
             'models.adminNavigation.publish',

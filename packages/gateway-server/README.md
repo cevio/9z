@@ -5,18 +5,18 @@
 | HTTP | 接收方 |
 | --- | --- |
 | `/-/{namespace}/{...paths}` | 接收 JSON 或 multipart，由同一个命名 RPC 处理，上传请求携带暂存文件引用 |
-| `GET`、`HEAD` `/{namespace}/{...paths}` 和 `/~/{namespace}/{...paths}` | 调用目标页面的命名 RPC，按 View 响应输出页面或重定向 |
+| `GET`、`HEAD` `/{namespace}/{...paths}` | 调用目标服务的 `view.*` 页面方法，读取响应状态和 Flight 流 |
 | `GET`、`HEAD` `/` | 提供已发布的首页导航和已挂载的首页 RSC 贡献 |
 
-`namespace` 原样匹配 Registry 服务名。Gateway 将非空的静态路径段用 `.` 拼接成 RPC 方法名，例如 `/auth-center/abc/def/ghj`、`/-/auth-center/abc/def/ghj` 和 `/~/auth-center/abc/def/ghj` 都对应 `auth-center` 的 `abc.def.ghj`，即服务内的 `controllers/abc/def/ghj.rpc.ts`。Gateway 向该服务读取公开 HOM Controller 清单，方法已发布时直接调用同名 RPC。方法未发布时返回 404。`/-/rsc` 用来提供 RSC 运行资源。
+`namespace` 原样匹配 Registry 服务名。Gateway 将静态路径段用 `.` 拼接。页面入口调用 `view.<路径>`，API 入口调用 `<路径>`。例如 `/user-center/login` 调用 `view.login`，`/-/user-center/login` 调用 `login`。Gateway 在调用前核对目标服务发布的公开清单，方法未发布时返回 404。`/-/rsc` 提供 RSC 运行资源。
 
 Gateway 根据入口选择 View 或 HOM 编码，RPC 请求用 `kind: 'view'` 和 `kind: 'hom'` 区分两种协议。请求仍携带完整请求目标、HTTP 方法和查询参数。网关的发送、接收和响应转换由 `src/http/` 负责。
 
-站点入口 `src/ainess.config.ts` 为 `/control/overview` 装配 Admin 布局。该页面直接调用 `control` 的 `overview`。Gateway 根据挂载清单验证每个视图目标属于请求的命名空间。程序化宿主直接调用 `createGatewayApp()` 可按需提供 `views` 选项。页面布局同时提供服务端渲染函数和能用同一布局水合的浏览器入口。默认站点的 Admin 布局由服务端和浏览器端共同引用 `src/views/site-layouts.ts` 中的定义。
+页面所属服务在 `view.*` 中执行访问校验并产生 Flight 流。Gateway 验证流使用的构建和入口归属，再通过 Ainess RSC Host 输出首屏 HTML 或站内导航响应。站点入口 `src/ainess.config.ts` 为 `/control/overview` 装配 Admin 布局。程序化宿主可通过 `createGatewayApp()` 的 `views` 选项装配相应的服务端布局和浏览器入口。
 
 页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。Gateway 继续传递原始 HTTP 方法，由目标 RPC 决定具体处理行为。
 
-HTTP 和 Micro Controller 共用 `src/controllers/`。Ainess HTTP Loader 加载 `*.controller.js`，Micro Loader 加载 `*.rpc.js`。HTTP Controller 从原始请求目标读取服务名和路径。
+HTTP、页面与 Micro Controller 共用 `src/controllers/`。HTTP Controller 从原始请求目标读取服务名和路径。本站首页的页面入口是 `index.rsc.ts`，由本地 HTTP Controller 装配。
 
 ## 配置与启动
 
@@ -65,6 +65,14 @@ pnpm --filter @9z/gateway-server start
 上传回传的 `fileKey` 相对于共享暂存目录。处理方的副本需要能读取 Gateway 写入的文件。同机默认以同一个系统用户运行。
 
 仓库根目录的 `pnpm build` 在服务构建后运行根目录的 `build:rsc-mounts`。根 `package.json` 选择站点的 RSC 发布清单并将路径传给 Gateway 的 `scripts/build-rsc-mounts.ts`。脚本校验并复制产物到 `dist/rsc/`，生成记录挂载路径 `rsc/<moduleId>/<buildId>` 和 Micro 服务名的 `dist/rsc-mounts.json`。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway 和所选服务产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
+
+从旧版页面 RPC 迁移且工作树保留旧 `dist/` 时，在首次运行 `pnpm build` 前删除下列构建产物。路径相对于各包的 `dist/controllers/`，每项删除对应的 `.js` 和 `.d.ts`。残留的旧页面 RPC 会在加载时引用已移除的编码函数，旧渲染接口也会被加载。
+
+| 包 | 旧产物 |
+| --- | --- |
+| `admin-server` | `overview.rpc`、`rsc/render.rpc`、`~/navigation/list.rpc`、`~/navigation/publish.rpc` |
+| `auth-center-server` | `start.rpc`、`continue.rpc`、`rsc/render.rpc` |
+| `user-center-server` | `rsc/render.rpc` |
 
 构建完成后运行 `pnpm --filter @9z/gateway-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验挂载清单引用的产物，每个 RSC 模块只收录清单指定的一份。本地 `dist/rsc/` 保留历史构建。
 

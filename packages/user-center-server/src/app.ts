@@ -8,6 +8,7 @@ import { registry, type RpcAddress } from '@ainess/registry-client'
 import { typeormFromConfig } from '@ainess/typeorm/config-center'
 import { userEntity } from './entities/user.js'
 import { accountSchemas } from './models/account.model.js'
+import { publishAdminNavigation } from './services/admin-navigation.js'
 import { userCenter } from '@9z/user-center-shared'
 
 export function createUserCenterApp(address: RpcAddress) {
@@ -22,13 +23,16 @@ export function createUserCenterApp(address: RpcAddress) {
           directory: new URL('./controllers/', import.meta.url),
           inject: [
             'micro',
+            'userCenterAdminUsersView',
             'userCenterView',
             'models',
             'models.userAccount',
             ...Object.keys(accountSchemas).map(operation => `models.userAccount.${operation}`),
             'models.userProfile',
             'models.userProfile.getProfile',
+            'models.userProfile.getAccount',
             'models.userProfile.isAdmin',
+            'models.userProfile.listForAdmin',
           ],
         }),
       ),
@@ -59,6 +63,6 @@ export function createUserCenterApp(address: RpcAddress) {
       ),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
-    entries: [use(microListener)],
+    entries: [use(microListener), use(publishAdminNavigation)],
   })
 }

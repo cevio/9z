@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { RpcMode, RpcPeer, RpcServer } from '@ainess/rpc'
+import { RpcError, RpcMode, RpcPeer, RpcServer, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import {
   decodeFrontNavigation,
@@ -14,6 +14,7 @@ import {
   decodeHomResponse,
   decodeJson,
   decodeViewRequest,
+  definePageController,
   encodeFrontNavigation,
   encodeHomRequest,
   encodeHomResponse,
@@ -22,12 +23,16 @@ import {
   findPublicHOMRpc,
   frontNavigationListMethod,
   frontNavigationService,
+  forwardScopedPage,
   listFrontNavigation,
   namespaceSchema,
   openPublicPage,
   publicHOMControllers,
   publicHOMMethodsOperation,
   registerFrontNavigation,
+  rpcFailureStatus,
+  scopedPageMethod,
+  splitScopedPagePath,
 } from '../dist/index.js'
 import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath } from '../dist/paths.js'
 import type { FrontNavigation, HomRequest, ViewRequestInput } from '../dist/index.js'
@@ -286,6 +291,7 @@ test('a page and a HOM controller at the same path register separate methods and
     assert.equal(await findPublicHOMRpc(micro, page), undefined)
     const response = await openPublicPage(micro, page, encodeViewRequest(input))
     assert.equal(response.status, 200)
+    assert.ok('stream' in response)
     assert.deepEqual(response.target, target)
     assert.equal(response.title, 'posts/latest')
     const chunks = []
@@ -299,6 +305,7 @@ test('a page and a HOM controller at the same path register separate methods and
       encodeViewRequest({ ...input, method: 'HEAD', rawQuery: { fail: ['1'] } }),
     )
     assert.equal(head.status, 200)
+    assert.ok('stream' in head)
     assert.deepEqual(head.target, target)
     assert.equal(head.title, 'posts/latest')
     assert.equal((await head.stream.flight[Symbol.asyncIterator]().next()).done, true)
@@ -341,4 +348,294 @@ test('an invalid page metadata frame closes the response stream', async () => {
     code: 'INTERNAL',
   })
   assert.equal(closed, true)
+})
+
+test('published page scopes relay a nested page over real RPC and exact methods win', async t => {
+  const library = JSON.stringify(new URL('../dist/index.js', import.meta.url).href)
+  const rpc = JSON.stringify(import.meta.resolve('@ainess/rpc'))
+  const pageSource = `import { definePageController, encodeJson } from ${library}
+    import { RpcError } from ${rpc}
+    export default definePageController(() => ({ data }) => ({
+      status: 200,
+      title: data.namespace,
+      target: { moduleId: data.namespace, buildId: 'build-1', entryId: 'page' },
+      openStream() {
+        if (data.method === 'HEAD') throw new Error('HEAD opened a stream')
+        if (data.rawQuery.capacity) throw new RpcError('RESOURCE_EXHAUSTED', 'Provider capacity exhausted')
+        return {
+          flight: (async function* () { yield encodeJson(data) })(),
+          async close() {},
+        }
+      },
+    }))`
+  const scoped = definePageController(() => call => {
+    const next = splitScopedPagePath(call.data.path)
+    return next ? forwardScopedPage(micro, call, next) : { status: 404 }
+  })
+  const peers = new Map<string, RpcPeer>()
+  function peer(namespace: string) {
+    const client = peers.get(namespace)
+    assert.ok(client, namespace)
+    return client
+  }
+  const micro = {
+    request: (namespace: string, operation: string, data?: Uint8Array) => peer(namespace).request(operation, data),
+    stream: (namespace: string, operation: string, data?: Uint8Array) => peer(namespace).stream(operation, data),
+  }
+  for (const [namespace, pages] of [
+    ['portal', ['inner/local.rsc.js']],
+    ['inner', ['overview.rsc.js']],
+    ['leaf.v2', ['users/list.rsc.js', 'users/registered/members.rsc.js']],
+  ] as const) {
+    const directory = await fixtures(t, Object.fromEntries(pages.map(file => [file, pageSource])))
+    const ctx = new Context()
+    t.after(() => ctx.fiber.dispose())
+    await ctx
+      .plugin(
+        publicHOMControllers({
+          directory,
+          scopePage: namespace === 'leaf.v2' ? undefined : scoped,
+          authorizePage:
+            () =>
+            ({ data }) =>
+              data.rawQuery.denied ? { status: 403 } : undefined,
+        }),
+      )
+      .await()
+    const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
+    t.after(() => server.close())
+    const client = await RpcPeer.connect(server.address)
+    t.after(() => client.close())
+    peers.set(namespace, client)
+  }
+
+  const path = 'inner/leaf.v2/users/list'
+  const input = { ...request, namespace: 'portal', path, requestTarget: `/portal/${path}?tag=a&tag=b` }
+  const open = (options: Partial<ViewRequestInput> = {}) =>
+    openPublicPage(
+      micro,
+      { namespace: input.namespace, path: options.path ?? path },
+      encodeViewRequest({
+        ...input,
+        ...options,
+      }),
+    )
+
+  const page = await open()
+  assert.equal(page.status, 200)
+  assert.ok('stream' in page)
+  assert.equal(page.title, 'leaf.v2')
+  assert.deepEqual(page.providers, ['inner', 'leaf.v2'])
+  const chunks: unknown[] = []
+  for await (const chunk of page.stream.flight) chunks.push(decodeJson(chunk))
+  assert.deepEqual(chunks, [{ ...input, kind: 'view', namespace: 'leaf.v2', path: 'users/list' }])
+
+  const head = await open({ method: 'HEAD' })
+  assert.ok('stream' in head)
+  assert.deepEqual(head.providers, ['inner', 'leaf.v2'])
+  assert.equal((await head.stream.flight[Symbol.asyncIterator]().next()).done, true)
+  assert.deepEqual(await open({ rawQuery: { denied: ['1'] } }), { status: 403 })
+
+  const exact = await open({ path: 'inner/local' })
+  assert.ok('stream' in exact)
+  assert.equal(exact.title, 'portal')
+  assert.equal(exact.providers, undefined)
+  await exact.stream.close()
+  await assert.rejects(open({ path: '$scope' }), { code: 'NOT_FOUND' })
+
+  // A leaf's longer method can have less capacity than the scope even after removing the prefixes.
+  const leafPath = 'users/registered/members'
+  const capacityPath = `inner/leaf.v2/${leafPath}`
+  const requestTarget = `/portal/${capacityPath}?pad=`
+  const empty = { ...input, path: capacityPath, requestTarget, rawQuery: { pad: [''] } }
+  const limit = rpcPayloadLimit(scopedPageMethod)
+  const padding = 'x'.repeat(Math.floor((limit - encodeViewRequest(empty).byteLength) / 2))
+  const padded = { ...empty, requestTarget: requestTarget + padding, rawQuery: { pad: [padding] } }
+  assert.ok(encodeViewRequest(padded).byteLength <= limit)
+  assert.ok(
+    encodeViewRequest({ ...padded, namespace: 'leaf.v2', path: leafPath }).byteLength >
+      rpcPayloadLimit('view.users.registered.members'),
+  )
+  assert.deepEqual(await open(padded), { status: 413 })
+  await assert.rejects(
+    open({ rawQuery: { capacity: ['1'] } }),
+    (error: unknown) =>
+      error instanceof RpcError && error.code === 'RESOURCE_EXHAUSTED' && rpcFailureStatus(error) === 502,
+  )
+})
+
+test('rejects a scope continuation which did not consume the current namespace', async () => {
+  const data = decodeViewRequest(encodeViewRequest({ ...request, path: 'inner/users/list' }))
+  const signal = new AbortController().signal
+  let calls = 0
+  const micro = {
+    async request() {
+      calls++
+      return encodeJson(['view.$scope', 'view.users.list'])
+    },
+    async *stream() {
+      calls++
+      yield encodeJson({ status: 403 })
+    },
+  }
+  for (const next of [
+    { namespace: 'other', path: 'users/list' },
+    { namespace: 'inner', path: 'inner/users/list' },
+    { namespace: 'inner', path: 'list' },
+  ]) {
+    await assert.rejects(forwardScopedPage(micro, { data, signal }, next), { name: 'TypeError' })
+  }
+  assert.equal(calls, 0)
+})
+
+test('unexpected or invalid provider chains close their page streams', async () => {
+  const path = 'inner/leaf/users/list'
+  for (const [methods, providers, route] of [
+    [['view.$scope'], ['other'], { path }],
+    [['view.$scope'], ['inner', 'leaf', 'users', 'list'], { path }],
+    [['view.inner.leaf.users.list'], ['inner'], { path }],
+    [['view.inner.leaf.users.list'], ['inner'], { operation: 'view.inner.leaf.users.list' }],
+  ] as const) {
+    let closed = false
+    const micro = {
+      async request() {
+        return encodeJson(methods)
+      },
+      async *stream() {
+        try {
+          yield encodeJson({ status: 200, target, providers })
+          assert.fail('Unexpected Flight read after rejected providers')
+        } finally {
+          closed = true
+        }
+      },
+    }
+    await assert.rejects(openPublicPage(micro, { namespace: 'portal', ...route }, encodeViewRequest(request)), {
+      code: 'INTERNAL',
+    })
+    assert.equal(closed, true)
+  }
+})
+
+test('an opted-in page provider streams its own errors while preserving status and HEAD', async t => {
+  const library = JSON.stringify(new URL('../dist/index.js', import.meta.url).href)
+  const rpc = JSON.stringify(import.meta.resolve('@ainess/rpc'))
+  const directory = await fixtures(t, {
+    'overview.rsc.js': `import { definePageController } from ${library}
+      import { RpcError } from ${rpc}
+      export default definePageController(() => ({ data }) => {
+        if (data.rawQuery.stage?.[0] === 'controller') throw new Error('Controller failure')
+        return {
+          status: 200,
+          target: ${JSON.stringify(target)},
+          openStream() {
+            if (data.rawQuery.stage?.[0] === 'open') throw new RpcError('UNAVAILABLE', 'Renderer unavailable')
+            return {
+              flight: (async function* () {
+                yield Uint8Array.of(1)
+                throw new Error('Flight failure after metadata')
+              })(),
+              async close() {},
+            }
+          },
+        }
+      })`,
+  })
+  const failures: number[] = []
+  let opened = 0
+  let closed = 0
+  const errorTarget = { ...target, entryId: 'error' }
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx
+    .plugin(
+      publicHOMControllers({
+        directory,
+        authorizePage:
+          () =>
+          ({ data }) => {
+            switch (data.rawQuery.stage?.[0]) {
+              case 'denied':
+                return { status: 403 }
+              case 'redirect':
+                return { status: 302, location: '/login' }
+              case 'authorization':
+                throw new RpcError('DEADLINE_EXCEEDED', 'Authorization timed out')
+            }
+          },
+        renderPageError:
+          () =>
+          ({ status }, { data }) => {
+            failures.push(status)
+            return {
+              status,
+              target: errorTarget,
+              title: 'Page error',
+              openStream() {
+                opened++
+                if (data.rawQuery.fallbackFails) throw new Error('Error renderer failed')
+                return {
+                  flight: (async function* () {
+                    yield Uint8Array.of(2)
+                  })(),
+                  async close() {
+                    closed++
+                  },
+                }
+              },
+            }
+          },
+      }),
+    )
+    .await()
+  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
+  t.after(() => server.close())
+  const client = await RpcPeer.connect(server.address)
+  try {
+    const micro = {
+      request: (_namespace: string, operation: string, data?: Uint8Array) => client.request(operation, data),
+      stream: (_namespace: string, operation: string, data?: Uint8Array) => client.stream(operation, data),
+    }
+    const page = { namespace: 'blog', operation: 'view.overview' }
+    const open = (options: Partial<ViewRequestInput> = {}) =>
+      openPublicPage(micro, page, encodeViewRequest({ ...request, path: 'overview', ...options }))
+
+    const head = await open({ method: 'HEAD', rawQuery: { stage: ['denied'] } })
+    assert.equal(head.status, 403)
+    assert.ok('stream' in head)
+    assert.deepEqual(head.target, errorTarget)
+    assert.equal((await head.stream.flight[Symbol.asyncIterator]().next()).done, true)
+    assert.deepEqual([opened, closed], [0, 0])
+
+    for (const [stage, status] of [
+      ['denied', 403],
+      ['controller', 500],
+      ['open', 503],
+      ['authorization', 504],
+    ] as const) {
+      const response = await open({ rawQuery: { stage: [stage] } })
+      assert.equal(response.status, status)
+      assert.ok('stream' in response)
+      assert.deepEqual(response.target, errorTarget)
+      assert.equal(response.title, 'Page error')
+      const chunks: number[][] = []
+      for await (const chunk of response.stream.flight) chunks.push(Array.from(chunk))
+      assert.deepEqual(chunks, [[2]])
+    }
+    assert.deepEqual(failures, [403, 403, 500, 503, 504])
+    assert.deepEqual([opened, closed], [4, 4])
+    assert.deepEqual(await open({ rawQuery: { stage: ['redirect'] } }), { status: 302, location: '/login' })
+    await assert.rejects(open({ rawQuery: { stage: ['denied'], fallbackFails: ['1'] } }), { code: 'INTERNAL' })
+    assert.deepEqual(failures, [403, 403, 500, 503, 504, 403])
+
+    const response = await open()
+    assert.equal(response.status, 200)
+    assert.ok('stream' in response)
+    const flight = response.stream.flight[Symbol.asyncIterator]()
+    assert.deepEqual(Array.from((await flight.next()).value), [1])
+    await assert.rejects(flight.next(), { code: 'INTERNAL' })
+    assert.deepEqual(failures, [403, 403, 500, 503, 504, 403])
+  } finally {
+    await client.close()
+  }
 })

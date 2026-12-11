@@ -1,6 +1,7 @@
 import { gatewayHomPath, gatewayViewPath } from '@9z/gateway-shared/paths'
 
 export const userCenter = 'user-center'
+export const userCenterUsersListPath = 'users/list'
 export type UserCenterPage = 'login' | 'register' | 'profile' | 'forgot-password'
 
 export function userCenterPagePath(page: UserCenterPage) {

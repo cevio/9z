@@ -4,16 +4,13 @@
   "private": true,
   "type": "module",
   "files": [
-    "dist"
+    "dist/index.js",
+    "dist/index.d.ts"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./layout": {
-      "types": "./dist/layout.d.ts",
-      "default": "./dist/layout.js"
     }
   },
   "scripts": {
@@ -24,18 +21,10 @@
   },
   "dependencies": {
     "@9z/gateway-shared": "workspace:*",
-    "@9z/ui-shared": "workspace:*",
-    "@9z/user-center-shared": "workspace:*",
     "@ainess/micro": "4.0.0",
-    "lucide-react": "1.89.0",
     "zod": "4.6.7"
   },
-  "peerDependencies": {
-    "react": "19.3.1"
-  },
   "devDependencies": {
-    "@types/node": "26.6.11",
-    "@types/react": "19.3.3",
-    "react": "19.3.1"
+    "@types/node": "26.6.11"
   }
 }

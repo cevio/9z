@@ -1,23 +1,49 @@
-import type { AdminNavigation } from '@9z/admin-shared'
-import { gatewayViewPath } from '@9z/gateway-shared/paths'
+import {
+  type AdminNavigation,
+  type AdminNavigationEntry,
+  type AdminNavigationLink,
+  adminPagePath,
+} from '@9z/admin-shared'
 
-export interface NavigationLink {
+interface NavigationItem {
   id: string
   title: string
-  href: string
-  group: string
+  order: number
 }
 
-export function controlNavigationLinks(snapshots: AdminNavigation[]) {
+interface NavigationLink extends NavigationItem {
+  href: string
+}
+
+interface NavigationGroup extends NavigationItem {
+  children: NavigationLink[]
+}
+
+export type NavigationEntry = NavigationLink | NavigationGroup
+
+function navigationOrder(left: NavigationItem, right: NavigationItem) {
+  return left.order - right.order || left.id.localeCompare(right.id, 'en')
+}
+
+function navigationItem(namespace: string, { id, title, order = 0 }: AdminNavigationEntry): NavigationItem {
+  return { id: `${namespace}/${id}`, title, order }
+}
+
+function navigationLink(namespace: string, link: AdminNavigationLink): NavigationLink {
+  return { ...navigationItem(namespace, link), href: adminPagePath(namespace, link.path) }
+}
+
+export function controlNavigationEntries(snapshots: readonly AdminNavigation[]): NavigationEntry[] {
   return snapshots
     .flatMap(({ namespace, entries }) =>
-      entries.map(entry => ({
-        id: `${namespace}/${entry.id}`,
-        title: entry.title,
-        group: entry.group ?? namespace,
-        href: gatewayViewPath(namespace, entry.path),
-        order: entry.order ?? 0,
-      })),
+      entries.map(entry =>
+        'children' in entry
+          ? {
+              ...navigationItem(namespace, entry),
+              children: entry.children.map(link => navigationLink(namespace, link)).sort(navigationOrder),
+            }
+          : navigationLink(namespace, entry),
+      ),
     )
-    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id, 'en'))
+    .sort(navigationOrder)
 }

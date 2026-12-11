@@ -46,18 +46,26 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   assert.deepEqual(files.filter(file => file.endsWith('.d.ts')).sort(), [
     'package/dist/app.d.ts',
     'package/dist/index.d.ts',
+    'package/dist/views/control-shell.d.ts',
   ])
   assert.ok(files.includes('package/dist/views/navigation-links.js'))
   assert.ok(files.includes('package/dist/controllers/overview.rsc.js'))
   assert.ok(files.includes('package/dist/http/admin-page-access.js'))
+  assert.ok(files.includes('package/dist/http/admin-page-error.js'))
   assert.ok(!files.includes('package/dist/controllers/overview.rpc.js'))
   assert.ok(!files.includes('package/dist/controllers/rsc/render.rpc.js'))
   assert.ok(files.includes('package/dist/controllers/navigation/list.rpc.js'))
   assert.ok(files.includes('package/dist/controllers/navigation/publish.rpc.js'))
   assert.ok(!files.some(file => file.startsWith('package/dist/controllers/~/')))
   assert.ok(!files.includes('package/dist/controllers/view/resolve.rpc.js'))
-  assert.ok(!files.includes('package/dist/views/control-shell.js'))
-  assert.ok(!files.includes('package/dist/views/control-navigation.js'))
+  for (const file of ['control-layout.js', 'control-shell.js', 'control-navigation.js', 'control-navigation.css']) {
+    assert.ok(files.includes(`package/dist/views/${file}`), file)
+  }
+  const packedMetadata = await run('tar', ['-xOf', archive, 'package/package.json'])
+  assert.deepEqual(JSON.parse(packedMetadata.stdout).exports['./layout'], {
+    types: './dist/views/control-shell.d.ts',
+    default: './dist/views/control-shell.js',
+  })
   const artifacts = files.filter(path => path.startsWith('package/dist/rsc/') && !path.endsWith('/'))
   const currentPrefix = `package/dist/${publication.directory}/`
   for (const style of styles) assert.ok(artifacts.includes(`${currentPrefix}${style}`), style)
@@ -76,4 +84,9 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
 
   const packagedPublication = await run('tar', ['-xOf', archive, 'package/dist/rsc-publication.json'])
   assert.equal(packagedPublication.stdout, publicationContents)
+  const packedManifest = await run('tar', ['-xOf', archive, `${currentPrefix}${artifactManifest}`])
+  assert.ok(
+    parseRscManifest(JSON.parse(packedManifest.stdout)).entries.includes('page-error'),
+    'The Admin RSC publication must contain the page error entry',
+  )
 })

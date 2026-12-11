@@ -3,12 +3,16 @@
 > [!IMPORTANT]
 > **严格遵守根指引的文件职责与目录归属规则。** 本包 `src/` 根目录只放 `app.ts`、`ainess.config.ts` 和 `cli.ts`，分别负责应用装配、读取 Registry 启动配置和提供启动命令。
 
-- 本包拥有邮箱密码登录、注册、注册资料补全及邮箱找回密码。四个 `src/controllers/*.rsc.ts` 入口装配为 `view.*`，在用户中心直接渲染 RSC 流。同名的 `src/controllers/*.rpc.ts` 入口声明为 HOM Controller，承载对应表单提交。
+- 本包拥有邮箱密码登录、注册、资料补全和编辑及邮箱找回密码。四个 `src/controllers/*.rsc.ts` 入口装配为 `view.*`，在用户中心直接渲染 RSC 流。同名的 `src/controllers/*.rpc.ts` 入口声明为 HOM Controller，承载对应表单提交。
+- `src/controllers/users/list.rsc.ts` 提供管理员用户列表。Admin 鉴权后将 `/control/user-center/users/list` 转发到 `view.users.list`。Controller 校验后台入口地址并通过授权中心验证会话，Model 校验 PostgreSQL 中当前的管理员权限，按页读取最小展示字段。User Center 构建该页面自己的 Flight 入口，并通过 Admin 的公开构建入口复用后台外壳。
+- `src/services/admin-navigation.ts` 在 Micro 入口启动后向 Admin 发布「用户 → 用户列表」的导航快照。启动时暂不可达的 Admin 由后台任务重试，停机时取消在途调用。
 - Model 校验字段并管理 PostgreSQL 用户记录。验证码、频率限制及短效资料补全凭证使用 Redis。SMTP 服务维护邮件配置、传输和发码文案。
 - React 界面、样式和样式类型声明放在 `src/views/`。Controller 解释请求、调用 Model 并映射响应，共用的请求适配和资料补全 Cookie 放在 `src/http/`。数据库实体放在 `src/entities/`，依赖资源由 `src/services/` 和应用入口装配。`@9z/user-center-shared` 维护用户中心的服务标识和公共路由，`src/protocol/account-rules.ts` 维护表单和 Model 共用的账号字段规则。
 - 登录、注册、补全资料和找回密码页面复用 `@9z/ui-shared` 的表单、操作和反馈组件。`src/views/tailwind.css` 声明主题和类名扫描范围，由 `scripts/build-view.ts` 编译并交给现有 RSC 发布流程。
 - 资料补全凭证只允许对未填写昵称的账号提交一次资料。Controller 通过 `src/clients/authorization-client.ts` 调用 Registry 中的 `auth-center`，按 `@9z/auth-center-shared` 的契约提交已验证的登录身份并续接原请求。授权中心独立管理 Web 会话和续接状态。
+- `/user-center/profile` 同时承载补全和已登录用户编辑，两种入口共用表单。编辑目标来自授权中心验证的当前会话。提交中的 `expectedUserId` 只用于检测页面打开后切换账号的情况，目标仍由当前会话决定。补全继续使用其 URL 片段、`If-Match` 和单次凭证。
 - 登录页的 View Controller 使用请求 Cookie 检查已有会话，已登录的浏览器直接进入授权中心的续接页。续接路径由授权中心的公开契约生成。
 - `controllers/users/profile.rpc.ts` 承载内部 Micro 方法 `users.profile`，契约与调用函数来自 `@9z/user-center-shared/users`。Model 从 `services/user-profile-cache.service.ts` 读取用户资料。缓存按数据源和用户 ID 隔离，未命中时由缓存加载器查询 PostgreSQL，保存已缓存的字段后刷新对应条目及其过期时间。`controllers/users/admin-status.rpc.ts` 承载内部方法 `users.admin-status`，由 Model 读取 PostgreSQL 的当前管理员权限。
+- `controllers/users/account.rpc.ts` 承载内部 Micro 方法 `users.account`。Controller 通过授权中心核实调用方转交的浏览器会话，Model 只读取当前会话本人的邮箱、昵称和头像，供后台外壳使用。
 - 登录确认密码记录时在数据库共享锁内读取授权中心的凭据标记。密码重置 Model 持有写锁并在提交密码前撤销旧会话，撤销失败则回滚并释放验证码占用。
 - 通过公开 Gateway 页面测试注册、登录、补全资料和密码重置。通过独立 Micro 客户端验证完整资料的缓存命中、保存时刷新和数据源切换。改动 Redis 操作时验证单节点和集群。

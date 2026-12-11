@@ -9,7 +9,7 @@
   "files": [
     "dist/*.js",
     "dist/{controllers,http,models}/**/*.js",
-    "dist/views/{layout,rsc-host,rsc-mounts,site-layouts}.js",
+    "dist/views/{layout,rsc-host,rsc-mounts}.js",
     "dist/app.d.ts",
     "dist/browser/*.mjs",
     "dist/browser/home.css",
@@ -34,7 +34,6 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
-    "@9z/admin-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
     "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
@@ -61,6 +60,7 @@
   },
   "devDependencies": {
     "@9z/admin-server": "workspace:*",
+    "@9z/admin-shared": "workspace:*",
     "@9z/rsc-shared": "workspace:*",
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",

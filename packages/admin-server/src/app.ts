@@ -7,6 +7,8 @@ import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
 import { adminPageAccess } from './http/admin-page-access.js'
+import { adminPageError } from './http/admin-page-error.js'
+import { adminPageScope } from './http/admin-page-scope.js'
 import { publishControlNavigation } from './services/front-navigation.js'
 
 export function createAdminApp(address: RpcAddress) {
@@ -20,6 +22,8 @@ export function createAdminApp(address: RpcAddress) {
         publicHOMControllers({
           directory: new URL('./controllers/', import.meta.url),
           authorizePage: adminPageAccess,
+          renderPageError: adminPageError,
+          scopePage: adminPageScope,
           inject: [
             'controlShell',
             'micro',
@@ -27,6 +31,7 @@ export function createAdminApp(address: RpcAddress) {
             'models.adminNavigation',
             'models.adminNavigation.publish',
             'models.adminNavigation.list',
+            'models.adminNavigation.containsPage',
           ],
         }),
       ),

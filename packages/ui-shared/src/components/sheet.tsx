@@ -14,8 +14,8 @@ function SheetClose(props: SheetPrimitive.Close.Props) {
 }
 
 const sheetSideClasses = {
-  left: 'left-0 border-r data-ending-style:-translate-x-10 data-starting-style:-translate-x-10',
-  right: 'right-0 border-l data-ending-style:translate-x-10 data-starting-style:translate-x-10',
+  left: 'left-0 border-r data-ending-style:-translate-x-full data-starting-style:-translate-x-full',
+  right: 'right-0 border-l data-ending-style:translate-x-full data-starting-style:translate-x-full',
 }
 
 function SheetContent({
@@ -26,7 +26,7 @@ function SheetContent({
   ...props
 }: SheetPrimitive.Popup.Props & { side?: keyof typeof sheetSideClasses; closeLabel?: string | false }) {
   const classes = cn(
-    'fixed inset-y-0 z-50 box-border flex w-3/4 flex-col border-0 border-solid border-border bg-surface text-sm text-foreground shadow-lg outline-none transition-[opacity,translate] duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none sm:max-w-sm',
+    'fixed inset-y-0 z-50 box-border flex w-3/4 flex-col border-0 border-solid border-border bg-surface text-sm text-foreground shadow-lg outline-none transition-transform duration-500 ease-in-out data-ending-style:duration-300 motion-reduce:transition-none sm:max-w-sm',
     sheetSideClasses[side],
   )
   return (

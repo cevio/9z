@@ -4,8 +4,10 @@
 
 | 导入路径 | 导出 |
 | --- | --- |
+| `@9z/ui-shared/avatar` | `Avatar`、`AvatarImage`、`AvatarFallback`、`AvatarBadge`、`AvatarGroup`、`AvatarGroupCount` |
 | `@9z/ui-shared/button` | `Button`、`buttonVariants` |
 | `@9z/ui-shared/button-link` | 沿用 Button 样式的原生链接 `ButtonLink` |
+| `@9z/ui-shared/card` | `Card` 及其标题、内容、说明和动作插槽 |
 | `@9z/ui-shared/input` | `Input` |
 | `@9z/ui-shared/input-group` | `InputGroup`、`InputGroupAddon`、`InputGroupButton`、`InputGroupText`、`InputGroupInput`、`InputGroupTextarea` |
 | `@9z/ui-shared/textarea` | `Textarea` |
@@ -13,9 +15,13 @@
 | `@9z/ui-shared/alert` | `Alert`、`AlertTitle`、`AlertDescription`、`AlertAction` |
 | `@9z/ui-shared/breadcrumb` | `Breadcrumb`、`BreadcrumbList`、`BreadcrumbItem`、`BreadcrumbLink`、`BreadcrumbPage`、`BreadcrumbSeparator` |
 | `@9z/ui-shared/collapsible` | `Collapsible`、`CollapsibleTrigger`、`CollapsibleContent` |
+| `@9z/ui-shared/dropdown-menu` | `DropdownMenu`、`DropdownMenuTrigger`、`DropdownMenuContent`、`DropdownMenuGroup`、`DropdownMenuItem`、`DropdownMenuLabel`、`DropdownMenuSeparator` |
+| `@9z/ui-shared/empty` | `Empty`、`EmptyDescription` |
+| `@9z/ui-shared/pagination` | `Pagination`、`PaginationContent`、`PaginationItem`、`PaginationLink` |
 | `@9z/ui-shared/separator` | `Separator` |
 | `@9z/ui-shared/sheet` | `Sheet`、`SheetContent`、`SheetTitle`、`SheetClose` |
 | `@9z/ui-shared/sidebar` | `SidebarProvider`、`Sidebar`、`SidebarTrigger`、`useSidebar` |
+| `@9z/ui-shared/table` | `Table`、`TableHeader`、`TableBody`、`TableFooter`、`TableRow`、`TableHead`、`TableCell`、`TableCaption` |
 | `@9z/ui-shared/tailwind.css` | 站点使用的 Tailwind v4 层、utilities 和共享主题 |
 | `@9z/ui-shared/theme.css` | Tailwind v4 的主题输入 |
 | `@9z/ui-shared/build-tailwind` | 供服务构建脚本调用的 `buildTailwind({ root, input, output })` |

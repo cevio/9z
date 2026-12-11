@@ -1,0 +1,4 @@
+@import "@9z/ui-shared/tailwind.css";
+
+@source "./admin-users-page.tsx";
+@source "./admin-users-pagination.tsx";

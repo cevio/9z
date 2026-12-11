@@ -87,3 +87,27 @@ test('administrator status uses an independent RPC and rejects malformed replies
     code: 'INTERNAL',
   })
 })
+
+test('the current account lookup sends the session cookie and validates the private summary', async () => {
+  const { getUserAccount, decodeUserAccountRequest, encodeUserAccountResult } = await import(
+    '@9z/user-center-shared/users'
+  )
+  const signal = new AbortController().signal
+  const cookie = 'session=verified'
+  const account = { email: 'owner@example.test', nick_name: '作者', avatar_url: null }
+  const client: Parameters<typeof getUserAccount>[0] = {
+    async request(service, method, bytes, options) {
+      assert.equal(service, 'user-center')
+      assert.equal(method, 'users.account')
+      assert.deepEqual(bytes && decodeUserAccountRequest(bytes), { cookie })
+      assert.deepEqual(options, { signal })
+      return encodeUserAccountResult(account)
+    },
+  }
+  assert.deepEqual(await getUserAccount(client, cookie, { signal }), account)
+  assert.equal(await getUserAccount({ request: async () => encodeUserAccountResult(null) }, cookie), null)
+  assert.throws(() => decodeUserAccountRequest(encodeJson({ cookie, userId })), { code: 'INVALID_ARGUMENT' })
+  await assert.rejects(getUserAccount({ request: async () => encodeJson({ ...account, is_admin: true }) }, cookie), {
+    code: 'INTERNAL',
+  })
+})

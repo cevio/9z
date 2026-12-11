@@ -37,7 +37,7 @@ function toRenderSlot({ target, input, context }: ViewSlot) {
 }
 
 type OpenPageStream = (signal?: AbortSignal) => Promise<RscRenderStream>
-type GatewayPage = Omit<Extract<PageResponse, { status: 200 }>, 'stream'> &
+type GatewayPage = Pick<Extract<PageResponse, { stream: RscRenderStream }>, 'target' | 'title'> &
   ({ stream: RscRenderStream } | { openStream: OpenPageStream }) & {
     readonly lang?: string
     readonly fragments?: readonly ViewSlot[]

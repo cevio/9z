@@ -3,9 +3,14 @@ export {
   definePageController,
   encodePageResponseMetadata,
   type PageCall,
+  type PageController,
   type PageControllerResponse,
+  type PageErrorRenderer,
+  type PageFailure,
   pageMethodPrefix,
   type PageResponse,
+  rpcFailureStatus,
+  scopedPageMethod,
 } from './page.js'
 export {
   decodeFrontNavigation,
@@ -49,9 +54,11 @@ export {
 export {
   definePublicHOMController,
   findPublicHOMRpc,
+  forwardScopedPage,
   listPublicHOMMethods,
   openPublicPage,
   publicHOMControllers,
   publicHOMMethodName,
   publicHOMMethodsOperation,
+  splitScopedPagePath,
 } from './public-hom.js'

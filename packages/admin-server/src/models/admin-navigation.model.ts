@@ -1,4 +1,5 @@
 import { adminNavigationSchema } from '@9z/admin-shared'
+import { namespaceSchema } from '@9z/gateway-shared'
 import '@ainess/ioredis'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import { waitForSignal } from '@ainess/runtime/abort'
@@ -24,6 +25,7 @@ return 1
 
 // EVAL reads the primary even when the Redis Cluster client allows reads from replicas.
 const readNavigation = "return redis.call('HVALS', KEYS[1])"
+const readScope = "return redis.call('HGET', KEYS[1], ARGV[1])"
 
 const model = defineModel('adminNavigation', {
   publish: defineModelOperation({
@@ -54,6 +56,21 @@ const model = defineModel('adminNavigation', {
       return records
         .map(record => adminNavigationSchema.parse(JSON.parse(record)))
         .sort((a, b) => a.namespace.localeCompare(b.namespace, 'en'))
+    },
+  }),
+  containsPage: defineModelOperation({
+    schema: z.strictObject({ namespace: namespaceSchema, path: z.string() }),
+    inject: ['ioredis'],
+    async execute({ namespace, path }, { signal }, { ioredis }) {
+      signal?.throwIfAborted()
+      const record = (await waitForSignal(ioredis.eval(readScope, 1, navigationKey, namespace), signal)) as
+        | string
+        | null
+      if (record === null) return false
+      const { entries } = adminNavigationSchema.parse(JSON.parse(record))
+      return entries.some(entry =>
+        'children' in entry ? entry.children.some(link => link.path === path) : entry.path === path,
+      )
     },
   }),
 })

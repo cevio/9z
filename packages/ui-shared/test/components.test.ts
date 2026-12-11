@@ -2,14 +2,47 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { Alert, AlertDescription, AlertTitle } from '@9z/ui-shared/alert'
+import { Avatar, AvatarFallback } from '@9z/ui-shared/avatar'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@9z/ui-shared/dropdown-menu'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z/ui-shared/field'
 import { Input } from '@9z/ui-shared/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
+import { Separator } from '@9z/ui-shared/separator'
+import { Sidebar, SidebarMenuButton, SidebarMenuSubButton, SidebarProvider } from '@9z/ui-shared/sidebar'
 import { Textarea } from '@9z/ui-shared/textarea'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+
+test('Avatar renders its fallback and keeps the shared sizing and caller shape', () => {
+  const html = renderToStaticMarkup(
+    createElement(Avatar, { size: 'sm', className: 'rounded-lg' }, createElement(AvatarFallback, null, 'EV')),
+  )
+  assert.match(html, /data-slot="avatar"[^>]+data-size="sm"/u)
+  assert.match(html, /\brounded-lg\b/u)
+  assert.match(html, /data-slot="avatar-fallback"[^>]*>EV<\//u)
+})
+
+test('DropdownMenu uses its rendered trigger and leaves the closed popup unmounted', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      DropdownMenu,
+      null,
+      createElement(DropdownMenuTrigger, { render: createElement(Button, { variant: 'ghost' }) }, '用户中心'),
+      createElement(
+        DropdownMenuContent,
+        { side: 'right', align: 'end' },
+        createElement(DropdownMenuItem, { render: createElement('a', { href: '/user-center/login' }) }, '账号与资料'),
+      ),
+    ),
+  )
+  assert.match(html, /^<button\b/u)
+  assert.match(html, /aria-haspopup="menu"/u)
+  assert.match(html, /aria-expanded="false"/u)
+  assert.match(html, /data-slot="dropdown-menu-trigger"/u)
+  assert.doesNotMatch(html, /账号与资料|role="menu"/u)
+})
 
 test('Button preserves form semantics and merges caller sizing', () => {
   const html = renderToStaticMarkup(
@@ -21,6 +54,13 @@ test('Button preserves form semantics and merges caller sizing', () => {
   assert.match(html, /\bdata-slot="button"/u)
   assert.match(html, /\bh-11\b/u)
   assert.doesNotMatch(html, /\bh-8\b/u)
+})
+
+test('separator dimensions use the orientation attribute emitted by the primitive', () => {
+  const html = renderToStaticMarkup(createElement(Separator, { orientation: 'vertical' }))
+  assert.match(html, /data-orientation="vertical"/u)
+  assert.match(html, /data-\[orientation=vertical\]:w-px/u)
+  assert.match(html, /data-\[orientation=horizontal\]:h-px/u)
 })
 
 test('Button variants preserve their resting background without Preflight', () => {
@@ -128,4 +168,28 @@ test('shared feedback uses the shadcn alert slots and role', () => {
   assert.match(html, /role="alert"/u)
   assert.match(html, /data-slot="alert-title"/u)
   assert.match(html, /data-slot="alert-description"/u)
+})
+
+test('sidebar separates the desktop gap from the fixed navigation panel', () => {
+  const html = renderToStaticMarkup(
+    createElement(SidebarProvider, { defaultOpen: false }, createElement(Sidebar, { collapsible: 'icon' })),
+  )
+  assert.match(html, /data-slot="sidebar-wrapper"[^>]+group\/sidebar-wrapper/u)
+  assert.match(html, /--sidebar-width:16rem;--sidebar-width-icon:3rem/u)
+  assert.match(html, /data-collapsible="icon"/u)
+  assert.match(html, /data-slot="sidebar-gap"/u)
+  assert.match(html, /data-slot="sidebar-container"[^>]+\bfixed\b/u)
+})
+
+test('sidebar navigation uses the sidebar accent for pointer and pressed states', () => {
+  for (const html of [
+    renderToStaticMarkup(createElement(SidebarMenuButton, { render: createElement('a', { href: '/' }) }, '总览')),
+    renderToStaticMarkup(createElement(SidebarMenuSubButton, { href: '/blog' }, '博客')),
+  ]) {
+    assert.match(html, /^<a\b/u)
+    assert.match(html, /hover:bg-sidebar-accent\b/u)
+    assert.match(html, /active:bg-sidebar-accent\b/u)
+    assert.match(html, /focus-visible:ring-2\b/u)
+    assert.doesNotMatch(html, /hover:bg-muted\b/u)
+  }
 })

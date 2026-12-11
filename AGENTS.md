@@ -26,7 +26,7 @@
 > [!IMPORTANT]
 > **严格遵守。页面优先直接使用项目的 shadcn/ui 组件。已有组件能满足需求时，直接复用。**
 
-- 通过共享 UI 包的公开入口使用组件，优先用组件提供的属性、变体、尺寸和组合方式完成布局与交互。
+- 所有页面都按此规则使用组件，包括直接返回 Flight 的 RSC 页面。通过共享 UI 包的公开入口使用组件，优先用组件提供的属性、变体、尺寸和组合方式完成布局与交互。根据官方 registry 和项目 UI 技能选型，共享包缺少合适组件时从官方 registry 引入。
 - 保留组件的基础样式与交互状态。统一的颜色、圆角和控件尺寸由共享主题维护，页面布局优先使用 Tailwind 工具类。仅在组件、主题和工具类均无法满足已确认设计时新增自定义 CSS。
 - 提交前检查是否有现成组件可直接替代自建控件，并验证使用的控件在默认、焦点、错误和禁用状态下的表现。
 
@@ -74,10 +74,13 @@
 - 应用入口用 `@ainess/framework` 的 `defineApp()` 和 `use()` 装配。目录服务和 `plugins` 就绪后，框架按声明顺序启动 `entries`。通过 `running.stop()` 停机，由框架先排空入口，再释放根 `Context`。
 - 使用 `@deepseek-ai/cordis` 的 `Context`、`Service` 和 `Fiber` 管理插件。领域服务可以通过 `defineService()` 提供。提供方维护服务注册名、`Context` 类型扩展和公开契约。消费方用 `inject` 声明依赖并从 `ctx` 获取服务。直接挂载插件时，调用 `ctx.plugin()` 返回的 Fiber 的 `await()` 等待就绪。创建连接、定时器等外部资源的插件用 `ctx.effect()` 登记清理。
 - HTTP、页面和 Micro Controller 共用 `src/controllers/`，分别使用 `*.controller.ts`、`*.rsc.ts` 或 `*.rsc.tsx`、`*.rpc.ts`。装配指向同一个构建目录 `controllers/`，按后缀加载。同一路径可同时拥有一个页面和一个 API。
-- **必须遵守 Gateway 的文件路由映射。** 页面只使用 `/{namespace}/{...paths}`，调用该服务的 `view.` 加点分路径。API 和上传使用 `/-/{namespace}/{...paths}`，调用该服务的点分路径。服务名取 URL 中的 `namespace`。例如 `/auth-center/abc/def/ghj` 调用 `auth-center` 的 `view.abc.def.ghj`，对应 `controllers/abc/def/ghj.rsc.ts(x)`，`/-/auth-center/abc/def/ghj` 调用 `abc.def.ghj`，对应 `controllers/abc/def/ghj.rpc.ts`。禁止用固定 RPC 接收后再按路径分发。
-- **严格遵守 HOM Controller 公开入口规则。** 经 Gateway 转发的页面用 `definePageController()` 声明，公开 API 用 `definePublicHOMController()` 声明，两者由 `@9z/gateway-shared` 的 `publicHOMControllers()` 装配并发布到同一份公开清单。Gateway 按入口检查清单和方法类型，携带 `view` 或 `hom` 请求类型。普通 RPC 默认仅供微服务内部调用。公开页面由所属服务完成鉴权和渲染，返回页面状态及成功时的 Flight 流。Gateway 处理 HTTP 响应和 RSC 宿主装配。本地首页同样由 `index.rsc.ts` 生成 Flight，通过本地 HTTP Controller 装配。
-- Admin 在服务装配层为全部页面注册同一个访问检查。授权中心验证会话，用户中心提供当前的管理员权限，Admin 在打开页面流前检查 `is_admin`。后台页面和权限规则归 Admin 管理。
+- **必须遵守 Gateway 的文件路由映射。** 页面只使用 `/{namespace}/{...paths}`，优先调用该服务的 `view.` 加点分路径。API 和上传使用 `/-/{namespace}/{...paths}`，调用该服务的点分路径。服务名取 URL 中的 `namespace`。例如 `/auth-center/abc/def/ghj` 调用 `auth-center` 的 `view.abc.def.ghj`，对应 `controllers/abc/def/ghj.rsc.ts(x)`，`/-/auth-center/abc/def/ghj` 调用 `abc.def.ghj`，对应 `controllers/abc/def/ghj.rpc.ts`。未显式公开页面作用域的服务只使用具名页面方法。
+- **页面作用域由接收请求的服务显式公开。** 具名页面未匹配时，通用页面适配可以将嵌套路径交给作用域。作用域所在服务负责授权、决定是否继续分流，并在每跳消费一个命名空间。独立的 `@9z/page-routing-shared` 维护路径和来源链的纯规则，Micro 调用与 Flight 归属校验由协议适配层完成。
+- **严格遵守 HOM Controller 公开入口规则。** 经 Gateway 转发的页面用 `definePageController()` 声明，公开 API 用 `definePublicHOMController()` 声明，两者由 `@9z/gateway-shared` 的 `publicHOMControllers()` 装配并发布到同一份公开清单。Gateway 按入口检查清单和方法类型，携带 `view` 或 `hom` 请求类型。普通 RPC 默认仅供微服务内部调用。公开页面由所属服务完成鉴权和渲染，返回页面状态，可附对应的 Flight 流或跳转。Gateway 处理 HTTP 响应和 RSC 宿主装配。本地首页同样由 `index.rsc.ts` 生成 Flight，通过本地 HTTP Controller 装配。
+- **严格遵守 Gateway 页面归属。** 页面所属服务负责页面布局、组件、鉴权和页面级错误，在原有命名页面方法上返回原始状态及相应的 Flight 流。Gateway 的运行时代码、站点装配和浏览器入口仅依赖通用协议与组件，通过公开清单调用页面方法，并依据发布清单挂载已构建的资源。禁止在这些入口导入 Admin、User Center、Auth Center 或其他业务服务的页面组件、布局、错误页和鉴权逻辑，禁止按业务服务名挂载这些内容。Gateway 直接映射未匹配路由和传输失败的 HTTP 状态。
+- Admin 在服务装配层为本服务页面统一校验会话和当前 `is_admin`。其他业务服务的后台页面在所属服务校验会话、管理员权限和业务访问权限，并可以在构建时复用 Admin 的公开外壳 `@9z/admin-server/layout`。页面 Controller 返回所属服务自己的 Flight 流。
 - **严格遵守 Gateway 前缀与 Micro 命名的边界。** `/-` 用于 Gateway 的 HTTP API、上传和 RSC 资源，`view.` 保留给页面 Micro 方法。旧的 `/~/…` 页面地址返回 404。首页和后台导航的 Controller 放在所属服务的 `src/controllers/navigation/`，方法名分别为 `navigation.home.*` 和 `navigation.*`。
+- 微服务通过 `@9z/admin-shared` 向 Admin 的内部 `navigation.publish` 发布后台导航快照。一级条目通过 `path` 声明直达页面，或通过非空的 `children` 声明折叠分组。二级条目是服务内页面链接，ID 在同一服务快照内唯一。Admin 在 `/control/{namespace}/{...paths}` 先鉴权、校验已发布路径，再按服务名和剩余路径调用发布服务的页面。总览由 Admin 在 `/control/overview` 提供。
 - 页面和 API 优先共用 `@ainess/http` 入口。采用 Controller TSX 时，用 `@ainess/rsc-site-build` 的 `buildWeb()` 生成发布目录，再通过 `@ainess/rsc-client` 的 `rscClient({ directory })` 装配页面和共用布局。
 - 接入 Ainess 时，先查本地技能随附的包参考与可运行示例，再核对实际依赖版本的公开导出。需要进一步定位包手册时查阅对应版本的 `llms.txt`。[Ainess 项目技能](.agents/skills/ainess/SKILL.md)
 

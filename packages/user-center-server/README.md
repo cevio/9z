@@ -1,12 +1,12 @@
 # 用户中心
 
-`@9z/user-center-server` 以 `user-center` 登记到 Registry，经 Gateway 提供登录、注册、完善资料和找回密码。四页采用同一套表单样式，页内链接负责跳转。
+`@9z/user-center-server` 以 `user-center` 登记到 Registry，经 Gateway 提供登录、注册、完善和修改个人资料及找回密码。四页采用同一套表单样式，页内链接负责跳转。
 
 | 页面 | 路径 |
 | --- | --- |
 | 登录 | `/user-center/login` |
 | 注册 | `/user-center/register` |
-| 完善资料 | `/user-center/profile` |
+| 完善或修改个人信息 | `/user-center/profile` |
 | 找回密码 | `/user-center/forgot-password` |
 
 页面和表单入口都放在 `src/controllers/`。以登录为例，`GET /user-center/login` 对应 `login.rsc.ts`，通过内部方法 `view.login` 由用户中心直接返回 RSC 流。`POST /-/user-center/login` 调用 `login.rpc.ts` 对应的 API 方法 `login`。表单操作成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
@@ -19,6 +19,8 @@ Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `retu
 
 注册或登录时如果昵称尚未填写，用户中心会签发 15 分钟的资料补全凭证，通过只发往资料接口的 HttpOnly Cookie 交付。页面把响应 ETag 保存在 URL 片段，提交时通过 If-Match 绑定表单和凭证。注册后的资料补全完成后显示登录入口。登录后的资料补全还会提交原 `loginChallenge`，保存成功后进入授权中心的续接页。Web 会话由独立运行的授权中心管理。
 
+直接打开 `/user-center/profile` 时，已登录用户可修改自己的昵称、头像地址、简介和个人网站地址。页面以现有资料为初始值，选填项留空会清除对应的值。浏览器提交同一资料接口，服务从已验证的会话确定保存目标，并用 `expectedUserId` 校验表单仍属于当前账号。带资料补全凭证的访问沿用原流程。未登录且没有补全片段时，浏览器进入授权中心，登录后续接资料页。
+
 Web 会话和资料补全凭证使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本地 HTTP 的处理取决于浏览器。
 
 资料已保存但授权服务暂时无法续接时，页面显示保存成功，并引导用户重新登录。密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。
@@ -30,6 +32,14 @@ Web 会话和资料补全凭证使用 Secure Cookie。浏览器在 HTTPS 下接�
 `users.profile` 仅供内部 Micro 调用。完整资料由 User Center 使用 `@ainess/ioredis/cache` 按数据源和用户 ID 缓存 24 小时，未命中时由缓存加载器查询 PostgreSQL。资料保存成功后直接刷新缓存，并重新计算 24 小时的有效期。刷新失败时记录错误。手工改库或刷新失败时，已有条目按原 TTL 到期。
 
 需要判断管理员权限时，`getUserAdminStatus(micro, userId, options?)` 通过内部方法 `users.admin-status` 读取 PostgreSQL 的当前值。用户不存在时返回 `false`。
+
+需要展示当前账号时，`getUserAccount(micro, cookie, options?)` 通过内部方法 `users.account` 读取邮箱、昵称和头像。用户中心通过授权中心核实浏览器会话，只读取该会话本人的账号信息。会话无效或账号不存在时返回 `null`。
+
+## 后台用户列表
+
+User Center 在 Micro 就绪后向 Admin 发布「用户 → 用户列表」。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。页面按每页 20 条显示邮箱、昵称、角色和注册时间。
+
+User Center Controller 校验后台入口地址和当前 Web 会话，将验证后的身份交给 Model。Model 在查询用户数据前校验当前 `is_admin`。页面在构建时复用 `@9z/admin-server/layout`，由 User Center 返回自己的 Flight。未登录时跳转授权中心，已登录的普通用户收到 403。
 
 ## 配置
 
@@ -74,4 +84,4 @@ smtp:
 
 从工作区根目录执行 `pnpm build`，Gateway 会纳入用户中心的 RSC 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
-`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Registry、配置中心、Redis 和测试 SMTP，并验证账户链路、资料缓存与数据源切换。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。

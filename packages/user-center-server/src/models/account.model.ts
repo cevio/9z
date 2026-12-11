@@ -48,18 +48,22 @@ const optionalUrl = profileText
   .pipe(z.union([z.literal(''), z.url({ protocol: /^https?$/u })]))
   .optional()
 
+export const profileFields = z.strictObject({
+  nick_name: profileText.min(1, '请输入昵称。').max(80),
+  avatar_url: optionalUrl,
+  bio: profileText.max(500).optional(),
+  website_url: optionalUrl,
+})
+
 export const accountSchemas = {
   sendRegistrationCode: z.strictObject({ email }),
   register: z.strictObject({ email, password, code }),
   login: z.strictObject({ email, password }),
-  completeProfile: z.strictObject({
+  completeProfile: profileFields.extend({
     token: profileTokenSchema,
     expectedUserId: z.uuid().optional(),
-    nick_name: profileText.min(1, '请输入昵称。').max(80),
-    avatar_url: optionalUrl,
-    bio: profileText.max(500).optional(),
-    website_url: optionalUrl,
   }),
+  updateProfile: profileFields.extend({ userId: z.uuid() }),
   sendResetCode: z.strictObject({ email }),
   resetPassword: z
     .strictObject({ email, code, password, confirmation: password })
@@ -86,6 +90,10 @@ export class AccountError extends Error {
 type VerificationPurpose = 'register' | 'reset'
 type Redis = Context['ioredis']
 type VerificationServices = Pick<Context, 'ioredis' | 'userCenterMail' | 'userCenterSettings'>
+
+function profileValues({ nick_name, avatar_url, bio, website_url }: z.infer<typeof profileFields>) {
+  return { nick_name, avatar_url: avatar_url || null, bio: bio || null, website_url: website_url || null }
+}
 
 const verificationClock = `
 local clock = redis.call('TIME')
@@ -375,11 +383,7 @@ const model = defineModel('userAccount', {
   completeProfile: defineModelOperation({
     schema: accountSchemas.completeProfile,
     inject: ['typeorm', 'ioredis', 'userProfileCache'],
-    async execute(
-      { token, expectedUserId, nick_name, avatar_url, bio, website_url },
-      { signal },
-      { typeorm, ioredis, userProfileCache },
-    ) {
+    async execute({ token, expectedUserId, ...profile }, { signal }, { typeorm, ioredis, userProfileCache }) {
       signal?.throwIfAborted()
       const key = profileKey(token)
       const grant = await ioredis.eval(readProfileGrant, 1, key)
@@ -392,12 +396,23 @@ const model = defineModel('userAccount', {
       signal?.throwIfAborted()
       const result = await users.update(
         { id, password_hash: user.password_hash, nick_name: IsNull() },
-        { nick_name, avatar_url: avatar_url || null, bio: bio || null, website_url: website_url || null },
+        profileValues(profile),
       )
       // The guarded database update also makes other active grants for the same account single-use.
       await ioredis.del(key).catch(() => undefined)
       if (result.affected !== 1) throw invalidGrant()
       await userProfileCache.refresh(id)
+    },
+  }),
+
+  updateProfile: defineModelOperation({
+    schema: accountSchemas.updateProfile,
+    inject: ['typeorm', 'userProfileCache'],
+    async execute({ userId, ...profile }, { signal }, { typeorm, userProfileCache }) {
+      signal?.throwIfAborted()
+      const { affected } = await typeorm.getRepository(userEntity).update({ id: userId }, profileValues(profile))
+      if (affected !== 1) throw new AccountError(401, '请登录后修改个人信息。')
+      await userProfileCache.refresh(userId)
     },
   }),
 

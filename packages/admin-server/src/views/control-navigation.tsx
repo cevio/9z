@@ -1,5 +1,6 @@
 'use client'
 
+// Navigation adapted from the shadcn/ui sidebar-07 block.
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@9z/ui-shared/collapsible'
 import {
   SidebarGroup,
@@ -16,83 +17,91 @@ import FileText from 'lucide-react/icons/file-text'
 import Frame from 'lucide-react/icons/frame'
 import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import LayoutGrid from 'lucide-react/icons/layout-grid'
-import type { NavigationLink } from './navigation-links.js'
-import './control-navigation.css'
+import type { NavigationEntry } from './navigation-links.js'
 
-const label = 'min-w-0 wrap-anywhere md:group-data-[state=collapsed]/sidebar:sr-only'
-
-function NavigationGroup({ group, links }: { group: string; links: NavigationLink[] }) {
-  if (links.length === 1) {
-    const [link] = links
-    const Icon = link.id.startsWith('playground/') ? Gamepad2 : Frame
-    return (
-      <SidebarGroup className="md:group-data-[state=collapsed]/sidebar:hidden">
-        <SidebarGroupLabel>{group}</SidebarGroupLabel>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton render={<a href={link.href} />}>
-              <Icon aria-hidden="true" />
-              <span className="min-w-0 wrap-anywhere">{link.title}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroup>
-    )
-  }
-
-  return (
-    <SidebarGroup className="pt-1 pb-0">
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <Collapsible defaultOpen className="group/navigation">
-            <CollapsibleTrigger render={<SidebarMenuButton title={group} />}>
-              <FileText aria-hidden="true" />
-              <span className={label}>{group}</span>
-              <ChevronRight
-                aria-hidden="true"
-                className="ms-auto motion-safe:transition-transform group-data-open/navigation:rotate-90 md:group-data-[state=collapsed]/sidebar:hidden"
-              />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="md:group-data-[state=collapsed]/sidebar:hidden">
-              <SidebarMenuSub>
-                {links.map(link => (
-                  <SidebarMenuSubItem key={link.id}>
-                    <SidebarMenuSubButton href={link.href}>{link.title}</SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                ))}
-              </SidebarMenuSub>
-            </CollapsibleContent>
-          </Collapsible>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroup>
-  )
+interface ControlNavigationProps {
+  items: NavigationEntry[]
+  overview: string
+  overviewCurrent: boolean
+  activeId?: string
+  activeGroupId?: string
 }
 
-export default function ControlNavigation({ links, overview }: { links: NavigationLink[]; overview: string }) {
-  const groups = new Map<string, NavigationLink[]>()
-  for (const link of links) {
-    const group = groups.get(link.group)
-    if (group) group.push(link)
-    else groups.set(link.group, [link])
-  }
+export default function ControlNavigation({
+  items,
+  overview,
+  overviewCurrent,
+  activeId,
+  activeGroupId,
+}: ControlNavigationProps) {
+  const openGroupId = activeGroupId ?? items.find(item => 'children' in item)?.id
 
   return (
-    <nav aria-label="控制台菜单">
-      <SidebarGroup className="pb-0">
+    <nav aria-label="控制台菜单" className="flex flex-col gap-2">
+      <SidebarGroup>
         <SidebarGroupLabel>后台管理</SidebarGroupLabel>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton render={<a href={overview} />} isActive aria-current="page" title="总览">
+            <SidebarMenuButton
+              render={<a href={overview} />}
+              aria-current={overviewCurrent ? 'page' : undefined}
+              tooltip="总览"
+            >
               <LayoutGrid aria-hidden="true" />
-              <span className={label}>总览</span>
+              <span>总览</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {items.map(item => {
+            if ('children' in item) {
+              return (
+                <Collapsible
+                  key={item.id}
+                  render={<SidebarMenuItem />}
+                  defaultOpen={item.id === openGroupId}
+                  className="group/collapsible"
+                >
+                  <CollapsibleTrigger render={<SidebarMenuButton tooltip={item.title} />}>
+                    <FileText aria-hidden="true" />
+                    <span>{item.title}</span>
+                    <ChevronRight
+                      className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90"
+                      aria-hidden="true"
+                    />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub>
+                      {item.children.map(link => (
+                        <SidebarMenuSubItem key={link.id}>
+                          <SidebarMenuSubButton
+                            href={link.href}
+                            aria-current={link.id === activeId ? 'page' : undefined}
+                          >
+                            <span>{link.title}</span>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              )
+            }
+
+            const Icon = item.id.startsWith('playground/') ? Gamepad2 : Frame
+            return (
+              <SidebarMenuItem key={item.id}>
+                <SidebarMenuButton
+                  render={<a href={item.href} />}
+                  aria-current={item.id === activeId ? 'page' : undefined}
+                  tooltip={item.title}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{item.title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )
+          })}
         </SidebarMenu>
       </SidebarGroup>
-      {[...groups].map(([group, links]) => (
-        <NavigationGroup key={group} group={group} links={links} />
-      ))}
     </nav>
   )
 }

@@ -81,6 +81,14 @@ test('Gateway tarball contains only the mounted RSC builds', t => {
   const tarball = join(output, 'gateway.tgz')
   execFileSync('pnpm', ['pack', '--out', tarball], { cwd: packageRoot, timeout: 15_000 })
   const files = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).trim().split('\n')
+  const { dependencies, optionalDependencies, peerDependencies } = JSON.parse(
+    execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }),
+  )
+  const runtimeDependencies = Object.keys({ ...dependencies, ...optionalDependencies, ...peerDependencies })
+  assert.deepEqual(
+    runtimeDependencies.filter(name => /^@9z\/(?:admin|auth-center|user-center)-/u.test(name)),
+    [],
+  )
   const developmentFiles = files.filter(file =>
     /^package\/(?:AGENTS\.md$|(?:scripts|src|test)\/|tsconfig[^/]*\.json$)/u.test(file),
   )
@@ -92,7 +100,7 @@ test('Gateway tarball contains only the mounted RSC builds', t => {
   assert.ok(!files.includes('package/dist/views/browser.js'))
   assert.ok(files.includes('package/dist/ainess.config.js'))
   assert.ok(files.includes('package/dist/controllers/index.rsc.js'))
-  assert.ok(files.includes('package/dist/views/site-layouts.js'))
+  assert.ok(!files.includes('package/dist/views/site-layouts.js'))
   assert.ok(files.includes('package/dist/browser/entry.mjs'))
   assert.ok(files.includes('package/dist/browser/home.css'))
   const rscFiles = files.filter(file => file.startsWith('package/dist/rsc/'))

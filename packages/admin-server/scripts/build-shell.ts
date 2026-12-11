@@ -7,7 +7,7 @@ import { writeRscPublication } from '@9z/rsc-shared'
 import { buildTailwind } from '@9z/ui-shared/build-tailwind'
 import { buildRscModule } from '@ainess/rsc-build'
 import { isRscIdentifier } from '@ainess/rsc/manifest'
-import { rscPublicationFile, shellEntryId } from '../dist/views/rsc-publication.js'
+import { pageErrorEntryId, rscPublicationFile, shellEntryId } from '../dist/views/rsc-publication.js'
 
 const explicitId = process.argv[2]
 const buildId = explicitId ?? `build-${randomUUID()}`
@@ -26,7 +26,10 @@ await buildRscModule({
   outputDir,
   moduleId: adminNavigationService,
   buildId,
-  entries: { [shellEntryId]: { source: fileURLToPath(new URL('../dist/views/control-shell.js', import.meta.url)) } },
+  entries: {
+    [shellEntryId]: { source: fileURLToPath(new URL('../dist/views/control-shell.js', import.meta.url)) },
+    [pageErrorEntryId]: { source: fileURLToPath(new URL('../dist/views/page-error.js', import.meta.url)) },
+  },
 })
 
 if (explicitId === undefined) {

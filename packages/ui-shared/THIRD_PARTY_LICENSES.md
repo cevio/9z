@@ -1,6 +1,6 @@
 # shadcn/ui
 
-Upstream source for the Base Nova components is available from the [shadcn/ui registry](https://ui.shadcn.com/docs/registry) under the [MIT License](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md).
+Upstream source for the Base Nova components and the New York [sidebar-07 block](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json) is available from the [shadcn/ui registry](https://ui.shadcn.com/docs/registry) under the [MIT License](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md).
 
 MIT License
 

@@ -1,8 +1,28 @@
 @import "@9z/ui-shared/tailwind.css";
 
 @source "./";
-@source "../../node_modules/@9z/admin-shared/dist/layout.js";
 
-body:has([data-site-layout="control"]) {
+/* The New York sidebar-07 palette also applies to the portaled drawer and menus. */
+[data-ui-theme="control"] {
+  --background: white;
+  --foreground: black;
+  --surface: var(--background);
+  --primary: var(--foreground);
+  --primary-foreground: var(--sidebar);
+  --muted: lab(96.52% 0 0);
+  --muted-foreground: lab(48.496% 0 0);
+  --accent: var(--muted);
+  --accent-foreground: lab(7.782% 0 0);
+  --border: lab(90.952% 0 0);
+  --ring: lab(66.128% 0 0);
+  --sidebar: lab(98.26% 0 0);
+  --sidebar-primary: var(--accent-foreground);
+  --sidebar-primary-foreground: var(--sidebar);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --radius: 0.625rem;
+  font-family: var(--font-sans);
+}
+
+body:has([data-site-layout="control"], [data-page-error]) {
   margin: 0;
 }

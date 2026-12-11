@@ -14,6 +14,7 @@ import Eye from 'lucide-react/icons/eye'
 import EyeOff from 'lucide-react/icons/eye-off'
 import type { ComponentProps, FormEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { EditableProfile } from '../http/account-page.js'
 import {
   normalizeAccountEmail,
   verificationCodeLength,
@@ -41,7 +42,7 @@ type RequestOptions = {
   onError?: (status: number, code?: string) => void
   onRetryAfter?: (seconds: number) => void
 }
-type AccountViewProps = { returnTo: string }
+type AccountViewProps = { returnTo: string; profile?: EditableProfile }
 
 const loginPath = userCenterPagePath('login')
 const registerPath = userCenterPagePath('register')
@@ -668,43 +669,65 @@ function Register({ returnTo }: AccountViewProps) {
   )
 }
 
-function Profile({ returnTo }: AccountViewProps) {
+function Profile({ returnTo, profile }: AccountViewProps) {
   const request = useAccountRequest('profile')
+  const [profileTag, setProfileTag] = useState<string | null>()
   const [saved, setSaved] = useState(false)
+  const initialProfile = profileTag ? undefined : profile
+  const editing = initialProfile !== undefined
   const saving = request.pending === 'save'
+
+  useEffect(() => {
+    // URL fragments never reach the server, and a grant can coexist with a Web session.
+    function selectProfileMode() {
+      const tag = window.location.hash.match(/^#([0-9a-f]{64})$/u)?.[1] ?? null
+      setProfileTag(tag)
+      if (!tag && !profile) window.location.replace(authStartLocation(AuthorizationScene.Web, profilePath))
+    }
+    selectProfileMode()
+    window.addEventListener('hashchange', selectProfileMode)
+    return () => window.removeEventListener('hashchange', selectProfileMode)
+  }, [profile])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (!request.check(form)) return
+    if ((!editing && !profileTag) || !request.check(form)) return
+    setSaved(false)
     const value = formValues(form)
-    const profile: AccountPayload = { nick_name: value('nick_name').trim() }
+    const changes: AccountPayload = { nick_name: value('nick_name').trim() }
     for (const name of ['avatar_url', 'bio', 'website_url']) {
       const text = value(name).trim()
-      if (text) profile[name] = text
+      if (editing || text) changes[name] = text
     }
-    const profileTag = window.location.hash.match(/^#([0-9a-f]{64})$/)?.[1]
-    const loginChallenge = new URLSearchParams(window.location.search).get('loginChallenge')
-    if (loginChallenge) profile.loginChallenge = loginChallenge
-    const result = await request.run(form, 'save', profile, { profileTag })
+    if (profileTag) {
+      const loginChallenge = new URLSearchParams(window.location.search).get('loginChallenge')
+      if (loginChallenge) changes.loginChallenge = loginChallenge
+    }
+    if (initialProfile) changes.expectedUserId = initialProfile.userId
+    const result = await request.run(form, 'save', changes, { profileTag: profileTag ?? undefined })
     if (result?.redirectTo) window.location.replace(result.redirectTo)
     else if (result) setSaved(true)
   }
 
-  if (saved) {
+  if (saved && !editing) {
     return <Completion title="资料已保存" description="可以使用邮箱和密码登录。" link="前往登录" returnTo={returnTo} />
   }
 
   const bioError = request.fieldError('bio')
   return (
     <>
-      <PageTitle>完善资料</PageTitle>
+      <PageTitle>{editing ? '修改个人信息' : '完善资料'}</PageTitle>
       <form
+        key={editing ? 'edit' : 'complete'}
         method="post"
         data-long-form=""
         noValidate
         aria-busy={request.pending !== null}
-        onChange={request.clearError}
+        onChange={() => {
+          setSaved(false)
+          request.clearError()
+        }}
         onSubmit={submit}
       >
         <FieldGroup className="gap-[18px]">
@@ -714,6 +737,7 @@ function Profile({ returnTo }: AccountViewProps) {
             label="昵称"
             autoComplete="nickname"
             placeholder="输入昵称"
+            defaultValue={initialProfile?.nick_name ?? undefined}
             error={request.fieldError('nick_name')}
             readOnly={saving}
             required
@@ -724,6 +748,7 @@ function Profile({ returnTo }: AccountViewProps) {
             label="头像地址"
             type="url"
             placeholder="https://"
+            defaultValue={initialProfile?.avatar_url ?? undefined}
             error={request.fieldError('avatar_url')}
             readOnly={saving}
             optional
@@ -735,6 +760,7 @@ function Profile({ returnTo }: AccountViewProps) {
               rows={2}
               className="min-h-[82px] bg-surface md:text-base"
               placeholder="简单介绍自己"
+              defaultValue={initialProfile?.bio ?? undefined}
               readOnly={saving}
               aria-invalid={bioError ? true : undefined}
               aria-describedby={bioError ? 'bio-error' : undefined}
@@ -747,22 +773,36 @@ function Profile({ returnTo }: AccountViewProps) {
             type="url"
             autoComplete="url"
             placeholder="https://"
+            defaultValue={initialProfile?.website_url ?? undefined}
             error={request.fieldError('website_url')}
             readOnly={saving}
             optional
           />
           <FormError message={request.formError} />
+          {saved && (
+            <Alert role="status">
+              <AlertDescription>资料已保存</AlertDescription>
+            </Alert>
+          )}
           <Button
             className={actionLayout}
             size="lg"
             type="submit"
-            disabled={!request.ready || request.pending !== null}
+            disabled={!request.ready || profileTag === undefined || (!editing && !profileTag) || saving}
           >
             {saving ? '保存中…' : '保存资料'}
           </Button>
         </FieldGroup>
       </form>
-      {(request.errorStatus === 401 || request.errorStatus === 409) && <ReturnLink returnTo={returnTo} />}
+      {editing && request.errorStatus === 409 ? (
+        <ButtonLink variant="link" size="xs" className="mt-[25px] w-full" href={profilePath}>
+          重新加载资料
+        </ButtonLink>
+      ) : (
+        (request.errorStatus === 401 || request.errorStatus === 409) && (
+          <ReturnLink returnTo={editing ? profilePath : returnTo} />
+        )
+      )}
     </>
   )
 }
@@ -1004,7 +1044,7 @@ const views = {
 }
 
 export default function AccountPage({ input }: { input: AccountViewProps & { page: UserCenterPage } }) {
-  const { page, returnTo } = input
+  const { page, returnTo, profile } = input
   const View = views[page]
   return (
     <main
@@ -1012,7 +1052,7 @@ export default function AccountPage({ input }: { input: AccountViewProps & { pag
       data-ui-theme="site"
     >
       <section className="w-full max-w-[344px] min-w-0" aria-labelledby="account-title">
-        <View returnTo={returnTo} />
+        <View returnTo={returnTo} profile={profile} />
       </section>
     </main>
   )

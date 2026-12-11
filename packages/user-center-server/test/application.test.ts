@@ -8,8 +8,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { AuthorizationScene } from '@9z/auth-center-shared/scene'
-import { userCenter } from '@9z/user-center-shared'
+import { createAdminApp } from '@9z/admin-server'
+import { listAdminNavigation } from '@9z/admin-shared'
+import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
+import { userCenter, userCenterUsersListPath } from '@9z/user-center-shared'
 import { getUserAdminStatus, getUserProfile, userProfileMethod } from '@9z/user-center-shared/users'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { createMicroClient } from '@ainess/micro'
@@ -27,6 +29,7 @@ const sessionCookieName = '__Host-9z_session'
 const authStartPath = '/auth-center/start'
 const continuePath = '/auth-center/continue'
 const loginPath = '/user-center/login'
+const usersListPath = '/control/user-center/users/list'
 
 const authCenterSource = `
 import { createAuthCenterApp } from '@9z/auth-center-server'
@@ -166,7 +169,33 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   cleanup.defer(() => userQueries.close())
   const users = await createUserCenterApp(registry.address).start()
   cleanup.defer(() => users.stop())
+  const admin = await createAdminApp(registry.address).start()
+  cleanup.defer(() => admin.stop())
   const origin = await startTestGateway(registry.address, cleanup)
+
+  await t.test('publishes the users menu to Admin and redirects guests who open the Admin list', async () => {
+    const timeout = AbortSignal.timeout(5000)
+    let snapshot = (await listAdminNavigation(userQueries)).find(record => record.namespace === userCenter)
+    while (!snapshot) {
+      await delay(50, undefined, { signal: timeout })
+      snapshot = (await listAdminNavigation(userQueries, { signal: timeout })).find(
+        record => record.namespace === userCenter,
+      )
+    }
+    assert.deepEqual(snapshot.entries, [
+      {
+        id: 'users',
+        title: '用户',
+        children: [{ id: 'users-list', title: '用户列表', path: userCenterUsersListPath }],
+      },
+    ])
+
+    const url = `${usersListPath}?page=2`
+    const response = await fetch(origin + url, { redirect: 'manual' })
+    assert.equal(response.status, 302)
+    assert.equal(response.headers.get('location'), authStartLocation(AuthorizationScene.Web, url))
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+  })
 
   await t.test('serves a login navigation stream on the existing Gateway URL', async () => {
     const navigationType = 'application/vnd.ainess.rsc-navigation.v1'
@@ -556,6 +585,61 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.match(sessionCookie, /; HttpOnly(?:;|$)/u)
   assert.match(sessionCookie, /; Secure(?:;|$)/u)
   const session = cookiePair(sessionCookie)
+  await t.test('serves the owned users page in the Admin shell and rechecks the current role', async () => {
+    const overview = await get('/control/overview', session)
+    assert.equal(overview.status, 200)
+    const overviewHtml = await overview.text()
+    assert.match(overviewHtml, /data-site-layout="control"/u)
+    assert.match(overviewHtml, /href="\/control\/user-center\/users\/list"/u)
+    assert.doesNotMatch(overviewHtml, /href="\/user-center\/users\/list"/u)
+
+    const list = await get(usersListPath, session)
+    assert.equal(list.status, 200)
+    assert.equal(list.headers.get('cache-control'), 'no-store')
+    const listHtml = await list.text()
+    assert.match(listHtml, /data-site-layout="control"/u)
+    assert.match(listHtml, /data-slot="breadcrumb-page"[^>]*>用户列表<\//u)
+    assert.match(listHtml, /<a\b(?=[^>]*aria-current="page")[^>]*href="\/control\/user-center\/users\/list"[^>]*>/u)
+    assert.match(listHtml, /<link\b[^>]*data-ainess-rsc-style[^>]*href="\/-\/rsc\/assets\/user-center\//u)
+    assert.match(listHtml, /<table\b/u)
+    assert.match(listHtml, /data-slot="table-container"/u)
+    assert.match(listHtml, /data-slot="pagination"/u)
+    assert.ok(listHtml.includes(email))
+    assert.doesNotMatch(listHtml, /password_hash/u)
+    const emptyPage = await get(`${usersListPath}?page=2`, session)
+    assert.equal(emptyPage.status, 200)
+    assert.match(await emptyPage.text(), /data-slot="empty"/u)
+    const secondPage = await get(`${usersListPath}?page=2`, session)
+    assert.equal(secondPage.status, 200)
+    assert.match(await secondPage.text(), /href="\/control\/user-center\/users\/list\?page=1"/u)
+    assert.equal((await get(`${usersListPath}?page=0`, session)).status, 400)
+
+    const head = await fetch(origin + usersListPath, {
+      method: 'HEAD',
+      headers: { cookie: session },
+      redirect: 'manual',
+    })
+    assert.equal(head.status, 200)
+    assert.equal(await head.text(), '')
+
+    for (const path of [
+      '/user-center/users/list',
+      '/control/user-center',
+      '/control/user-center/users/missing',
+      '/control/user-center/login',
+    ]) {
+      assert.equal((await get(path, session)).status, 404, path)
+    }
+
+    await db.query(`UPDATE "${schema}".users SET is_admin = false WHERE id = $1`, [userId])
+    try {
+      const forbidden = await get(usersListPath, session)
+      assert.equal(forbidden.status, 403)
+      assert.ok(!(await forbidden.text()).includes(email))
+    } finally {
+      await db.query(`UPDATE "${schema}".users SET is_admin = true WHERE id = $1`, [userId])
+    }
+  })
   const signedInStart = await get(authStartWithReturnTo, session)
   assert.equal(signedInStart.status, 302)
   assert.equal(signedInStart.headers.get('location'), continueWithReturnTo)
@@ -733,6 +817,69 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.deepEqual(await (await post('login', loginRequest, otherSession)).json(), {
     ok: true,
     redirectTo: continueWithReturnTo,
+  })
+  await t.test('opens and saves the signed-in user’s own profile without a registration grant', async () => {
+    const profilePath = '/user-center/profile'
+    const original = await get(`${profilePath}?userId=${userId}`, otherSession)
+    assert.equal(original.status, 200)
+    assert.equal(original.headers.get('cache-control'), 'no-store')
+    const originalHtml = await original.text()
+    assert.match(originalHtml, /<h1\b[^>]*>修改个人信息<\/h1>/u)
+    assert.match(originalHtml, /<input\b(?=[^>]*name="nick_name")[^>]*value="另一位用户"/u)
+    assert.ok(!originalHtml.includes(profileInput.nick_name))
+
+    const {
+      rows: [otherUser],
+    } = await db.query(`SELECT id FROM "${schema}".users WHERE email = $1`, [otherEmail])
+    const otherUserId: string = otherUser.id
+    assert.equal((await getUserProfile(userQueries, { userId: otherUserId }))?.nick_name, '另一位用户')
+    const updates = {
+      expectedUserId: otherUserId,
+      nick_name: '修改后的昵称',
+      avatar_url: 'https://example.com/avatar.png',
+      bio: '更新后的简介',
+      website_url: 'https://example.com/',
+    }
+    assert.equal((await post('profile', updates)).status, 401)
+    assert.equal((await post('profile', { ...updates, userId }, otherSession)).status, 400)
+    assert.equal((await post('profile', { ...updates, is_admin: true }, otherSession)).status, 400)
+    assert.equal((await post('profile', { ...updates, expectedUserId: userId }, otherSession)).status, 409)
+    assert.equal((await post('profile', updates, otherSession, otherTag)).status, 401)
+    const crossSite = await fetch(`${origin}/-${profilePath}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: otherSession, 'sec-fetch-site': 'same-site' },
+      body: JSON.stringify(updates),
+    })
+    assert.equal(crossSite.status, 403)
+    assert.equal((await getUserProfile(userQueries, { userId: otherUserId }))?.nick_name, '另一位用户')
+
+    const saved = await post('profile', updates, otherSession)
+    assert.equal(saved.status, 200)
+    assert.deepEqual(await saved.json(), { ok: true })
+    assert.deepEqual(await getUserProfile(userQueries, { userId: otherUserId }), {
+      userId: otherUserId,
+      nick_name: updates.nick_name,
+      avatar_url: updates.avatar_url,
+      bio: updates.bio,
+      website_url: updates.website_url,
+      is_admin: false,
+    })
+    const page = await get(profilePath, otherSession)
+    const pageHtml = await page.text()
+    assert.match(pageHtml, /<input\b(?=[^>]*name="avatar_url")[^>]*value="https:\/\/example.com\/avatar.png"/u)
+    assert.match(pageHtml, /<textarea\b[^>]*name="bio"[^>]*>更新后的简介<\/textarea>/u)
+
+    const cleared = await post('profile', { ...updates, avatar_url: '', bio: '', website_url: '' }, otherSession)
+    assert.equal(cleared.status, 200)
+    assert.deepEqual(await getUserProfile(userQueries, { userId: otherUserId }), {
+      userId: otherUserId,
+      nick_name: updates.nick_name,
+      avatar_url: null,
+      bio: null,
+      website_url: null,
+      is_admin: false,
+    })
+    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, profileInput.nick_name)
   })
   assert.equal((await post('forgot-password', { email: otherEmail })).status, 200)
   const retryableReset = { ...reset, email: otherEmail, code: deliveredCode(), confirmation: reset.password }

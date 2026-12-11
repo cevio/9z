@@ -5,6 +5,7 @@ export enum AuthorizationScene {
 export const authCenter = 'auth-center'
 export const authStartPath = `/${authCenter}/start`
 export const authContinuePath = `/${authCenter}/continue`
+export const authLogoutOperation = 'logout'
 export const loginChallengePattern = /^[A-Za-z0-9_-]{43}$/u
 
 export function authStartLocation(scene: AuthorizationScene, returnTo?: string) {

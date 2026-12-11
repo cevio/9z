@@ -11,8 +11,9 @@
     "dist/{controllers,http,models,services}/**/*.js",
     "dist/app.d.ts",
     "dist/index.d.ts",
-    "dist/views/navigation-links.js",
-    "dist/views/rsc-publication.js",
+    "dist/views/{control-layout,control-navigation,control-shell,navigation-links,rsc-publication}.js",
+    "dist/views/control-shell.d.ts",
+    "dist/views/control-navigation.css",
     "dist/rsc",
     "dist/rsc-publication.json"
   ],
@@ -23,6 +24,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./layout": {
+      "types": "./dist/views/control-shell.d.ts",
+      "default": "./dist/views/control-shell.js"
     }
   },
   "scripts": {

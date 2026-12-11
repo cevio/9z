@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   adminNavigationSchema,
+  adminPagePath,
   decodeAdminNavigation,
   encodeAdminNavigation,
   encodeAdminNavigationList,
@@ -10,32 +11,69 @@ import {
   type AdminNavigation,
 } from '../dist/index.js'
 
+const articles = { id: 'articles', title: 'Articles', path: 'posts/%252f' }
 const manifest: AdminNavigation = {
   namespace: 'blog',
   revision: 1,
-  entries: [{ id: 'articles', title: 'Articles', path: 'posts/%252f' }],
+  entries: [articles],
 }
+const folder = { id: 'content', title: 'Content', order: 2, children: [articles] }
 
-test('navigation keeps relative paths verbatim and rejects traversal and duplicate IDs', () => {
+test('delegated navigation links keep their published paths under /control', () => {
+  assert.equal(adminPagePath('user-center', 'users/list'), '/control/user-center/users/list')
+  assert.equal(adminPagePath(manifest.namespace, articles.path), '/control/blog/posts/%252f')
+})
+
+test('navigation keeps relative paths verbatim and rejects invalid links', () => {
   assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(manifest)), manifest)
   assert.equal(adminNavigationSchema.parse({ ...manifest, namespace: '_blog' }).namespace, '_blog')
   for (const path of ['', '/posts', 'posts/%2e%2e', 'a\\b', 'posts?draft=true', 'posts#settings']) {
     assert.equal(
       adminNavigationSchema.safeParse({
         ...manifest,
-        entries: [{ ...manifest.entries[0], path }],
+        entries: [{ ...articles, path }],
       }).success,
       false,
       path,
     )
   }
-  assert.equal(
-    adminNavigationSchema.safeParse({
-      ...manifest,
-      entries: [manifest.entries[0], manifest.entries[0]],
-    }).success,
-    false,
-  )
+})
+
+test('navigation accepts top-level links, a folder with one child, and a withdrawal', () => {
+  const link = { id: 'overview', title: 'Overview', path: 'overview', order: 1 }
+  const snapshot = { ...manifest, entries: [link, folder] }
+  assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(adminNavigationSchema.parse(snapshot))), snapshot)
+  const withdrawal = { ...manifest, revision: 2, entries: [] }
+  assert.deepEqual(decodeAdminNavigation(encodeAdminNavigation(withdrawal)), withdrawal)
+})
+
+test('navigation IDs are unique across links and folders in a service snapshot', () => {
+  for (const entries of [
+    [articles, articles],
+    [articles, folder],
+    [{ ...folder, id: articles.id }],
+    [folder, { ...folder, id: 'more' }],
+    [{ ...folder, children: [articles, articles] }],
+  ]) {
+    assert.equal(adminNavigationSchema.safeParse({ ...manifest, entries }).success, false)
+  }
+})
+
+test('navigation rejects both destinations and children, deeper levels, and old fields', () => {
+  for (const entry of [
+    { ...folder, path: 'content' },
+    { ...folder, children: [] },
+    { ...folder, children: [{ ...articles, path: '/posts' }] },
+    { ...folder, children: [{ id: 'nested', title: 'Nested', children: [articles] }] },
+    { ...articles, group: 'Content' },
+    { ...articles, permission: 'posts.write' },
+  ]) {
+    assert.equal(
+      adminNavigationSchema.safeParse({ ...manifest, entries: [entry] }).success,
+      false,
+      JSON.stringify(entry),
+    )
+  }
 })
 
 test('both navigation helpers use the control namespace and pass caller options through', async () => {

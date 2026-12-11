@@ -8,11 +8,13 @@
 | `GET`、`HEAD` `/{namespace}/{...paths}` | 调用目标服务的 `view.*` 页面方法，读取响应状态和 Flight 流 |
 | `GET`、`HEAD` `/` | 提供已发布的首页导航和已挂载的首页 RSC 贡献 |
 
-`namespace` 原样匹配 Registry 服务名。Gateway 将静态路径段用 `.` 拼接。页面入口调用 `view.<路径>`，API 入口调用 `<路径>`。例如 `/user-center/login` 调用 `view.login`，`/-/user-center/login` 调用 `login`。Gateway 在调用前核对目标服务发布的公开清单，方法未发布时返回 404。`/-/rsc` 提供 RSC 运行资源。
+`namespace` 原样匹配 Registry 服务名。Gateway 将静态路径段用 `.` 拼接。页面入口优先调用 `view.<路径>`，API 入口调用 `<路径>`。例如 `/user-center/login` 调用 `view.login`，`/-/user-center/login` 调用 `login`。已公开作用域的服务可以接收未匹配的嵌套页面，继续处理剩余路径。Gateway 按公开清单选择方法，无可用入口时返回 404。`/-/rsc` 提供 RSC 运行资源。
 
 Gateway 根据入口选择 View 或 HOM 编码，RPC 请求用 `kind: 'view'` 和 `kind: 'hom'` 区分两种协议。请求仍携带完整请求目标、HTTP 方法和查询参数。网关的发送、接收和响应转换由 `src/http/` 负责。
 
-页面所属服务在 `view.*` 中执行访问校验并产生 Flight 流。Gateway 验证流使用的构建和入口归属，再通过 Ainess RSC Host 输出首屏 HTML 或站内导航响应。站点入口 `src/ainess.config.ts` 为 `/control/overview` 装配 Admin 布局。程序化宿主可通过 `createGatewayApp()` 的 `views` 选项装配相应的服务端布局和浏览器入口。
+页面所属服务在 `view.*` 中执行访问校验，生成包含自身布局和页面内容的 Flight 流。Gateway 验证流使用的构建和入口归属。经过作用域分流的页面按校验后的服务链末端检查归属。Ainess RSC Host 据此输出首屏 HTML 或站内导航响应。程序化宿主可通过 `createGatewayApp()` 的 `views` 选项装配宿主布局与对应的浏览器入口。
+
+页面服务可在原命名方法上返回错误状态和错误页 Flight 流。Gateway 用原始状态输出 HTML，并保留 Flight 请求的错误状态。页面方法未发布或服务无法连接时，Gateway 直接返回路由或传输状态。
 
 页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。Gateway 继续传递原始 HTTP 方法，由目标 RPC 决定具体处理行为。
 

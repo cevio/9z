@@ -10,6 +10,14 @@ import { getUserAdminStatus } from '@9z/user-center-shared/users'
 import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 
+export function redirectToAdminSignIn(requestTarget: string): DeniedPageResponse {
+  return {
+    status: 302,
+    location: authStartLocation(AuthorizationScene.Web, requestTarget),
+    headers: { 'cache-control': ['no-store'] },
+  }
+}
+
 export function adminPageAccess({ micro }: Context) {
   return async ({
     data,
@@ -20,13 +28,7 @@ export function adminPageAccess({ micro }: Context) {
   }): Promise<DeniedPageResponse | undefined> => {
     const cookie = joinCookieHeaders(data.headers.cookie)
     const userId = cookie ? await verifyIdentity(micro, cookie, signal) : undefined
-    if (!userId) {
-      return {
-        status: 302,
-        location: authStartLocation(AuthorizationScene.Web, data.requestTarget),
-        headers: { 'cache-control': ['no-store'] },
-      }
-    }
+    if (!userId) return redirectToAdminSignIn(data.requestTarget)
     if (!(await getUserAdminStatus(micro, userId, { signal }))) return { status: 403 }
   }
 }

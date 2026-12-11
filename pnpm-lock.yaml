@@ -297,18 +297,9 @@ importers:
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
-      '@9z/ui-shared':
-        specifier: workspace:*
-        version: link:../ui-shared
-      '@9z/user-center-shared':
-        specifier: workspace:*
-        version: link:../user-center-shared
       '@ainess/micro':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
-      lucide-react:
-        specifier: 1.89.0
-        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -316,12 +307,6 @@ importers:
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
-      '@types/react':
-        specifier: 19.3.3
-        version: 19.3.3
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
 
   packages/auth-center-server:
     dependencies:
@@ -419,9 +404,6 @@ importers:
 
   packages/gateway-server:
     dependencies:
-      '@9z/admin-shared':
-        specifier: workspace:*
-        version: link:../admin-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -495,6 +477,9 @@ importers:
       '@9z/admin-server':
         specifier: workspace:*
         version: link:../admin-server
+      '@9z/admin-shared':
+        specifier: workspace:*
+        version: link:../admin-shared
       '@9z/rsc-shared':
         specifier: workspace:*
         version: link:../rsc-shared
@@ -531,6 +516,9 @@ importers:
 
   packages/gateway-shared:
     dependencies:
+      '@9z/page-routing-shared':
+        specifier: workspace:*
+        version: link:../page-routing-shared
       '@ainess/loader':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -549,6 +537,12 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+
+  packages/page-routing-shared:
     devDependencies:
       '@types/node':
         specifier: 26.6.11
@@ -616,6 +610,9 @@ importers:
 
   packages/user-center-server:
     dependencies:
+      '@9z/admin-shared':
+        specifier: workspace:*
+        version: link:../admin-shared
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
@@ -698,6 +695,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@9z/admin-server':
+        specifier: workspace:*
+        version: link:../admin-server
       '@9z/auth-center-server':
         specifier: workspace:*
         version: link:../auth-center-server

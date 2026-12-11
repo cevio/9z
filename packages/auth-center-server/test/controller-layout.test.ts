@@ -129,6 +129,7 @@ test('authorization pages stream directly and keep their ingress separate from l
   })
   const continuation = await resume('session=fixture')
   assert.equal(continuation.status, 200)
+  assert.ok('stream' in continuation)
   assert.equal(continuation.target.entryId, 'continue')
   const chunks = []
   for await (const chunk of continuation.stream.flight) chunks.push(chunk)

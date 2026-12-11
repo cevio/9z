@@ -17,7 +17,10 @@ import { models } from '@ainess/model'
 import { type RpcCall, RpcError, RpcMode } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import { Redis } from 'ioredis'
+import type { FindManyOptions, FindOneOptions } from 'typeorm'
+import type { User } from '../dist/entities/user.js'
 import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
+import userProfileModel from '../dist/models/user-profile.model.js'
 
 test('email credentials normalize only the email and reject extra input', () => {
   assert.deepEqual(accountSchemas.login.parse({ email: ' A@Example.COM ', password: ' secret ' }), {
@@ -105,6 +108,72 @@ test('password and profile schemas reject malformed Unicode while preserving emo
   const url = `https://example.test/${invalid}`
   assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, avatar_url: url }).success, false)
   assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, website_url: url }).success, false)
+})
+
+test('only a current administrator can read their account summary with a page of users', async t => {
+  const userId = 'f9b14725-e533-411f-996a-202dd88c24d2'
+  const createdAt = '2025-02-02T10:00:00.000Z'
+  const account = { email: 'administrator@example.test', nick_name: '管理员', avatar_url: null }
+  const expectedUser = {
+    id: '08454e4b-6542-42a7-a41f-016d18d245bd',
+    email: 'member@example.test',
+    nick_name: null,
+    is_admin: false,
+    created_at: createdAt,
+  }
+  let isAdmin = true
+  let reads = 0
+  const repository = {
+    async findOne(options: FindOneOptions<User>) {
+      assert.deepEqual(options, {
+        where: { id: userId, is_admin: true },
+        select: { email: true, nick_name: true, avatar_url: true },
+      })
+      return isAdmin ? { ...account, password_hash: 'fixture-private-field' } : null
+    },
+    async findAndCount(options: FindManyOptions<User>) {
+      assert.deepEqual(options, {
+        select: { id: true, email: true, nick_name: true, is_admin: true, created_at: true },
+        order: { created_at: 'DESC', id: 'ASC' },
+        skip: 20,
+        take: 20,
+      })
+      reads += 1
+      return [[{ ...expectedUser, created_at: new Date(createdAt), password_hash: 'fixture-private-field' }], 21]
+    },
+  }
+  const manager = { getRepository: () => repository }
+  const context = new Context()
+  t.after(() => context.fiber.dispose())
+  await defineService('typeorm', {
+    setup: () => ({
+      transaction<T>(isolation: string, execute: (transaction: typeof manager) => Promise<T>) {
+        assert.equal(isolation, 'REPEATABLE READ')
+        return execute(manager)
+      },
+    }),
+  })
+    .mount(context)
+    .await()
+  await defineService('userProfileCache', { setup: () => ({}) })
+    .mount(context)
+    .await()
+  await context.plugin(models).await()
+  await context.models.register(userProfileModel).fiber.await()
+
+  const list = context.models.userProfile.listForAdmin
+  assert.equal(list.inputSchema.safeParse({ userId, page: 0 }).success, false)
+  assert.equal(list.inputSchema.safeParse({ userId, page: Number.MAX_SAFE_INTEGER }).success, false)
+  assert.deepEqual(await list({ userId, page: 2 }, { caller: null }), {
+    account,
+    users: [expectedUser],
+    page: 2,
+    pageSize: 20,
+    total: 21,
+  })
+  isAdmin = false
+  assert.equal(await list({ userId, page: 2 }, { caller: null }), null)
+  assert.equal(reads, 1)
 })
 
 const redisTestOptions = {

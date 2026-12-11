@@ -33,6 +33,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/admin-shared": "workspace:*",
     "@9z/auth-center-shared": "workspace:*",
     "@9z/user-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
@@ -62,6 +63,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@9z/admin-server": "workspace:*",
     "@9z/auth-center-server": "workspace:*",
     "@9z/gateway-server": "workspace:*",
     "@ainess/config-center-server": "4.0.0",

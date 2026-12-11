@@ -4,9 +4,8 @@ import { z } from 'zod'
 import type {} from '../models/web-authorization.model.js'
 import { AuthorizationError } from '../protocol/authorization-error.js'
 import { authCenter, webAuthorizationRequest } from '@9z/auth-center-shared'
-import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { AuthorizationScene, authLogoutOperation } from '@9z/auth-center-shared/scene'
 
-const path = 'logout'
 const logoutQuery = z.strictObject({
   scene: z.tuple([z.literal(AuthorizationScene.Web)]),
   returnTo: z.tuple([z.string()]).optional(),
@@ -27,7 +26,7 @@ function allowsLogout({ origin, 'sec-fetch-site': site }: FieldValues) {
 }
 
 export async function handleLogout(ctx: Context, request: HomRequest, signal: AbortSignal): Promise<HomResponse> {
-  if (request.namespace !== authCenter || request.path !== path) return failure(404, '接口不存在。')
+  if (request.namespace !== authCenter || request.path !== authLogoutOperation) return failure(404, '接口不存在。')
   if (!allowsLogout(request.headers)) return failure(403, '请从站内发起退出请求。')
 
   const query = logoutQuery.safeParse(request.rawQuery)

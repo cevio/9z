@@ -1,8 +1,13 @@
-import { definePageController } from '@9z/gateway-shared'
+import { definePageController, joinCookieHeaders } from '@9z/gateway-shared'
+import { getUserAccount } from '@9z/user-center-shared/users'
+import { redirectToAdminSignIn } from '../http/admin-page-access.js'
 import { controlOverviewTitle } from '../services/control-shell.service.js'
-import { controlNavigationLinks } from '../views/navigation-links.js'
 
-export default definePageController(ctx => ({ signal }) => {
+export default definePageController(ctx => async ({ data, signal }) => {
+  const cookie = joinCookieHeaders(data.headers.cookie)
+  const account = await getUserAccount(ctx.micro, cookie, { signal })
+  if (!account) return redirectToAdminSignIn(data.requestTarget)
+
   const target = ctx.controlShell.target()
   return {
     status: 200,
@@ -13,7 +18,7 @@ export default definePageController(ctx => ({ signal }) => {
       return ctx.controlShell.render({
         target,
         identifierPrefix: '0',
-        input: { navigation: controlNavigationLinks(snapshots) },
+        input: { account, navigation: snapshots },
         context: null,
         signal,
       })

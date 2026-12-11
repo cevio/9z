@@ -1,12 +1,41 @@
-import { adminNavigationService, adminOverviewPath } from '@9z/admin-shared'
-import { gatewayViewPath } from '@9z/gateway-shared/paths'
-import { createElement as h } from 'react'
-import ControlNavigation from './control-navigation.js'
-import type { NavigationLink } from './navigation-links.js'
+import { type AdminNavigation, adminNavigationService, adminOverviewPath } from '@9z/admin-shared'
+import { gatewayViewPath, normalizeGatewayViewPath } from '@9z/gateway-shared/paths'
+import type { UserAccount } from '@9z/user-center-shared/users'
+import { createElement as h, type ReactElement, type ReactNode } from 'react'
+import { ControlLayout } from './control-layout.js'
+import { controlNavigationEntries } from './navigation-links.js'
 
-export default function ControlShell({ input }: { input: { navigation: NavigationLink[] } }) {
-  return h(ControlNavigation, {
-    links: input.navigation,
-    overview: gatewayViewPath(adminNavigationService, adminOverviewPath),
+const overview = gatewayViewPath(adminNavigationService, adminOverviewPath)
+
+export interface ControlShellProps {
+  account: UserAccount
+  navigation: readonly AdminNavigation[]
+  activePath?: string
+  title?: string
+  children?: ReactNode
+}
+
+export function ControlShell({
+  account,
+  navigation,
+  activePath = overview,
+  title = '总览',
+  children,
+}: ControlShellProps): ReactElement {
+  return h(ControlLayout, {
+    overview,
+    account,
+    navigation: controlNavigationEntries(navigation),
+    activePath: normalizeGatewayViewPath(activePath),
+    title,
+    children,
   })
+}
+
+export default function ControlOverview({
+  input,
+}: {
+  input: Pick<ControlShellProps, 'account' | 'navigation'>
+}): ReactElement {
+  return h(ControlShell, input)
 }

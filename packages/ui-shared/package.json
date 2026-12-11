@@ -12,6 +12,10 @@
     "THIRD_PARTY_LICENSES.md"
   ],
   "exports": {
+    "./avatar": {
+      "types": "./dist/components/avatar.d.ts",
+      "default": "./dist/components/avatar.js"
+    },
     "./button": {
       "types": "./dist/components/button.d.ts",
       "default": "./dist/components/button.js"
@@ -19,6 +23,10 @@
     "./button-link": {
       "types": "./dist/components/button-link.d.ts",
       "default": "./dist/components/button-link.js"
+    },
+    "./card": {
+      "types": "./dist/components/card.d.ts",
+      "default": "./dist/components/card.js"
     },
     "./input": {
       "types": "./dist/components/input.d.ts",
@@ -48,6 +56,18 @@
       "types": "./dist/components/collapsible.d.ts",
       "default": "./dist/components/collapsible.js"
     },
+    "./dropdown-menu": {
+      "types": "./dist/components/dropdown-menu.d.ts",
+      "default": "./dist/components/dropdown-menu.js"
+    },
+    "./empty": {
+      "types": "./dist/components/empty.d.ts",
+      "default": "./dist/components/empty.js"
+    },
+    "./pagination": {
+      "types": "./dist/components/pagination.d.ts",
+      "default": "./dist/components/pagination.js"
+    },
     "./separator": {
       "types": "./dist/components/separator.d.ts",
       "default": "./dist/components/separator.js"
@@ -59,6 +79,10 @@
     "./sidebar": {
       "types": "./dist/components/sidebar.d.ts",
       "default": "./dist/components/sidebar.js"
+    },
+    "./table": {
+      "types": "./dist/components/table.d.ts",
+      "default": "./dist/components/table.js"
     },
     "./build-tailwind": {
       "types": "./dist/build/tailwind.d.ts",

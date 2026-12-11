@@ -4,7 +4,9 @@
 - 本包拥有后台导航、控制台总览和 RSC 外壳。导航 Model 负责 Redis 快照读写和修订规则。Micro Controller 负责边界解码、Model 调用编排和返回编码。
 - `src/controllers/` 由 Ainess Loader 装配。`*.rsc.ts` 或 `*.rsc.tsx` 提供 `view.*` 流式页面，`*.rpc.ts` 提供数据 RPC。`overview.rsc.ts` 为 `view.overview` 渲染外壳并返回 Flight 流。
 - 应用为全部后台页面注册 `src/http/admin-page-access.ts`。页面开始渲染前，Admin 通过授权中心验证 Web 会话，通过用户中心读取当前 `is_admin`。
-- 后台导航协议从 `@9z/admin-shared` 导入。内部导航方法 `navigation.list`、`navigation.publish` 分别由 `src/controllers/navigation/` 中的文件定义。控制台导航链接使用 Gateway 的文件路由，直接指向发布服务及其页面路径。
-- `src/views/` 放控制台 RSC 组件，`scripts/` 放构建入口。Cordis 外壳服务在启动时读取构建生成的 `dist/rsc-publication.json`。首页入口的注册任务在 Micro 就绪后启动。
+- 后台导航协议从 `@9z/admin-shared` 导入。内部导航方法 `navigation.list`、`navigation.publish` 分别由 `src/controllers/navigation/` 中的文件定义。侧栏固定展示「总览」，其余条目来自已发布快照，链接使用 `/control/{namespace}/{...paths}`。Admin 页面作用域在管理员鉴权后校验发布记录，并把请求交给目标服务的页面方法。
+- `src/http/admin-page-error.ts` 负责已装配后台页面的错误响应。Admin 复用已加载的 RSC 渲染器生成错误页 Flight，Gateway 按响应状态转发。
+- `src/views/` 放控制台布局、导航和错误页组件。控制台布局由 `control-shell.ts` 随页面 Flight 发出，`scripts/` 将外壳和错误页构建为同一份 RSC 产物的两个入口。Cordis 外壳服务在启动时读取 `dist/rsc-publication.json`。首页入口的注册任务在 Micro 就绪后启动。
+- `@9z/admin-server/layout` 提供后台外壳的构建入口。发布服务在自己的 RSC 页面中装配外壳，将当前会话的账号摘要、导航快照、当前页面路径、标题和业务正文传给 `ControlShell`。发布服务负责页面鉴权、数据和渲染目标。外壳使用用户中心的个人资料入口和授权中心的退出操作。
 - 连接和监听器交给 Ainess 管理。Redis Model 使用单键 Lua 原子提交修订号和快照，导航读取走主节点。
 - 变更配置、路由与 RSC 挂载时用真实 Registry、Config Center、Redis 和 Micro 验证。联调入口与路径见 README。

@@ -12,9 +12,13 @@ Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'`
 
 ## 页面流
 
-页面方法在文件路径对应的方法名之前加上 `view.`。同路径的 HOM API 使用原方法名。`openPublicPage()` 校验公开清单并打开页面流。首帧为 JSON 元数据，200 携带 RSC 构建目标和可选标题，后续帧为 Flight 字节。400、403、404 和跳转响应只有首帧。跳转携带 `location`，可附带 `set-cookie` 数组和 `cache-control: ['no-store']`。
+页面方法在文件路径对应的方法名之前加上 `view.`。同路径的 HOM API 使用原方法名。`openPublicPage()` 校验公开清单并打开页面流。首帧为 JSON 元数据。带 RSC 构建目标的响应可以使用 200 或 4xx、5xx 状态，可携带标题，后续帧为 Flight 字节。仅状态的 400、403、404、413 响应以及跳转响应只发送首帧。跳转携带 `location`，可附带 `set-cookie` 数组和 `cache-control: ['no-store']`。
 
-页面可通过 `authorizePage` 配置服务级权限检查，在渲染前执行。成功的页面 Controller 返回构建目标与 `openStream()`，由装配层在 GET 请求中打开渲染流。HEAD 返回页面元数据。Gateway 校验站内跳转及 RSC 产物归属。页面流沿用请求的取消信号，消费者提前结束时关闭返回的流。
+页面可通过 `authorizePage` 配置服务级权限检查，在渲染前执行。所属服务可用 `renderPageError` 将拒绝结果或首帧发送前的页面异常渲染成自己的错误页。页面 Controller 或错误页渲染器返回构建目标与 `openStream()`，由装配层在 GET 请求中开启渲染。HEAD 返回页面元数据。Gateway 校验站内跳转及 RSC 产物归属，保留页面响应的状态。页面流沿用请求的取消信号，消费者提前结束时关闭返回的流。
+
+需要承接下游页面的服务在 `publicHOMControllers()` 中传入由 `definePageController()` 声明的 `scopePage`。作用域方法以保留名 `view.$scope` 发布，并使用同一套鉴权和错误处理。按 `{ namespace, path }` 调用 `openPublicPage()` 时，先匹配公开的具名页面，再对形如 `{namespace}/{...paths}` 的剩余路径尝试已发布的作用域方法。
+
+作用域 Controller 使用 `splitScopedPagePath()` 拆出下一层，完成自己的授权后，通过 `forwardScopedPage()` 调用下游页面。辅助函数保留完整请求地址、查询、请求头和取消信号，重写服务名和剩余路径。响应的 `providers` 按分流顺序记录服务名，每一项须与请求路径的相应前导段一致，最后一项供 Gateway 校验 Flight 构建目标的归属。
 
 ## 首页导航
 

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { maxHeaderSize } from 'node:http'
+import { get as httpGet, maxHeaderSize } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -21,6 +21,7 @@ import {
   listFrontNavigation,
   publicHOMMethodsOperation,
   registerFrontNavigation,
+  scopedPageMethod,
 } from '@9z/gateway-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import type {} from '@ainess/ioredis'
@@ -31,11 +32,27 @@ import { RpcError, type RpcMethod, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createRscRpcMethod } from '@ainess/rsc/micro'
 import { createElement } from 'react'
-import { createWebsiteGateway } from '../dist/ainess.config.js'
 import { createGatewayApp } from '../dist/app.js'
 import { readRscMounts, rscMountSchema } from '../dist/views/rsc-mounts.js'
 
 const host = '127.0.0.1'
+
+async function expectAdminError(response: Response, status: number, heading: string) {
+  assert.equal(response.status, status)
+  assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const html = await response.text()
+  assert.match(html, new RegExp(`<main\\b[^>]*\\bdata-page-error="${status}"`, 'u'))
+  assert.ok(html.includes(heading), `The Admin error page includes the status heading ${heading}`)
+  assert.match(html, /返回首页/u)
+  assert.doesNotMatch(html, /<header\b|data-site-layout="control"|data-slot="sidebar"/u)
+}
+
+async function expectNativeError(response: Response, status: number) {
+  assert.equal(response.status, status)
+  assert.match(response.headers.get('content-type') ?? '', /^text\/plain(?:;|$)/u)
+  assert.doesNotMatch(await response.text(), /data-page-error/u)
+}
 
 test('Gateway file Controllers declare only the canonical View and HOM routes', async () => {
   for (const prefix of ['', '-/']) {
@@ -239,7 +256,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   cleanup.push(() => provider.close())
 
   const first = await createGatewayApp(registry.address).start()
-  const second = await createWebsiteGateway(registry.address).start()
+  const second = await createGatewayApp(registry.address).start()
   cleanup.push(() => Promise.all([first.stop(), second.stop()]))
   const peers = await providerRegistry.discovery.list({ service: 'gateway' })
   assert.equal(peers.length, 2)
@@ -402,6 +419,78 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     assert.equal(response.status, 413)
   })
 
+  await t.test('applies the limit of the selected View scope method', async () => {
+    const namespace = 'page-scope'
+    const forwardedSizes: number[] = []
+    const scope = await listenMicro({
+      host,
+      port: 0,
+      registry: providerRegistry,
+      services: [namespace],
+      methods: [
+        {
+          name: publicHOMMethodsOperation,
+          mode: RpcMode.Unary,
+          handle: () => encodeJson([scopedPageMethod]),
+        },
+        {
+          name: scopedPageMethod,
+          mode: RpcMode.ServerStream,
+          async *handle({ data }) {
+            forwardedSizes.push(data.byteLength)
+            yield encodeJson({ status: 403 })
+          },
+        },
+      ],
+    })
+    try {
+      const alphabet = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~']
+      const keys = alphabet.flatMap(first => alphabet.map(second => first + second))
+      keys.push(...keys.slice(0, 4900 - keys.length).map(key => `${key}a`))
+      const baseQuery = `${keys.join('&')}&pad=`
+      const headers = { host: [new URL(origin).host] }
+      const size = (path: string, query: string) =>
+        encodeViewRequest({
+          namespace,
+          method: 'GET',
+          path,
+          requestTarget: `/${namespace}/${path}?${query}`,
+          rawQuery: Object.fromEntries(Array.from(new URLSearchParams(query), ([key, value]) => [key, [value]])),
+          headers,
+          requestId: '00000000-0000-0000-0000-000000000000',
+        }).byteLength
+
+      for (const [path, status] of [
+        ['catalog/users/list', 403],
+        ['a/b', 413],
+      ] as const) {
+        const namedLimit = rpcPayloadLimit(`view.${path.replaceAll('/', '.')}`)
+        const scopeLimit = rpcPayloadLimit(scopedPageMethod)
+        const smaller = Math.min(namedLimit, scopeLimit)
+        const larger = Math.max(namedLimit, scopeLimit)
+        const query = baseQuery + 'x'.repeat(Math.ceil((smaller + 1 - size(path, baseQuery)) / 2))
+        const bytes = size(path, query)
+        assert.ok(bytes > smaller && bytes <= larger)
+        const requestTarget = `/${namespace}/${path}?${query}`
+        assert.ok(Buffer.byteLength(requestTarget) + 512 < maxHeaderSize)
+
+        const responseStatus = await new Promise<number | undefined>((resolve, reject) => {
+          const request = httpGet(origin + requestTarget, { agent: false }, response => {
+            response.once('error', reject)
+            response.once('end', () => resolve(response.statusCode))
+            response.resume()
+          })
+          request.once('error', reject)
+        })
+        assert.equal(responseStatus, status, path)
+        if (status === 403) assert.deepEqual(forwardedSizes, [bytes])
+      }
+      assert.equal(forwardedSizes.length, 1)
+    } finally {
+      await scope.close()
+    }
+  })
+
   await t.test('rejects a page path beyond the prefixed RPC method limit', async () => {
     const response = await fetch(`${origin}/blog/${'a'.repeat(251)}`)
     assert.equal(response.status, 404)
@@ -475,6 +564,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
 
   const adminUserId = randomUUID()
   let role = true
+  let roleLookupUnavailable = false
   const authorization = await listenMicro({
     host,
     port: 0,
@@ -515,7 +605,16 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
         mode: RpcMode.Unary,
         handle({ data }) {
           assert.deepEqual(JSON.parse(Buffer.from(data).toString()), { userId: adminUserId })
+          if (roleLookupUnavailable) throw new RpcError('UNAVAILABLE', 'User Center is unavailable')
           return encodeJson(role)
+        },
+      },
+      {
+        name: 'users.account',
+        mode: RpcMode.Unary,
+        handle({ data }) {
+          assert.deepEqual(JSON.parse(Buffer.from(data).toString()), { cookie: 'test=session' })
+          return encodeJson({ email: 'admin@example.com', nick_name: '管理员示例', avatar_url: null })
         },
       },
     ],
@@ -604,9 +703,45 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const anonymous = await fetch(origin + overviewPath, { redirect: 'manual' })
   assert.equal(anonymous.status, 302)
   assert.match(anonymous.headers.get('location') ?? '', /^\/auth-center\/start\?/u)
-  role = false
-  assert.equal((await fetch(origin + overviewPath, { headers: adminHeaders })).status, 403)
-  role = true
+  await t.test('renders the Admin error page when an authenticated user lacks access', async () => {
+    role = false
+    try {
+      await expectAdminError(await fetch(origin + overviewPath, { headers: adminHeaders }), 403, '没有访问权限')
+      const head = await fetch(origin + overviewPath, { headers: adminHeaders, method: 'HEAD' })
+      assert.equal(head.status, 403)
+      assert.match(head.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
+      assert.equal(await head.text(), '')
+      const fragment = await fetch(origin + overviewPath, {
+        headers: {
+          ...adminHeaders,
+          Accept: 'application/vnd.ainess.rsc-navigation.v1, text/html;q=0.5',
+          'x-ainess-rsc-slot': '1',
+        },
+      })
+      assert.equal(fragment.status, 403)
+      assert.match(fragment.headers.get('vary') ?? '', /\bAccept\b/iu)
+      assert.doesNotMatch(await fragment.text(), /data-page-error/u)
+    } finally {
+      role = true
+    }
+  })
+  await t.test('renders an Admin page error when the role lookup service is unavailable', async () => {
+    roleLookupUnavailable = true
+    try {
+      await expectAdminError(await fetch(origin + overviewPath, { headers: adminHeaders }), 503, '服务暂时不可用')
+    } finally {
+      roleLookupUnavailable = false
+    }
+  })
+  await t.test('preserves native 404 responses when no page controller handled the request', async () => {
+    for (const path of ['/control/not-found', '/blog/moderation/not-published']) {
+      await expectNativeError(await fetch(origin + path, { headers: adminHeaders }), 404)
+    }
+    const api = await fetch(`${origin}/-/control/not-found`, { headers: adminHeaders })
+    assert.equal(api.status, 404)
+    assert.match(api.headers.get('content-type') ?? '', /^application\/json(?:;|$)/u)
+    assert.equal((await api.json()).error, 'No matching service route')
+  })
   const overviewHead = await fetch(origin + overviewPath, { headers: adminHeaders, method: 'HEAD' })
   assert.equal(overviewHead.status, 200)
   assert.match(overviewHead.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
@@ -615,64 +750,107 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const overview = await fetch(origin + overviewPath, { headers: adminHeaders })
   const overviewHtml = await overview.text()
   assert.equal(overview.status, 200, `${overviewHtml}\n${adminErrors}`)
+  assert.equal(overview.headers.get('cache-control'), 'no-store')
   assert.match(overviewHtml, viewport)
   assert.match(overviewHtml, /<title>后台管理<\/title>/u)
   assert.match(overviewHtml, /data-site-layout="control"/u)
   assert.match(overviewHtml, /<h1\b[^>]*>控制台<\/h1>/u)
-  assert.match(overviewHtml, /<aside\b[^>]*\bdata-slot="sidebar"/u)
+  assert.match(overviewHtml, /data-slot="sidebar-gap"/u)
+  assert.match(overviewHtml, /data-slot="sidebar-container"/u)
   assert.match(overviewHtml, /data-slot="sidebar-header"/u)
   assert.match(overviewHtml, /data-slot="sidebar-content"/u)
   assert.match(overviewHtml, /data-slot="sidebar-footer"/u)
-  assert.match(overviewHtml, /href="\/user-center\/login"/u)
-  assert.match(overviewHtml, />账号与资料<\//u)
+  assert.match(overviewHtml, /<button\b(?=[^>]*aria-haspopup="menu")[^>]*aria-label="个人网站"/u)
+  assert.match(overviewHtml, /<button\b(?=[^>]*aria-haspopup="menu")[^>]*aria-label="账户菜单"/u)
+  assert.match(overviewHtml, />管理员示例<\//u)
+  assert.match(overviewHtml, />admin@example\.com<\//u)
   assert.match(overviewHtml, /data-slot="sidebar-rail"/u)
   assert.match(overviewHtml, /<button\b[^>]*\bdata-slot="sidebar-trigger"/u)
+  const overviewLink = overviewHtml.match(/<a\b(?=[^>]*data-slot="sidebar-menu-button")[^>]*aria-current="page"[^>]*>/u)
+  assert.ok(overviewLink)
+  assert.doesNotMatch(overviewLink[0], /\sdata-active=/u)
   assert.match(overviewHtml, /<[^>]+\bdata-slot="breadcrumb-page"[^>]*>总览<\//u)
-  assert.match(overviewHtml, /<main\b[^>]*><\/main>/u)
+  assert.match(overviewHtml, /<main\b[^>]*data-slot="sidebar-inset"/u)
+  assert.match(overviewHtml, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
   assert.match(overviewHtml, /<link\b[^>]*\bdata-ainess-rsc-style\b[^>]*\bhref="\/-\/rsc\/assets\/control\//u)
-  const clientEntry = '/-/rsc/client/entry.mjs?layout=control'
+  const clientEntry = '/-/rsc/client/entry.mjs'
   assert.ok(overviewHtml.includes(`<script type="module" src="${clientEntry}"`))
-  const browser = await fetch(origin + clientEntry)
-  assert.equal(browser.status, 200)
-  assert.match(await browser.text(), /data-site-layout/u)
 
   const navigationMediaType = 'application/vnd.ainess.rsc-navigation.v1'
   const flight = await fetch(origin + overviewPath, { headers: { ...adminHeaders, Accept: navigationMediaType } })
   assert.equal(flight.status, 200)
+  assert.equal(flight.headers.get('cache-control'), 'no-store')
   assert.equal(flight.headers.get('content-type')?.split(';')[0], navigationMediaType)
   const navigation = await flight.text()
   assert.ok(navigation.includes(`"clientEntry":"${clientEntry}"`))
+  assert.match(navigation, /"ControlLayout"/u)
   assert.match(navigation, /"overview":"\/control\/overview"/u)
 
-  await t.test('uses the owning service route for a registered Admin link', async () => {
+  await t.test('renders published Admin links and explicit groups in order', async () => {
     const path = 'moderation/queue'
     await registerAdminNavigation(second.ctx.micro, {
       namespace: 'blog',
       revision: 1,
       entries: [
-        { id: 'queue', title: 'Queue', path, group: '内容' },
-        { id: 'recent', title: 'Recent', path: 'moderation/recent', group: '内容' },
-        { id: 'projects', title: 'Playground', path: 'playground', group: '站点', order: 1 },
+        { id: 'drafts', title: '草稿', order: 30, children: [{ id: 'draft', title: 'Drafts', path: 'drafts' }] },
+        {
+          id: 'content',
+          title: '内容',
+          order: 20,
+          children: [
+            { id: 'recent', title: 'Recent', path: 'moderation/recent', order: 20 },
+            { id: 'queue', title: 'Queue', path, order: 10 },
+          ],
+        },
+        { id: 'projects', title: 'Playground', path: 'playground', order: 10 },
+      ],
+    })
+    await registerAdminNavigation(second.ctx.micro, {
+      namespace: 'archive',
+      revision: 1,
+      entries: [
+        { id: 'content', title: '内容', order: 40, children: [{ id: 'queue', title: 'Archived', path: 'queue' }] },
       ],
     })
     try {
       const overview = await fetch(origin + overviewPath, { headers: adminHeaders })
       const html = await overview.text()
       assert.match(html, /data-slot="collapsible-trigger"/u)
-      assert.match(html, />内容<\//u)
-      assert.match(html, /href="\/blog\/moderation\/queue"/u)
+      assert.equal(html.match(/>内容<\/span>/gu)?.length, 2)
+      assert.doesNotMatch(html, /导航示例/u)
+      assert.match(html, /href="\/control\/blog\/moderation\/queue"/u)
       assert.match(html, /data-slot="sidebar-menu-sub"/u)
-      assert.match(html, /\bdata-slot="sidebar-group-label"[^>]*>站点<\//u)
-      assert.match(html, /href="\/blog\/playground"/u)
-      const response = await fetch(`${origin}/blog/${path}?tag=a&tag=b`)
+      assert.match(html, /href="\/control\/blog\/playground"/u)
+      assert.match(html, />Playground<\/span>[\s\S]*>Queue<\/span>[\s\S]*>Recent<\/span>[\s\S]*>草稿<\/span>/u)
+      assert.match(html, /aria-expanded="false"[^>]*>[\s\S]*?>草稿<\/span>/u)
+      assert.doesNotMatch(html, /href="\/control\/blog\/drafts"/u)
+      assert.doesNotMatch(html, /href="\/control\/archive\/queue"/u)
+      const requestTarget = `/control/blog/${path}?tag=a&tag=b`
+      const previous = received
+      role = false
+      try {
+        await expectAdminError(await fetch(origin + requestTarget, { headers: adminHeaders }), 403, '没有访问权限')
+        assert.equal(received, previous)
+      } finally {
+        role = true
+      }
+      const response = await fetch(origin + requestTarget, { headers: adminHeaders })
       assert.equal(response.status, 403)
+      await response.text()
+      assert.equal(received?.namespace, 'blog')
+      assert.equal(received?.path, path)
+      assert.equal(received?.requestTarget, requestTarget)
       assert.deepEqual(received?.rawQuery.tag, ['a', 'b'])
-      const old = await fetch(`${origin}/control/blog/${path}`)
-      assert.equal(old.status, 404)
-      await old.text()
     } finally {
-      await registerAdminNavigation(second.ctx.micro, { namespace: 'blog', revision: 2, entries: [] })
+      await Promise.all(
+        ['blog', 'archive'].map(namespace =>
+          registerAdminNavigation(second.ctx.micro, { namespace, revision: 2, entries: [] }),
+        ),
+      )
     }
+    const withdrawn = await fetch(`${origin}/control/blog/${path}`, { headers: adminHeaders })
+    assert.equal(withdrawn.status, 404)
+    await withdrawn.text()
   })
 
   await t.test('pairs a named View route with its configured browser layout entry', async () => {
@@ -755,6 +933,13 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     entries: [{ ...entry, title: `${entry.title}b` }],
   })
   await assert.rejects(listFrontNavigation(second.ctx.micro), { code: 'RESOURCE_EXHAUSTED' })
+
+  await t.test('preserves a native 503 when the Admin service is unavailable', async () => {
+    const exited = once(admin, 'exit')
+    admin.kill()
+    await exited
+    await expectNativeError(await fetch(origin + overviewPath, { headers: adminHeaders }), 503)
+  })
 
   await t.test('shutdown drains a homepage whose Redis read is pending', { timeout: 5000 }, async () => {
     const redis = second.ctx.ioredis

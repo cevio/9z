@@ -38,7 +38,7 @@ import {
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { listenMicro } from '@ainess/micro'
 import { RegistryServer } from '@ainess/registry-server'
-import { RpcMode, rpcPayloadLimit } from '@ainess/rpc'
+import { RpcError, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
 import { createAdminApp } from '../dist/index.js'
 
 test('control streams the authorized overview through its page method and shares navigation across replicas', {
@@ -134,7 +134,14 @@ test('control streams the authorized overview through its page method and shares
   })
   cleanup.defer(() => auth.close())
   let isAdmin = false
+  let roleUnavailable = false
   let roleReads = 0
+  let accountAvailable = true
+  const account = {
+    nick_name: '管理员示例',
+    email: 'admin@example.com',
+    avatar_url: 'https://example.com/avatar.png',
+  }
   const users = await listenMicro({
     host: '127.0.0.1',
     port: 0,
@@ -147,7 +154,16 @@ test('control streams the authorized overview through its page method and shares
         handle({ data }) {
           assert.deepEqual(decodeJson(data), { userId })
           roleReads++
+          if (roleUnavailable) throw new RpcError('UNAVAILABLE', 'Admin role dependency unavailable')
           return encodeJson(isAdmin)
+        },
+      },
+      {
+        name: 'users.account',
+        mode: RpcMode.Unary,
+        handle({ data }) {
+          assert.deepEqual(decodeJson(data), { cookie: verifiedCookie })
+          return encodeJson(accountAvailable ? account : null)
         },
       },
     ],
@@ -164,16 +180,17 @@ test('control streams the authorized overview through its page method and shares
     headers: {},
   }
   const overviewRequest = encodeViewRequest(overviewInput)
-  const requestOverview = (cookie = ['unrelated=1', 'session=verified-test']) =>
+  const requestOverview = (cookie = ['unrelated=1', 'session=verified-test'], method = 'GET') =>
     openPublicPage(
       second.ctx.micro,
       { namespace: 'control', operation: 'view.overview' },
       encodeViewRequest({
         ...overviewInput,
+        method,
         headers: { cookie },
       }),
     )
-  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['view.overview'])
+  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['view.$scope', 'view.overview'])
   await assert.rejects(second.ctx.micro.request('control', 'view.resolve', overviewRequest), { code: 'NOT_FOUND' })
   await assert.rejects(second.ctx.micro.request('control', 'overview', encodeHomRequest(overviewInput)), {
     code: 'NOT_FOUND',
@@ -187,8 +204,43 @@ test('control streams the authorized overview through its page method and shares
   assert.deepEqual(await requestOverview([]), signIn)
   assert.deepEqual(await requestOverview(['session=expired']), signIn)
   assert.equal(roleReads, 0)
-  assert.deepEqual(await requestOverview(), { status: 403 })
+
+  const renderFlight = async (result: PageResponse) => {
+    assert.ok('stream' in result, 'Expected a page stream')
+    const { stream } = result
+    const chunks: Uint8Array[] = []
+    try {
+      for await (const chunk of stream.flight) chunks.push(chunk)
+    } finally {
+      await stream.close()
+    }
+    return Buffer.concat(chunks).toString()
+  }
+  const forbidden = await requestOverview()
+  assert.equal(forbidden.status, 403)
+  assert.ok('target' in forbidden)
+  assert.deepEqual(
+    { moduleId: forbidden.target.moduleId, entryId: forbidden.target.entryId },
+    { moduleId: 'control', entryId: 'page-error' },
+  )
+  const forbiddenBody = await renderFlight(forbidden)
+  assert.match(forbiddenBody, /没有访问权限/u)
+  assert.match(forbiddenBody, /"section",null,\{"data-slot":"card"[^\n]+"aria-labelledby":"error-title"/u)
+  assert.match(forbiddenBody, /"data-slot":"card-content"/u)
   assert.equal(roleReads, 1)
+
+  const forbiddenHead = await requestOverview(undefined, 'HEAD')
+  assert.equal(forbiddenHead.status, 403)
+  assert.equal(await renderFlight(forbiddenHead), '')
+
+  roleUnavailable = true
+  const unavailable = await requestOverview()
+  assert.equal(unavailable.status, 503)
+  const unavailableBody = await renderFlight(unavailable)
+  assert.match(unavailableBody, /服务暂时不可用/u)
+  assert.doesNotMatch(unavailableBody, /Admin role dependency unavailable/u)
+  roleUnavailable = false
+
   isAdmin = true
   assert.deepEqual(decodeAdminNavigationList(await second.ctx.micro.request('control', 'navigation.list')), [])
   await assert.rejects(
@@ -202,26 +254,57 @@ test('control streams the authorized overview through its page method and shares
   await assert.rejects(second.ctx.micro.request('control', '~.navigation.list'), { code: 'NOT_FOUND' })
   const overview = await requestOverview()
   assert.equal(overview.status, 200)
+  assert.ok('target' in overview)
   assert.equal(overview.title, '后台管理')
   assert.equal(overview.target.entryId, 'shell')
   const publicationFile = new URL('../dist/rsc-publication.json', import.meta.url)
   const publication = await readFile(publicationFile, 'utf8')
   assert.deepEqual(JSON.parse(publication), { service: 'control', directory: `rsc/${overview.target.buildId}` })
-  const renderFlight = async (result: PageResponse) => {
-    assert.equal(result.status, 200)
-    const { stream } = result
-    const chunks: Uint8Array[] = []
-    try {
-      for await (const chunk of stream.flight) chunks.push(chunk)
-    } finally {
-      await stream.close()
-    }
-    return Buffer.concat(chunks).toString()
-  }
-  assert.match(await renderFlight(overview), /"overview":"\/control\/overview"/u)
+  const overviewFlight = await renderFlight(overview)
+  assert.match(overviewFlight, /"overview":"\/control\/overview"/u)
+  assert.match(overviewFlight, /管理员示例/u)
+  assert.match(overviewFlight, /admin@example\.com/u)
+  assert.match(overviewFlight, /https:\/\/example\.com\/avatar\.png/u)
+  const overviewHtml = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `import { createRscClientModuleLoader } from '@ainess/rsc/flight/modules'
+       import { createRscSsrDecoder } from '@ainess/rsc/flight/ssr'
+       import { loadRscSsrBuild } from '@ainess/rsc/modules'
+       import { renderToPipeableStream } from 'react-dom/server'
+
+       const build = await loadRscSsrBuild(process.argv[1])
+       const decode = createRscSsrDecoder(createRscClientModuleLoader([build]))
+       const stream = renderToPipeableStream(await decode(process.stdin), {
+         onAllReady() { stream.pipe(process.stdout) },
+         onShellError(error) { throw error },
+       })`,
+      fileURLToPath(new URL(`rsc/${overview.target.buildId}`, publicationFile)),
+    ],
+    { cwd: new URL('../', import.meta.url), encoding: 'utf8', input: overviewFlight, timeout: 5_000 },
+  )
+  assert.equal(overviewHtml.status, 0, overviewHtml.stderr)
+  assert.match(overviewHtml.stdout, /data-site-layout="control"/u)
+  assert.match(overviewHtml.stdout, /data-slot="sidebar-gap"/u)
+  assert.match(overviewHtml.stdout, /data-slot="sidebar-inner"/u)
+  assert.match(overviewHtml.stdout, /<a\b(?=[^>]*aria-current="page")[^>]*href="\/control\/overview"/u)
+  assert.doesNotMatch(overviewHtml.stdout, /导航示例|data-slot="sidebar-menu-sub-button"/u)
+  assert.match(overviewHtml.stdout, /data-slot="breadcrumb-page"[^>]*>总览</u)
+  assert.match(overviewHtml.stdout, /aria-label="账户菜单"/u)
+  assert.match(overviewHtml.stdout, />管理员示例<\//u)
+  assert.match(overviewHtml.stdout, />admin@example\.com<\//u)
+  assert.match(overviewHtml.stdout, /<main\b[^>]*data-slot="sidebar-inset"/u)
+  assert.match(overviewHtml.stdout, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
   isAdmin = false
-  assert.deepEqual(await requestOverview(), { status: 403 })
+  const revoked = await requestOverview()
+  assert.equal(revoked.status, 403)
+  assert.match(await renderFlight(revoked), /没有访问权限/u)
   isAdmin = true
+  accountAvailable = false
+  assert.deepEqual(await requestOverview(), signIn)
+  accountAvailable = true
 
   const unicodeSnapshot = {
     namespace: 'blog',
@@ -264,11 +347,11 @@ test('control streams the authorized overview through its page method and shares
   assert.equal(page.status, 200)
   assert.deepEqual(page.target, overview.target)
   const flight = await renderFlight(page)
-  assert.match(flight, /"href":"\/blog\/posts"/u)
+  assert.match(flight, /"href":"\/control\/blog\/posts"/u)
 
   await registerAdminNavigation(first.ctx.micro, { ...snapshot, revision: 3, entries: [] })
   assert.deepEqual(await listAdminNavigation(second.ctx.micro), [{ ...snapshot, revision: 3, entries: [] }])
-  assert.doesNotMatch(await renderFlight(await requestOverview()), /"href":"\/blog\/posts"/u)
+  assert.doesNotMatch(await renderFlight(await requestOverview()), /"href":"\/control\/blog\/posts"/u)
 
   const snapshots = await listAdminNavigation(second.ctx.micro)
   const limit = rpcPayloadLimit()
@@ -289,7 +372,7 @@ test('control streams the authorized overview through its page method and shares
   assert.equal(full.byteLength, limit)
   const fullOverview = await requestOverview()
   assert.equal(fullOverview.status, 200)
-  assert.match(await renderFlight(fullOverview), /"href":"\/capacity-a\/posts"/u)
+  assert.match(await renderFlight(fullOverview), /"href":"\/control\/capacity-a\/posts"/u)
 
   const entry = boundary.entries[0]
   await registerAdminNavigation(first.ctx.micro, {

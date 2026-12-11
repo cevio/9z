@@ -1,3 +1,4 @@
+import { gatewayViewPath } from '@9z/gateway-shared/paths'
 import { namespaceSchema } from '@9z/gateway-shared/protocol'
 import type { MicroClient } from '@ainess/micro'
 import { z } from 'zod'
@@ -6,6 +7,10 @@ export const adminNavigationService = 'control'
 export const adminOverviewPath = 'overview'
 export const adminNavigationPublishMethod = 'navigation.publish'
 export const adminNavigationListMethod = 'navigation.list'
+
+export function adminPagePath(namespace: string, path: string): string {
+  return gatewayViewPath(adminNavigationService, `${namespace}/${path}`)
+}
 
 const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._~-]*$/u)
 const label = z.string().trim().min(1)
@@ -18,14 +23,19 @@ const relativePath = z.string().refine(path => {
   })
 }, 'Expected a service-relative URL path')
 
-const entry = z.strictObject({
-  id: identifier,
-  title: label,
+const entryFields = { id: identifier, title: label }
+const order = z.number().int().optional()
+const link = z.strictObject({
+  ...entryFields,
   path: relativePath,
-  order: z.number().int().optional(),
-  group: label.optional(),
-  permission: label.optional(),
+  order,
 })
+const folder = z.strictObject({
+  ...entryFields,
+  order,
+  children: z.tuple([link], link),
+})
+const entry = z.union([link, folder])
 
 export const adminNavigationSchema = z
   .strictObject({
@@ -33,13 +43,19 @@ export const adminNavigationSchema = z
     revision: z.number().int().nonnegative(),
     entries: z.array(entry),
   })
-  .refine(({ entries }) => new Set(entries.map(({ id }) => id)).size === entries.length, {
-    path: ['entries'],
-    message: 'Expected unique navigation entry IDs',
-  })
+  .refine(
+    ({ entries }) => {
+      const ids = entries.flatMap(item =>
+        'children' in item ? [item.id, ...item.children.map(child => child.id)] : [item.id],
+      )
+      return new Set(ids).size === ids.length
+    },
+    { path: ['entries'], message: 'Expected unique navigation entry IDs' },
+  )
 
 export type AdminNavigation = z.infer<typeof adminNavigationSchema>
 export type AdminNavigationEntry = z.infer<typeof entry>
+export type AdminNavigationLink = z.infer<typeof link>
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })

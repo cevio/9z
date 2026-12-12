@@ -16,7 +16,7 @@ import { RpcPeer, RpcServer } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import { createAuthorizationStarts } from '../dist/http/authorization-start.js'
 import continuationView from '../dist/services/continuation-view.service.js'
-import { webAuthorizationMethod } from '@9z/auth-center-shared'
+import { type WebAuthorizationInput, webAuthorizationMethod } from '@9z/auth-center-shared'
 
 const directory = new URL('../dist/controllers/', import.meta.url)
 
@@ -64,8 +64,10 @@ test('authorization pages stream directly and keep their ingress separate from l
   await defineService('models', {
     setup: () => ({
       webAuthorization: {
-        resolveContinuation({ cookie }: { cookie: string }) {
-          return cookie
+        resolveContinuation({ scene, cookie, params }: WebAuthorizationInput<'check'>) {
+          assert.equal(scene, 'web')
+          assert.deepEqual(params, { returnTo: '/tested' })
+          return cookie === 'unrelated=1; session=fixture'
             ? { kind: 'ready', view: { href: '/tested' } }
             : { kind: 'login_required', params: { returnTo: '/tested' } }
         },
@@ -110,7 +112,7 @@ test('authorization pages stream directly and keep their ingress separate from l
     )
   assert.deepEqual(await start('test'), { status: 302, location: '/tested' })
   assert.deepEqual(await start('unconfigured'), { status: 400 })
-  const resume = (cookie?: string) =>
+  const resume = (cookie?: string[]) =>
     openPublicPage(
       micro,
       { namespace: request.namespace, operation: 'view.continue' },
@@ -118,8 +120,9 @@ test('authorization pages stream directly and keep their ingress separate from l
         ...request,
         method: 'GET',
         path: 'continue',
-        requestTarget: '/auth-center/continue',
-        headers: cookie ? { cookie: [cookie] } : {},
+        requestTarget: '/auth-center/continue?returnTo=%2Ftested',
+        rawQuery: { returnTo: ['/tested'] },
+        headers: cookie ? { cookie } : {},
       }),
     )
   assert.deepEqual(await resume(), {
@@ -127,7 +130,7 @@ test('authorization pages stream directly and keep their ingress separate from l
     location: '/auth-center/start?scene=web&returnTo=%2Ftested',
     headers: { 'cache-control': ['no-store'] },
   })
-  const continuation = await resume('session=fixture')
+  const continuation = await resume(['unrelated=1', 'session=fixture'])
   assert.equal(continuation.status, 200)
   assert.ok('stream' in continuation)
   assert.equal(continuation.target.entryId, 'continue')

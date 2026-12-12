@@ -1,13 +1,12 @@
-import { loginChallengeSchema } from '@9z/auth-center-shared'
+import { loginChallengeSchema, webAuthorizationRequest } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { joinCookieHeaders } from '@9z/gateway-shared'
-import { z } from 'zod'
 import { authorizationClient } from '../clients/authorization-client.js'
 import { accountSubmission, respond, respondAuthorization } from '../http/account-route.js'
 import { clearedProfileCookie, grantedProfileHeaders } from '../http/profile-grant.js'
 import { accountSchemas } from '../models/account.model.js'
 
-const startLogin = z.strictObject({ scene: z.enum(AuthorizationScene), params: z.unknown().optional() })
+const startLogin = webAuthorizationRequest.omit({ cookie: true })
 const loginSchema = accountSchemas.login.extend({ loginChallenge: loginChallengeSchema.optional() })
 
 export default accountSubmission('login', async (ctx, { body, headers }, call) => {

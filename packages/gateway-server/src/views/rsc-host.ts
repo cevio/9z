@@ -1,7 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import { frontNavigationService, type PageResponse, type ViewSlot, type ViewTarget } from '@9z/gateway-shared'
-import { readRscPublication, rscBuildDirectory } from '@9z/rsc-shared'
+import { loadPublishedRscBuild, rscBuildDirectory } from '@9z/rsc-shared'
 import type { HttpService } from '@ainess/http'
 import type { RscRenderStream } from '@ainess/rsc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
@@ -142,12 +141,11 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
     inject: ['http', 'micro', 'gatewaySettings'],
     async apply(ctx: Context) {
       const { http, micro } = ctx
-      const { directory } = await readRscPublication(homePublicationFile, { service: frontNavigationService })
-      const home = await openRscArtifact(fileURLToPath(new URL(directory, homePublicationFile)))
+      const home = await loadPublishedRscBuild(homePublicationFile, openRscArtifact, {
+        service: frontNavigationService,
+        entryId: homeEntryId,
+      })
       const { manifest } = home
-      if (manifest.moduleId !== frontNavigationService || !manifest.entries.includes(homeEntryId)) {
-        throw new TypeError('Expected an RSC artifact providing the Gateway homepage')
-      }
       const homeWorker = await startRscArtifactWorker(home)
       ctx.effect(() => () => homeWorker.close())
       const homeTarget = { moduleId: manifest.moduleId, buildId: manifest.buildId, entryId: homeEntryId }
@@ -192,7 +190,6 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
           const { target, title, lang, fragments = [] } = response
           const context = {}
           let opening = 'stream' in response ? Promise.resolve(response.stream) : undefined
-          const openStream = 'openStream' in response ? response.openStream : () => Promise.resolve(response.stream)
           let closing: Promise<void> | undefined
           const close = () => {
             pending.open = undefined
@@ -205,9 +202,9 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
           }
           const pending: { open?: OpenPageStream } = {
             async open(signal) {
-              opening ??= openStream(signal)
-              const stream = await opening
-              return { flight: stream.flight, close }
+              if ('stream' in response) return { flight: response.stream.flight, close }
+              opening = response.openStream(signal)
+              return { flight: (await opening).flight, close }
             },
           }
           localStreams.set(context, pending)

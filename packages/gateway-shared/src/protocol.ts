@@ -34,6 +34,16 @@ export function joinCookieHeaders(values?: readonly string[]): string {
   return values?.join('; ') ?? ''
 }
 
+export function allowsSameOriginRequest({ origin, 'sec-fetch-site': site }: FieldValues) {
+  // Browser-generated Fetch Metadata proves same origin even when Gateway is behind TLS termination.
+  if (!site) return !origin
+  return (
+    site.length === 1 &&
+    site[0] === 'same-origin' &&
+    (!origin || (origin.length === 1 && URL.parse(origin[0])?.origin === origin[0]))
+  )
+}
+
 // Returning the input preserves literal JSON keys such as "__proto__".
 const jsonValue = z.custom<JsonValue>(value => json.safeParse(value).success)
 export const namespaceSchema = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/u)
@@ -112,14 +122,14 @@ const rscId = z.string().refine(isRscIdentifier, 'Expected an RSC identifier')
 export const viewTargetSchema = z.strictObject({ moduleId: rscId, buildId: rscId, entryId: rscId })
 
 export const viewRequestSchema = z.strictObject({ kind: z.literal('view'), ...request })
-const gatewayRequestSchema = z.union([viewRequestSchema, homRequestSchema])
+export const gatewayRequestSchema = z.union([viewRequestSchema, homRequestSchema])
 export type GatewayRequest = z.infer<typeof gatewayRequestSchema>
 export const decodeGatewayRequest = codec(gatewayRequestSchema).decode
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject controls in HTTP Location values.
 const redirectLocationPattern = /^[^\u0000-\u001f\u007f]+$/u
 export const viewRedirectSchema = z.strictObject({
   status: z.literal([301, 302, 303, 307, 308]),
-  location: z.string().min(1).regex(redirectLocationPattern),
+  location: z.string().regex(redirectLocationPattern),
   headers: z
     .strictObject({
       'set-cookie': z.array(headerValue).optional(),

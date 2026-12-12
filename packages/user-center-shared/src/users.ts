@@ -30,12 +30,21 @@ export type UserAccount = z.infer<typeof userAccountSchema>
 const profileResult = userProfileSchema.nullable()
 const accountResult = userAccountSchema.nullable()
 
-export function decodeUserLookupRequest(data: Uint8Array): UserLookup {
+function decode<Output>(
+  schema: z.ZodType<Output>,
+  data: Uint8Array,
+  code: 'INVALID_ARGUMENT' | 'INTERNAL',
+  subject: string,
+): Output {
   try {
-    return userLookupSchema.parse(decodeJson(data))
+    return schema.parse(decodeJson(data))
   } catch (cause) {
-    throw new RpcError('INVALID_ARGUMENT', 'Invalid User Center lookup request', { cause })
+    throw new RpcError(code, `Invalid User Center ${subject}`, { cause })
   }
+}
+
+export function decodeUserLookupRequest(data: Uint8Array): UserLookup {
+  return decode(userLookupSchema, data, 'INVALID_ARGUMENT', 'lookup request')
 }
 
 export function encodeUserProfileResult(profile: UserProfile | null): Uint8Array {
@@ -43,11 +52,7 @@ export function encodeUserProfileResult(profile: UserProfile | null): Uint8Array
 }
 
 export function decodeUserAccountRequest(data: Uint8Array): z.infer<typeof userAccountRequest> {
-  try {
-    return userAccountRequest.parse(decodeJson(data))
-  } catch (cause) {
-    throw new RpcError('INVALID_ARGUMENT', 'Invalid User Center account request', { cause })
-  }
+  return decode(userAccountRequest, data, 'INVALID_ARGUMENT', 'account request')
 }
 
 export function encodeUserAccountResult(account: UserAccount | null): Uint8Array {
@@ -61,17 +66,8 @@ export async function getUserAccount(
   cookie: string,
   options?: CallOptions,
 ): Promise<UserAccount | null> {
-  const reply = await micro.request(
-    userCenter,
-    userAccountMethod,
-    encodeJson(userAccountRequest.parse({ cookie })),
-    options,
-  )
-  try {
-    return accountResult.parse(decodeJson(reply))
-  } catch (cause) {
-    throw new RpcError('INTERNAL', 'Invalid User Center account response', { cause })
-  }
+  const reply = await micro.request(userCenter, userAccountMethod, encodeJson({ cookie }), options)
+  return decode(accountResult, reply, 'INTERNAL', 'account response')
 }
 
 export async function getUserAdminStatus(
@@ -85,11 +81,7 @@ export async function getUserAdminStatus(
     encodeJson(userLookupSchema.parse({ userId })),
     options,
   )
-  try {
-    return z.boolean().parse(decodeJson(reply))
-  } catch (cause) {
-    throw new RpcError('INTERNAL', 'Invalid User Center administrator status', { cause })
-  }
+  return decode(z.boolean(), reply, 'INTERNAL', 'administrator status')
 }
 
 export async function getUserProfile(
@@ -98,9 +90,5 @@ export async function getUserProfile(
   options?: CallOptions,
 ): Promise<UserProfile | null> {
   const reply = await micro.request(userCenter, userProfileMethod, encodeJson(userLookupSchema.parse(input)), options)
-  try {
-    return profileResult.parse(decodeJson(reply))
-  } catch (cause) {
-    throw new RpcError('INTERNAL', 'Invalid User Center lookup response', { cause })
-  }
+  return decode(profileResult, reply, 'INTERNAL', 'lookup response')
 }

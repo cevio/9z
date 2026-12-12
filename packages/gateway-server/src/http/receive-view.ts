@@ -10,7 +10,6 @@ import type { HttpRouteMiddleware } from '@ainess/http'
 import { getHttpRequestSignal } from '@ainess/http/request-signal'
 import type { Context } from '@deepseek-ai/cordis'
 import { pageClient } from '../views/rsc-host.js'
-import { copyResponseHeaders } from './headers.js'
 import { GatewayHttpError, rpcHttpError } from './http-error.js'
 import { checkRequestSize, requestMetadata } from './request-rpc.js'
 import { splitServiceRoute } from './target.js'
@@ -18,19 +17,19 @@ import { splitServiceRoute } from './target.js'
 const flightNavigationType = 'application/vnd.ainess.rsc-navigation.v1'
 
 function trustedLocation(location: string) {
-  return location.startsWith('/') && !location.startsWith('//') && !/[\\\s]/u.test(location)
+  // Unlike the other redirect fields, Location is a path and must also fit an HTTP header.
+  return location.startsWith('/') && !location.startsWith('//') && !/[\\\s]|[^\x20-\xff]/u.test(location)
 }
 
 export function receiveView(ctx: Context): HttpRouteMiddleware {
   return async (request, next) => {
     const requestTarget = request.originalUrl
     const pathname = requestTarget.split('?', 1)[0]
-    if (/^\/[-~](?:\/|$)/u.test(pathname)) return next()
+    if (!pathname.startsWith('/') || /^\/[-~](?:\/|$)/u.test(pathname)) return next()
 
     const signal = getHttpRequestSignal()
     try {
-      const route = splitServiceRoute(requestTarget, '/', request.params.namespace)
-      if (!route) return next()
+      const route = splitServiceRoute(requestTarget.slice(1), request.params.namespace)
       const operation = publicHOMMethodName(route.path, pageMethodPrefix)
       const scope = splitScopedPagePath(route.path)
       if (Buffer.byteLength(pageMethodPrefix + route.path) > 255 || (!operation && !scope)) {
@@ -53,8 +52,8 @@ export function receiveView(ctx: Context): HttpRouteMiddleware {
           request.status = 502
           return
         }
-        const headers = copyResponseHeaders({ ...result.headers, location: [result.location] })
-        for (const [name, values] of Object.entries(headers)) request.set(name, values)
+        request.set('location', result.location)
+        for (const [name, values] of Object.entries(result.headers ?? {})) request.set(name, values)
         request.status = result.status
         return
       }

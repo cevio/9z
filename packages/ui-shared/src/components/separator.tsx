@@ -2,7 +2,7 @@
 
 // Adapted from shadcn/ui Base Nova. See THIRD_PARTY_LICENSES.md.
 import { Separator as SeparatorPrimitive } from '@base-ui/react/separator'
-import { cn } from 'cn'
+import { mergeClassName } from './class-name.js'
 
 function Separator({ className, orientation = 'horizontal', ...props }: SeparatorPrimitive.Props) {
   const classes =
@@ -11,7 +11,7 @@ function Separator({ className, orientation = 'horizontal', ...props }: Separato
     <SeparatorPrimitive
       data-slot="separator"
       orientation={orientation}
-      className={typeof className === 'function' ? state => cn(classes, className(state)) : cn(classes, className)}
+      className={mergeClassName(classes, className)}
       {...props}
     />
   )

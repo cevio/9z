@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { FieldValues, HomRequest, UploadRef } from '@9z/gateway-shared'
 import { z } from 'zod'
-import { checkContentLength, requestMediaType, requireIdentityEncoding } from './body.js'
+import { checkContentLength, requireIdentityEncoding } from './body.js'
 import { GatewayHttpError } from './http-error.js'
 
 const maxInteger = z.number().int().min(1).max(2_147_483_647)
@@ -34,13 +34,7 @@ interface StagedUpload {
   discard?: () => Promise<void>
 }
 
-function openMultipartParser(request: IncomingMessage, settings: UploadSettings): BusboyInstance {
-  const contentType = request.headers['content-type']
-  if (contentType === undefined || requestMediaType(contentType) !== 'multipart/form-data') {
-    throw new GatewayHttpError(415, 'Expected a multipart/form-data request')
-  }
-  requireIdentityEncoding(request)
-  checkContentLength(request, settings.maxUploadBytes)
+function openMultipartParser(contentType: string, settings: UploadSettings): BusboyInstance {
   try {
     return new Busboy({
       headers: { 'content-type': contentType },
@@ -174,13 +168,15 @@ export async function createUploadStore(settings: UploadSettings, report: (error
   await sweep()
   const wake = setInterval(sweep, Math.min(minute, Math.max(10, uploadTtlMs / 2))).unref()
 
-  async function stage(request: IncomingMessage, caller?: AbortSignal): Promise<StagedUpload> {
+  async function stage(request: IncomingMessage, contentType: string, caller?: AbortSignal): Promise<StagedUpload> {
     const timeout = AbortSignal.timeout(uploadReceiveTimeoutMs)
     const signals = [timeout, lifetime.signal]
     if (caller) signals.push(caller)
     const signal = AbortSignal.any(signals)
     signal.throwIfAborted()
-    const parser = openMultipartParser(request, settings)
+    requireIdentityEncoding(request)
+    checkContentLength(request, settings.maxUploadBytes)
+    const parser = openMultipartParser(contentType, settings)
     // A crashed instance's incomplete upload can be removed after its receive deadline and cleanup grace period.
     let directory = await mkdtemp(join(root, `pending-hom-${Date.now() + uploadReceiveTimeoutMs + minute}-`))
     try {
@@ -206,8 +202,8 @@ export async function createUploadStore(settings: UploadSettings, report: (error
   }
 
   return {
-    stage(request: IncomingMessage, signal?: AbortSignal): Promise<StagedUpload> {
-      const receiving = stage(request, signal)
+    stage(request: IncomingMessage, contentType: string, signal?: AbortSignal): Promise<StagedUpload> {
+      const receiving = stage(request, contentType, signal)
       receives.add(receiving)
       return receiving.finally(() => {
         receives.delete(receiving)

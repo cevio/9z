@@ -1,6 +1,7 @@
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { publicHOMControllers } from '@9z/gateway-shared'
 import { userCenterLoginEntry } from '@9z/user-center-shared'
+import { redisSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -30,12 +31,7 @@ export function createAuthCenterApp(
     plugins: [
       use(registry, { address }),
       use(configCenter()),
-      use(
-        ioredisFromConfig({
-          namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
-        }),
-      ),
+      use(ioredisFromConfig(redisSubscription)),
       createAuthCenterService({
         createWebAdapter: store => createWebAuthorizationAdapter(store, loginEntry.path),
         submitPath: loginEntry.submitPath,

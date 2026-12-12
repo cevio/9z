@@ -78,6 +78,9 @@ test('control streams the authorized overview through its page method and shares
   cleanup.defer(() => config.close())
   const first = await createAdminApp(registry.address).start()
   cleanup.defer(() => first.stop())
+  const { overview: shell, pageError } = first.ctx.controlShell
+  assert.equal(pageError.render, shell.render)
+  assert.deepEqual(pageError.target, { ...shell.target, entryId: 'page-error' })
   const second = await createAdminApp(registry.address).start()
   cleanup.defer(() => second.stop())
   const peers = await first.ctx.registryClient.discovery.list({ service: 'control' })

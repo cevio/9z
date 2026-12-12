@@ -16,9 +16,9 @@ export const flowCookieName = (challenge: string) => `__Secure-9z_flow-${challen
 
 export function readCookie(headers: Headers, name: string) {
   const prefix = `${name}=`
-  const cookies = headers.get('cookie')?.split(';') ?? []
+  const cookies = headers.get('cookie')?.split(';')
   return cookies
-    .map(value => value.trim())
+    ?.map(value => value.trim())
     .find(value => value.startsWith(prefix))
     ?.slice(prefix.length)
 }

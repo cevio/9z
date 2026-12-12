@@ -8,14 +8,14 @@ export default definePageController(ctx => async ({ data, signal }) => {
   const account = await getUserAccount(ctx.micro, cookie, { signal })
   if (!account) return redirectToAdminSignIn(data.requestTarget)
 
-  const target = ctx.controlShell.target()
+  const { target, render } = ctx.controlShell.overview
   return {
     status: 200,
     title: controlOverviewTitle,
     target,
     async openStream() {
       const snapshots = await ctx.models.adminNavigation.list(null, { caller: null, signal })
-      return ctx.controlShell.render({
+      return render({
         target,
         identifierPrefix: '0',
         input: { account, navigation: snapshots },

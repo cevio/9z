@@ -180,6 +180,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   cleanup.defer(() => userQueries.close())
   const users = await createUserCenterApp(registry.address).start()
   cleanup.defer(() => users.stop())
+  const { account, adminUsers } = users.ctx.userCenterView
+  assert.equal(account.render, adminUsers.render)
+  assert.deepEqual(adminUsers.target, { ...account.target, entryId: 'admin-users' })
   const admin = await createAdminApp(registry.address).start()
   cleanup.defer(() => admin.stop())
   const origin = await startTestGateway(registry.address, cleanup)
@@ -336,6 +339,11 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(userCenterPeers.length, 1)
   assert.deepEqual(await observer.discovery.list({ service: 'auth-center' }), [])
   await assertAuthorizationUnavailable()
+  for (const page of ['login', 'profile']) {
+    const response = await get(`/user-center/${page}`, `${sessionCookieName}=stale`)
+    assert.equal(response.status, 200)
+    assert.match(await response.text(), /<form\b/u)
+  }
 
   let stopAuthCenter = await startTestAuthCenter(registry.address, cleanup)
   const authCenterPeers = await observer.discovery.list({ service: 'auth-center' })

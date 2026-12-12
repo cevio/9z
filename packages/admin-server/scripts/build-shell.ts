@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { adminNavigationService } from '@9z/admin-shared'
 import { writeRscPublication } from '@9z/rsc-shared'
@@ -20,7 +19,6 @@ const outputDir =
     : resolve(process.argv[3] ?? `dist/${directory}`)
 const root = fileURLToPath(new URL('..', import.meta.url))
 await buildTailwind({ root, input: 'src/views/control-navigation.css', output: 'dist/views/control-navigation.css' })
-await mkdir(dirname(outputDir), { recursive: true })
 await buildRscModule({
   root,
   outputDir,

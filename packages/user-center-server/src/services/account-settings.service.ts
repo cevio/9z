@@ -6,13 +6,14 @@ import { userCenter } from '@9z/user-center-shared'
 const verification = { namespace: userCenter, paths: [['verification']] }
 const options = z.strictObject({ secret: z.string().min(32) })
 
-const settings = defineService('userCenterSettings', {
-  ...subscribeConfig({
+const settings = defineService(
+  'userCenterSettings',
+  subscribeConfig({
     subscriptions: [verification],
     parse: snapshot => options.parse(readConfigOptions(snapshot, verification)),
     setup: (_ctx, { config }) => ({ verificationSecret: config.initial.secret }),
   }),
-})
+)
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

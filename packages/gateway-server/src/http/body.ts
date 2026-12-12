@@ -1,10 +1,6 @@
 import type { IncomingMessage } from 'node:http'
-import type { JsonValue } from '@9z/gateway-shared'
+import { decodeJson, type JsonValue } from '@9z/gateway-shared'
 import { GatewayHttpError } from './http-error.js'
-
-export function requestMediaType(contentType: string | undefined): string | undefined {
-  return contentType?.split(';', 1)[0].trim().toLowerCase()
-}
 
 export function checkContentLength(request: IncomingMessage, limit: number): void {
   if (Number(request.headers['content-length']) > limit) {
@@ -21,6 +17,7 @@ export function requireIdentityEncoding(request: IncomingMessage): void {
 
 export async function parseJsonBody(
   request: IncomingMessage,
+  mediaType: string,
   limit: number,
   signal?: AbortSignal,
 ): Promise<JsonValue | undefined> {
@@ -31,8 +28,7 @@ export async function parseJsonBody(
   for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     signal?.throwIfAborted()
     if (length === 0) {
-      const type = requestMediaType(request.headers['content-type'])
-      if (type !== 'application/json' && !(type?.startsWith('application/') && type.endsWith('+json'))) {
+      if (mediaType !== 'application/json' && !(mediaType.startsWith('application/') && mediaType.endsWith('+json'))) {
         throw new GatewayHttpError(415, 'Expected an application/json request')
       }
       requireIdentityEncoding(request)
@@ -44,8 +40,7 @@ export async function parseJsonBody(
 
   if (length === 0) return
   try {
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, length))
-    return JSON.parse(source) as JsonValue
+    return decodeJson(Buffer.concat(chunks, length)) as JsonValue
   } catch (error) {
     throw new GatewayHttpError(400, 'Invalid JSON request body', { cause: error })
   }

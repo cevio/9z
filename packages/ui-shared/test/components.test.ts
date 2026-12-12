@@ -60,17 +60,27 @@ test('AlertDialog uses the composed trigger and keeps a closed confirmation unmo
 
 test('AlertDialogAction preserves the shared Button pending and destructive states', () => {
   const html = renderToStaticMarkup(
-    createElement(AlertDialogAction, { type: 'button', variant: 'destructive', disabled: true }, '确认退出'),
+    createElement(
+      AlertDialogAction,
+      {
+        type: 'button',
+        variant: 'destructive',
+        disabled: true,
+        className: state => (state.disabled ? 'pending' : undefined),
+      },
+      '确认退出',
+    ),
   )
   assert.match(html, /^<button\b/u)
   assert.match(html, /data-slot="alert-dialog-action"/u)
   assert.match(html, /\bdisabled=""/u)
   assert.match(html, /\btext-destructive\b/u)
+  assert.match(html, /\bpending\b/u)
 })
 
 test('Avatar renders its fallback and keeps the shared sizing and caller shape', () => {
   const html = renderToStaticMarkup(
-    createElement(Avatar, { size: 'sm', className: 'rounded-lg' }, createElement(AvatarFallback, null, 'EV')),
+    createElement(Avatar, { size: 'sm', className: () => 'rounded-lg' }, createElement(AvatarFallback, null, 'EV')),
   )
   assert.match(html, /data-slot="avatar"[^>]+data-size="sm"/u)
   assert.match(html, /\brounded-lg\b/u)
@@ -79,7 +89,13 @@ test('Avatar renders its fallback and keeps the shared sizing and caller shape',
 
 test('Switch exposes controlled checked and disabled states with its accessible name', () => {
   const checked = renderToStaticMarkup(
-    createElement(Switch, { checked: true, disabled: true, size: 'sm', 'aria-label': '启用账号' }),
+    createElement(Switch, {
+      checked: true,
+      disabled: true,
+      size: 'sm',
+      'aria-label': '启用账号',
+      className: state => (state.checked ? 'enabled-account' : undefined),
+    }),
   )
   assert.match(checked, /role="switch"/u)
   assert.match(checked, /aria-checked="true"/u)
@@ -88,6 +104,7 @@ test('Switch exposes controlled checked and disabled states with its accessible 
   assert.match(checked, /data-slot="switch-thumb"/u)
   assert.match(checked, /data-disabled=""/u)
   assert.match(checked, /data-size="sm"/u)
+  assert.match(checked, /\benabled-account\b/u)
 
   const unchecked = renderToStaticMarkup(createElement(Switch, { checked: false, 'aria-label': '启用账号' }))
   assert.match(unchecked, /aria-checked="false"/u)
@@ -180,6 +197,7 @@ test('shared fields retain form attributes and expose validation errors', () => 
   assert.match(html, /role="alert"[^>]+id="email-error"/u)
   assert.equal([...html.matchAll(/邮箱格式不正确/gu)].length, 1)
   assert.equal(renderToStaticMarkup(createElement(FieldError, {})), '')
+  assert.equal(renderToStaticMarkup(createElement(FieldError, { errors: [undefined, { message: '' }] })), '')
 })
 
 test('published Tailwind theme scopes site colors and registers shared components', async () => {
@@ -211,7 +229,11 @@ test('shared form composites preserve input and action semantics', () => {
         createElement(
           InputGroupAddon,
           { align: 'inline-end' },
-          createElement(InputGroupButton, { type: 'button', 'aria-label': '显示密码' }, '显示'),
+          createElement(
+            InputGroupButton,
+            { type: 'button', 'aria-label': '显示密码', className: () => 'toggle' },
+            '显示',
+          ),
         ),
       ),
       createElement(Textarea, { name: 'bio', rows: 3 }),
@@ -221,6 +243,7 @@ test('shared form composites preserve input and action semantics', () => {
   assert.match(html, /data-slot="field-group"/u)
   assert.match(html, /<input[^>]+data-slot="input-group-control"[^>]+name="password"/u)
   assert.match(html, /<button[^>]+type="button"[^>]+aria-label="显示密码"/u)
+  assert.match(html, /\btoggle\b/u)
   assert.match(html, /<textarea[^>]+name="bio"[^>]+rows="3"/u)
   assert.match(html, /<p[^>]+data-slot="field-description"/u)
 })

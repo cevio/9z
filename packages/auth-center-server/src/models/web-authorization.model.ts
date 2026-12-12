@@ -1,27 +1,31 @@
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import { flowCookieName } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
-import { webAuthorizationInputs, webAuthorizationRequest } from '@9z/auth-center-shared'
+import { type WebAuthorizationInput, webAuthorizationInputs, webAuthorizationRequest } from '@9z/auth-center-shared'
 import type {} from '../services/auth-center.service.js'
 
 function requestHeaders(cookie: string) {
   return new Headers({ cookie })
 }
 
+function webRequest({ cookie, ...request }: WebAuthorizationInput<'check'>) {
+  return { ...request, headers: requestHeaders(cookie) }
+}
+
 const model = defineModel('webAuthorization', {
   logout: defineModelOperation({
     schema: webAuthorizationRequest,
     inject: ['authCenter'],
-    execute({ cookie, ...request }, { signal }, { authCenter }) {
+    execute(input, { signal }, { authCenter }) {
       signal?.throwIfAborted()
-      return authCenter.logout({ ...request, headers: requestHeaders(cookie) })
+      return authCenter.logout(webRequest(input))
     },
   }),
   check: defineModelOperation({
     schema: webAuthorizationInputs.check,
     inject: ['authCenter'],
-    async execute({ cookie, ...request }, _call, { authCenter }) {
-      const checked = await authCenter.beginWeb({ ...request, headers: requestHeaders(cookie) })
+    async execute(input, _call, { authCenter }) {
+      const checked = await authCenter.beginWeb(webRequest(input))
       if (checked.kind === 'ready') return { kind: checked.kind, response: checked.response }
 
       const { challenge, binding } = checked.flow
@@ -35,15 +39,15 @@ const model = defineModel('webAuthorization', {
   start: defineModelOperation({
     schema: webAuthorizationInputs.check,
     inject: ['authCenter'],
-    execute({ cookie, ...request }, _call, { authCenter }) {
-      return authCenter.beginWeb({ ...request, headers: requestHeaders(cookie) })
+    execute(input, _call, { authCenter }) {
+      return authCenter.beginWeb(webRequest(input))
     },
   }),
   resolveContinuation: defineModelOperation({
     schema: webAuthorizationInputs.check,
     inject: ['authCenter'],
-    execute({ cookie, ...request }, _call, { authCenter }) {
-      return authCenter.resolveWebContinuation({ ...request, headers: requestHeaders(cookie) })
+    execute(input, _call, { authCenter }) {
+      return authCenter.resolveWebContinuation(webRequest(input))
     },
   }),
   inspect: defineModelOperation({

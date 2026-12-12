@@ -4,6 +4,7 @@
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
 import { cn } from 'cn'
 import { Button } from './button.js'
+import { mergeClassName } from './class-name.js'
 
 function Sheet(props: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root {...props} />
@@ -38,7 +39,7 @@ function SheetContent({
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         data-side={side}
-        className={typeof className === 'function' ? state => cn(classes, className(state)) : cn(classes, className)}
+        className={mergeClassName(classes, className)}
         {...props}
       >
         {children}

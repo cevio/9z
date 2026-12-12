@@ -1,8 +1,7 @@
 import { chmod, cp, mkdir, stat } from 'node:fs/promises'
 import { dirname, isAbsolute } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
-import { readRscPublication, rscBuildDirectory } from '@9z/rsc-shared'
+import { loadPublishedRscBuild, rscBuildDirectory } from '@9z/rsc-shared'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { publishDirectory } from '@ainess/rsc-build/publish'
 
@@ -21,13 +20,7 @@ function isPublicationConflict(error: unknown, destination: string) {
 
 export async function publishRscBuild(file: URL, artifactDirectory: string): Promise<string> {
   if (!isAbsolute(artifactDirectory)) throw new TypeError('Expected an absolute RSC artifact directory')
-  const { service, directory } = await readRscPublication(file)
-  const artifact = await openRscArtifact(fileURLToPath(new URL(directory, file)))
-  const { moduleId, buildId } = artifact.manifest
-  if (moduleId !== service || directory !== `rsc/${buildId}`) {
-    throw new TypeError(`Expected an RSC artifact for ${service}/${directory.slice('rsc/'.length)}`)
-  }
-
+  const artifact = await loadPublishedRscBuild(file, openRscArtifact)
   const destination = rscBuildDirectory(artifactDirectory, artifact.manifest)
   try {
     await publishDirectory(

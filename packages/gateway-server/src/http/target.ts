@@ -1,22 +1,9 @@
-import { namespaceSchema, publicHOMMethodName, type FieldValues } from '@9z/gateway-shared'
-export { gatewayIngressPrefix as ingressPrefix } from '@9z/gateway-shared/paths'
+import { namespaceSchema, type FieldValues } from '@9z/gateway-shared'
 import { GatewayHttpError } from './http-error.js'
 
-export function serviceRouteMethod(path: string, prefix?: string): string {
-  const operation = publicHOMMethodName(path, prefix)
-  if (!operation) throw new GatewayHttpError(404, 'No matching service route')
-  return operation
-}
-
-export function splitServiceRoute(
-  requestTarget: string,
-  prefix: string,
-  matchedNamespace: string | undefined,
-): { namespace: string; path: string; rawQuery: FieldValues } | undefined {
-  if (!requestTarget.startsWith(prefix)) return
-  const separator = requestTarget.indexOf('?')
-  const beforeQuery = separator < 0 ? requestTarget : requestTarget.slice(0, separator)
-  const serviceTarget = beforeQuery.slice(prefix.length)
+export function splitServiceRoute(target: string, matchedNamespace: string | undefined) {
+  const separator = target.indexOf('?')
+  const serviceTarget = separator < 0 ? target : target.slice(0, separator)
   const firstSlash = serviceTarget.indexOf('/')
   const rawNamespace = firstSlash < 0 ? serviceTarget : serviceTarget.slice(0, firstSlash)
   if (matchedNamespace !== rawNamespace || !namespaceSchema.safeParse(matchedNamespace).success) {
@@ -25,7 +12,7 @@ export function splitServiceRoute(
 
   const rawQuery: FieldValues = Object.create(null)
   if (separator >= 0) {
-    for (const [key, value] of new URLSearchParams(requestTarget.slice(separator))) {
+    for (const [key, value] of new URLSearchParams(target.slice(separator))) {
       rawQuery[key] ??= []
       rawQuery[key].push(value)
     }

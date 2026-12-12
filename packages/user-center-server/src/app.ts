@@ -1,4 +1,5 @@
 import { publicHOMControllers } from '@9z/gateway-shared'
+import { redisSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -23,7 +24,6 @@ export function createUserCenterApp(address: RpcAddress) {
           directory: new URL('./controllers/', import.meta.url),
           inject: [
             'micro',
-            'userCenterAdminUsersView',
             'userCenterView',
             'models',
             'models.userAccount',
@@ -36,12 +36,7 @@ export function createUserCenterApp(address: RpcAddress) {
           ],
         }),
       ),
-      use(
-        ioredisFromConfig({
-          namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
-        }),
-      ),
+      use(ioredisFromConfig(redisSubscription)),
       use(
         typeormFromConfig({
           namespace: 'typeorm',

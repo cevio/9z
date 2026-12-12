@@ -3,7 +3,9 @@
 共享 RSC 提供方发布清单及产物路径规则。服务的构建清单包含 `service` 和 `directory`，其中 `directory` 是相对于清单文件的 `rsc/<buildId>`。
 
 - 提供方通过 `writeRscPublication()` 写入构建完成的产物引用，通过 `readRscPublication()` 读取当前发布，必要时校验服务归属。
-- 页面服务通过 `loadPublishedRscEntry()` 加载已发布的渲染器，校验服务和页面入口，并取得对应的渲染目标。
+- `loadPublishedRscBuild(file, load, options)` 使用调用方的 Ainess 加载函数（`openRscArtifact` 或 `loadRscRenderer`），核对产物与发布清单的服务名和构建 ID，再返回加载结果。可通过 `options` 指定预期的 `service`、`entryId` 和取消信号 `signal`。归属、版本或入口不符时抛出 `TypeError`，读取和加载错误向上传递。
+- 同一服务有多个页面入口时，启动时调用一次 `const entry = await loadPublishedRscEntries(file, { service, signal })`。每次调用 `entry(entryId)` 都从该构建取得 `{ target, render }`，入口缺失时抛出 `TypeError`。各入口共享同一渲染器。新实例重新加载发布清单，已有实例继续使用启动时的构建。
+- 单个入口可直接通过 `loadPublishedRscEntry(file, { service, entryId, signal })` 取得对应的渲染目标和渲染函数。
 - 服务的 `prepack` 调用 `prepareRscPublicationPack()`，先校验发布产物，再原子更新 `rsc/.npmignore` 的打包选择。
 - `rscBuildDirectory(artifactDirectory, target)` 根据已验证的 `moduleId`、`buildId` 定位共享发布目录中的构建。
 

@@ -242,7 +242,7 @@ test('each account page streams Flight and has a separate submission API', async
     service: userCenter,
     entryId: 'account',
   })
-  ctx.provide('userCenterView', view)
+  ctx.provide('userCenterView', { account: view })
   const directory = new URL('../dist/controllers/', import.meta.url)
   await ctx.plugin(publicHOMControllers({ directory, inject: ['userCenterView'] })).await()
   const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })

@@ -11,6 +11,7 @@ import { httpControllers } from '@ainess/http/controllers'
 import type { MicroClient } from '@ainess/micro'
 import { RpcError, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
+import type { z } from 'zod'
 import {
   decodeHomRequest,
   encodeHomResponse,
@@ -19,7 +20,7 @@ import {
   type HomRequest,
   publicHOMMethodsOperation,
 } from '@9z/gateway-shared'
-import { createGatewayIngress, type GatewayIngressSettings } from '../dist/http/ingress.js'
+import { gatewayIngress, gatewayIngressSettingsSchema } from '../dist/http/ingress.js'
 import { preserveGatewayTarget } from '../dist/http/route-matching.js'
 
 interface Call {
@@ -43,7 +44,7 @@ const publishedMethods = [
 async function start(
   t: TestContext,
   configure?: (directory: string) => {
-    settings?: Partial<GatewayIngressSettings>
+    settings?: Partial<z.input<typeof gatewayIngressSettingsSchema>>
     reply?: (call: Call) => Promise<Uint8Array> | Uint8Array
   },
 ) {
@@ -75,10 +76,12 @@ async function start(
     .plugin({
       apply: scope => {
         scope.provide('micro', client)
+        const upload = gatewayIngressSettingsSchema.parse({ uploadDirectory: directory, ...settings })
+        scope.provide('gatewaySettings', { initial: { upload, artifactDirectory: directory } })
       },
     })
     .await()
-  await ctx.plugin(createGatewayIngress({ uploadDirectory: directory, ...settings })).await()
+  await ctx.plugin(gatewayIngress).await()
   assert.ok(ctx.get('gatewayIngress'), 'The HTTP Controller Loader requires the Gateway Ingress service')
   await ctx
     .plugin(
@@ -105,7 +108,7 @@ interface Reply {
 function send(
   port: number,
   path: string,
-  { method = 'GET', body, headers }: { method?: string; body?: string; headers?: OutgoingHttpHeaders } = {},
+  { method = 'GET', body, headers }: { method?: string; body?: string | Buffer; headers?: OutgoingHttpHeaders } = {},
 ) {
   return new Promise<Reply>((resolve, reject) => {
     const outgoing = request({ host: '127.0.0.1', port, path, method, headers }, incoming => {
@@ -183,7 +186,7 @@ test('forwards the exact micro path and request target with parsed JSON and end-
 test('preserves absent and null bodies, rejects malformed or oversized inputs, and returns 404 for unclaimed paths', async t => {
   const { calls, port } = await start(t, () => ({ settings: { maxJsonBytes: 16 } }))
   const endpoint = '/-/blog/posts'
-  const post = (body: string, type = 'application/json') =>
+  const post = (body: string | Buffer, type = 'application/json') =>
     send(port, endpoint, {
       method: 'POST',
       body,
@@ -192,10 +195,12 @@ test('preserves absent and null bodies, rejects malformed or oversized inputs, a
   assert.equal((await send(port, endpoint)).status, 202)
   assert.equal(calls[0].data.path, 'posts')
   assert.equal(Object.hasOwn(calls[0].data, 'body'), false)
-  assert.equal((await post('null')).status, 202)
+  assert.equal((await post('null', 'Application/Problem+JSON; charset=utf-8')).status, 202)
   assert.equal(calls[1].data.body, null)
   assert.equal((await post('{')).status, 400)
+  assert.equal((await post(Buffer.from([0x22, 0xff, 0x22]))).status, 400)
   assert.equal((await post('x', 'text/plain')).status, 415)
+  assert.equal((await post('x', 'multipart/form-data')).status, 400)
   assert.equal((await post(JSON.stringify('x'.repeat(17)))).status, 413)
   assert.equal((await send(port, '/-/b%6cog/post')).status, 400)
   assert.equal((await send(port, '/-/unknown')).status, 404)
@@ -301,12 +306,13 @@ test('stages multipart through the same HOM service path and forwards its HTTP m
 
 test('limits the complete serialized HOM envelope and maps transport or malformed downstream replies', async t => {
   let fault: RpcError | undefined
+  let reply = new TextEncoder().encode('invalid reply')
   const limit = rpcPayloadLimit('posts')
   const { calls, port } = await start(t, () => ({
     settings: { maxJsonBytes: limit * 2 },
     reply: () => {
       if (fault) throw fault
-      return new TextEncoder().encode('invalid reply')
+      return reply
     },
   }))
   const path = '/-/blog/posts'
@@ -323,6 +329,10 @@ test('limits the complete serialized HOM envelope and maps transport or malforme
   assert.equal((await send(port, path)).status, 504)
   fault = undefined
   assert.equal((await send(port, path)).status, 502)
+  for (const headers of [{ 'bad name': ['no'] }, { 'x-invalid': ['a\r\nb'] }, { location: ['/文章'] }]) {
+    reply = encodeJson({ status: 200, headers })
+    assert.equal((await send(port, path)).status, 502)
+  }
 })
 
 test('writes file parts before dispatch, preserves repeated fields, and reclaims the staged reference', async t => {

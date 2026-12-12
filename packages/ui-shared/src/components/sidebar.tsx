@@ -16,6 +16,7 @@ import {
   useState,
 } from 'react'
 import { Button } from './button.js'
+import { mergeClassName } from './class-name.js'
 import { Sheet, SheetContent, SheetTitle } from './sheet.js'
 
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
@@ -214,7 +215,7 @@ function SidebarTrigger({ className, onClick, ...props }: ComponentProps<typeof 
       {...props}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
-      className={typeof className === 'function' ? state => cn(classes, className(state)) : cn(classes, className)}
+      className={mergeClassName(classes, className)}
       onClick={event => {
         onClick?.(event)
         if (event.defaultPrevented) return

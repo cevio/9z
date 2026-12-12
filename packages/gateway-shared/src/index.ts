@@ -13,6 +13,7 @@ export {
   scopedPageMethod,
 } from './page.js'
 export {
+  allowsSameOriginRequest,
   decodeFrontNavigation,
   decodeFrontNavigationList,
   decodeGatewayRequest,

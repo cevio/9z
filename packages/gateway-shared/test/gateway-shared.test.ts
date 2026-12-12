@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { RpcError, RpcMode, RpcPeer, RpcServer, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import {
+  allowsSameOriginRequest,
   decodeFrontNavigation,
   decodeGatewayRequest,
   decodeHomRequest,
@@ -55,6 +56,19 @@ test('Gateway URL helpers use the declared prefixes without changing the service
   assert.equal(normalizeGatewayViewPath('/auth-center/start/'), '/auth-center/start')
   assert.equal(normalizeGatewayViewPath('/~/auth-center/start/'), '/~/auth-center/start')
   assert.equal(normalizeGatewayViewPath('/'), '/')
+})
+
+test('same-origin checks allow headerless clients and require unambiguous browser metadata', () => {
+  const origin = ['https://site.example']
+  const site = { 'sec-fetch-site': ['same-origin'] }
+  assert.ok(allowsSameOriginRequest({}))
+  assert.ok(allowsSameOriginRequest(site))
+  assert.ok(allowsSameOriginRequest({ ...site, origin }))
+  assert.equal(allowsSameOriginRequest({ origin }), false)
+  assert.equal(allowsSameOriginRequest({ 'sec-fetch-site': ['same-site'] }), false)
+  assert.equal(allowsSameOriginRequest({ 'sec-fetch-site': ['same-origin', 'same-origin'] }), false)
+  assert.equal(allowsSameOriginRequest({ ...site, origin: [...origin, ...origin] }), false)
+  assert.equal(allowsSameOriginRequest({ ...site, origin: ['https://site.example/page'] }), false)
 })
 
 test('View and bodyless HOM carry different ingress kinds regardless of the raw URL', () => {
@@ -227,8 +241,21 @@ test('the public catalogue comes from file-loaded declarations and internal hand
     })
     await assert.rejects(client.request('posts.latest', encodeViewRequest(request)), { code: 'NOT_FOUND' })
     await assert.rejects(client.request('posts.latest', encodeJson({ invalid: true })), { code: 'INVALID_ARGUMENT' })
-    await assert.rejects(client.request('internal', publicPayload), { code: 'NOT_FOUND' })
-    assert.equal(decodeJson(await client.request('internal', encodeJson({ kind: 'view', internal: true }))), 1)
+    const upload = encodeHomRequest({ ...request, upload: { fields: {}, files: [] } })
+    for (const data of [publicPayload, upload, encodeViewRequest(request)]) {
+      await assert.rejects(client.request('internal', data), { code: 'NOT_FOUND' })
+    }
+    const internal = [
+      undefined,
+      Uint8Array.of(0xff),
+      encodeJson({ action: 'identity', input: { cookie: 'test' } }),
+      encodeJson({ kind: 'view', internal: true }),
+      encodeJson({ kind: 'hom', internal: true }),
+      Buffer.from(`{"kind":"hom","internal":true,"body":${'['.repeat(5000)}0${']'.repeat(5000)}}`),
+    ]
+    for (const [index, data] of internal.entries()) {
+      assert.equal(decodeJson(await client.request('internal', data)), index + 1)
+    }
   } finally {
     await client.close()
   }

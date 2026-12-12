@@ -5,10 +5,8 @@ const badRequest = ['请求有误', '请检查页面地址，或返回上一页�
 const serverError = ['页面出错了', '服务器在处理请求时出现了问题。'] as const
 
 const copyByStatus: Readonly<Partial<Record<number, readonly [heading: string, description: string]>>> = {
-  400: badRequest,
   403: ['没有访问权限', '当前账号无权访问此页面。如需访问，请联系站点管理员。'],
   404: ['页面不存在', '链接可能已失效，或页面已被移动。'],
-  500: serverError,
   502: ['页面暂时无法加载', '服务返回了异常响应，请稍后重试。'],
   503: ['服务暂时不可用', '网站暂时无法处理请求，请稍后再试。'],
   504: ['页面响应超时', '等待服务器响应的时间过长，请稍后再试。'],

@@ -7,7 +7,13 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { loadPublishedRscEntry, readRscPublication, writeRscPublication } from '@9z/rsc-shared'
+import {
+  loadPublishedRscEntries,
+  loadPublishedRscEntry,
+  prepareRscPublicationPack,
+  readRscPublication,
+  writeRscPublication,
+} from '@9z/rsc-shared'
 import { RSC_FLIGHT_RUNTIME } from '@ainess/rsc/manifest'
 
 const execute = promisify(execFile)
@@ -25,7 +31,7 @@ async function writeFixture(directory: string, moduleId: string, buildId: string
       moduleId,
       buildId,
       runtime: RSC_FLIGHT_RUNTIME,
-      entries: ['page'],
+      entries: ['page', 'error'],
       targets: { server: entry },
       files: [
         { path: entry, size: Buffer.byteLength(source), sha256: createHash('sha256').update(source).digest('hex') },
@@ -60,7 +66,10 @@ test('loading a published entry binds the verified renderer to the declared prov
   await writeFixture(join(root, directory), service, buildId)
   await writeRscPublication(file, { service, directory })
 
-  const { target, render } = await loadPublishedRscEntry(file, { service, entryId })
+  const options = { service, entryId }
+  const loading = loadPublishedRscEntry(file, options)
+  options.entryId = 'missing'
+  const { target, render } = await loading
   assert.deepEqual(target, { moduleId: service, buildId, entryId })
   const { flight } = await render({ target, input: null, context: null })
   const chunks: Uint8Array[] = []
@@ -73,8 +82,30 @@ test('loading a published entry binds the verified renderer to the declared prov
   await writeRscPublication(file, { service: 'other', directory })
   await assert.rejects(
     loadPublishedRscEntry(file, { service: 'other', entryId }),
-    /Expected an RSC artifact providing other\/page/u,
+    /Expected an RSC artifact for other\/build-1/u,
   )
+})
+
+test('all entries of a running renderer stay bound to one publication until the next load', async t => {
+  const root = await mkdtemp(join(tmpdir(), '9z-rsc-entries-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = pathToFileURL(join(root, 'rsc-publication.json'))
+  const service = 'docs'
+  const publish = async (buildId: string) => {
+    const directory = `rsc/${buildId}`
+    await writeFixture(join(root, directory), service, buildId)
+    await writeRscPublication(file, { service, directory })
+  }
+  await publish('build-1')
+  const entry = await loadPublishedRscEntries(file, { service })
+  const page = entry('page')
+  await publish('build-2')
+  const error = entry('error')
+  assert.equal(error.render, page.render)
+  assert.deepEqual(error.target, { moduleId: service, buildId: 'build-1', entryId: 'error' })
+  assert.throws(() => entry('missing'), /Expected an RSC artifact providing docs\/missing/u)
+  const upgraded = await loadPublishedRscEntries(file, { service })
+  assert.equal(upgraded('page').target.buildId, 'build-2')
 })
 
 test('the publish command installs the selected build and preserves an immutable version on retry', async t => {
@@ -106,7 +137,7 @@ test('the publish command installs the selected build and preserves an immutable
   assert.equal(await readFile(join(destination, 'server.mjs'), 'utf8'), rendererSource)
 })
 
-test('the publish command rejects artifacts whose identity differs from the publication', async t => {
+test('loading, packing and publishing reject artifacts whose identity differs from the publication', async t => {
   const root = await mkdtemp(join(tmpdir(), '9z-rsc-bad-deploy-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const file = pathToFileURL(join(root, 'rsc-publication.json'))
@@ -116,11 +147,14 @@ test('the publish command rejects artifacts whose identity differs from the publ
   await writeRscPublication(file, { service: 'docs', directory: 'rsc/build-1' })
 
   for (const [moduleId, buildId] of [
-    ['other', 'build-1'],
     ['docs', 'build-2'],
+    ['other', 'build-1'],
   ]) {
     await writeFixture(source, moduleId, buildId)
+    await assert.rejects(loadPublishedRscEntry(file, { service: 'docs', entryId: 'page' }), /Expected an RSC artifact/u)
+    await assert.rejects(prepareRscPublicationPack(file, 'docs'), /Expected an RSC artifact for docs\/build-1/u)
     await assert.rejects(publish(), { stderr: /Expected an RSC artifact for docs\/build-1/u })
   }
+  assert.deepEqual(await readdir(join(root, 'rsc')), ['build-1'])
   assert.deepEqual((await readdir(root)).sort(), ['rsc', 'rsc-publication.json'])
 })

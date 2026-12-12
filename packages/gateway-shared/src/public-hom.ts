@@ -27,6 +27,7 @@ import {
   encodeJson,
   encodeViewRequest,
   type GatewayRequest,
+  gatewayRequestSchema,
   type HomRequest,
   namespaceSchema,
 } from './protocol.js'
@@ -76,10 +77,13 @@ export function definePublicHOMController(create: PublicController): UnaryContro
 }
 
 function isGatewayRequest(data: Uint8Array) {
+  if (!data.byteLength) return false
   try {
-    decodeGatewayRequest(data)
-    return true
+    const input = decodeJson(data)
+    if (!input || typeof input !== 'object' || !('kind' in input)) return false
+    return gatewayRequestSchema.safeParse(input).success
   } catch {
+    // Internal RPC owns payloads that the Gateway codec cannot decode or validate.
     return false
   }
 }

@@ -1,5 +1,5 @@
 import { gatewayViewPath } from '@9z/gateway-shared/paths'
-import { namespaceSchema } from '@9z/gateway-shared/protocol'
+import { decodeJson, encodeJson, namespaceSchema } from '@9z/gateway-shared/protocol'
 import type { MicroClient } from '@ainess/micro'
 import { z } from 'zod'
 
@@ -59,24 +59,22 @@ export type AdminNavigation = z.infer<typeof adminNavigationSchema>
 export type AdminNavigationEntry = z.infer<typeof entry>
 export type AdminNavigationLink = z.infer<typeof link>
 
-const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { fatal: true })
 const list = z.array(adminNavigationSchema)
 
 export function encodeAdminNavigation(snapshot: AdminNavigation): Uint8Array {
-  return encoder.encode(JSON.stringify(snapshot))
+  return encodeJson(snapshot)
 }
 
 export function decodeAdminNavigation(data: Uint8Array): AdminNavigation {
-  return adminNavigationSchema.parse(JSON.parse(decoder.decode(data)))
+  return adminNavigationSchema.parse(decodeJson(data))
 }
 
 export function encodeAdminNavigationList(snapshots: readonly AdminNavigation[]): Uint8Array {
-  return encoder.encode(JSON.stringify(snapshots))
+  return encodeJson(snapshots)
 }
 
 export function decodeAdminNavigationList(data: Uint8Array): AdminNavigation[] {
-  return list.parse(JSON.parse(decoder.decode(data)))
+  return list.parse(decodeJson(data))
 }
 
 type CallOptions = Parameters<MicroClient['request']>[3]

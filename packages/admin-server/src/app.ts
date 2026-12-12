@@ -1,5 +1,6 @@
 import { adminNavigationService } from '@9z/admin-shared'
 import { publicHOMControllers } from '@9z/gateway-shared'
+import { redisSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -35,12 +36,7 @@ export function createAdminApp(address: RpcAddress) {
           ],
         }),
       ),
-      use(
-        ioredisFromConfig({
-          namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
-        }),
-      ),
+      use(ioredisFromConfig(redisSubscription)),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
     entries: [use(microListener), use(publishControlNavigation)],

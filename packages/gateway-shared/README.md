@@ -10,6 +10,8 @@ Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'`
 
 `path` 是 namespace 分隔符之后的原始字符串，保留重复斜杠及转义。完整的 `requestTarget` 保留查询串，`rawQuery` 与 `headers` 以数组保留重复值。上传请求使用带文件引用的 `upload`，普通 JSON 请求可以携带 `body`。
 
+需要限制浏览器来源的 Controller 可调用 `allowsSameOriginRequest(request.headers)`。无 `Origin` 和 `Sec-Fetch-Site` 时允许调用。有来源信息时，要求唯一的 `Sec-Fetch-Site: same-origin`，如带有 `Origin`，它也必须唯一且为规范的来源地址。
+
 ## 页面流
 
 页面方法在文件路径对应的方法名之前加上 `view.`。同路径的 HOM API 使用原方法名。`openPublicPage()` 校验公开清单并打开页面流。首帧为 JSON 元数据。带 RSC 构建目标的响应可以使用 200 或 4xx、5xx 状态，可携带标题，后续帧为 Flight 字节。仅状态的 400、403、404、413 响应以及跳转响应只发送首帧。跳转携带 `location`，可附带 `set-cookie` 数组和 `cache-control: ['no-store']`。

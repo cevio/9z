@@ -5,6 +5,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
 
 import { Button } from './button.js'
+import { mergeClassName } from './class-name.js'
 import { Input } from './input.js'
 import { Textarea } from './textarea.js'
 
@@ -34,9 +35,6 @@ const inputGroupAddonVariants = cva(
           'order-first w-full justify-start px-2.5 pt-2 group-has-[>input]/input-group:pt-2 [.border-b]:pb-2',
         'block-end': 'order-last w-full justify-start px-2.5 pb-2 group-has-[>input]/input-group:pb-2 [.border-t]:pt-2',
       },
-    },
-    defaultVariants: {
-      align: 'inline-start',
     },
   },
 )
@@ -74,9 +72,6 @@ const inputGroupButtonVariants = cva('flex items-center gap-2 text-sm shadow-non
       'icon-sm': 'size-8 p-0 has-[>svg]:p-0',
     },
   },
-  defaultVariants: {
-    size: 'xs',
-  },
 })
 
 function InputGroupButton({
@@ -94,7 +89,7 @@ function InputGroupButton({
       type={type}
       data-size={size}
       variant={variant}
-      className={cn(inputGroupButtonVariants({ size }), className)}
+      className={mergeClassName(inputGroupButtonVariants({ size }), className)}
       {...props}
     />
   )

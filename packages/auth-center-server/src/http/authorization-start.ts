@@ -1,6 +1,6 @@
-import { authContinueLocation, webAuthorizationInputs } from '@9z/auth-center-shared'
+import { authContinueLocation, type WebAuthorizationInput } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
-import { joinCookieHeaders, type PageControllerResponse, type ViewRequest } from '@9z/gateway-shared'
+import { type FieldValues, joinCookieHeaders, type PageControllerResponse, type ViewRequest } from '@9z/gateway-shared'
 import { defineService, type InferService } from '@ainess/framework'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '../models/web-authorization.model.js'
@@ -24,13 +24,13 @@ export function createAuthorizationStarts(handlers: Readonly<Record<string, Auth
   })
 }
 
+export function webAuthorizationInput(headers: FieldValues, returnTo?: string): WebAuthorizationInput<'check'> {
+  return { scene: AuthorizationScene.Web, params: { returnTo }, cookie: joinCookieHeaders(headers.cookie) }
+}
+
 export function createWebAuthorizationStart(loginEntry: LoginEntry): AuthorizationStartHandler {
   return async (ctx, request, signal) => {
-    const input = webAuthorizationInputs.check.parse({
-      scene: AuthorizationScene.Web,
-      params: { returnTo: request.rawQuery.returnTo?.[0] || undefined },
-      cookie: joinCookieHeaders(request.headers.cookie),
-    })
+    const input = webAuthorizationInput(request.headers, request.rawQuery.returnTo?.[0] || undefined)
     const result = await ctx.models.webAuthorization.start(input, { caller: null, signal })
     if (result.kind === 'ready') {
       return {

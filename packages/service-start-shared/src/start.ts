@@ -14,6 +14,11 @@ type ServiceCli = {
   nodeArgs?: readonly string[]
 }
 
+export const redisSubscription = {
+  namespace: 'redis',
+  paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
+} as const
+
 export function registryAddressFromEnv(env: NodeJS.ProcessEnv = process.env) {
   return {
     host: env.REGISTRY_HOST ?? '127.0.0.1',

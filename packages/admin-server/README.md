@@ -6,7 +6,7 @@
 
 ## 配置与启动
 
-Admin 无需专属 YAML。控制台外壳在启动时从构建生成的 `dist/rsc-publication.json` 加载。新实例接收流量前，使用该清单按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布本次产物。
+Admin 无需专属 YAML。启动时 `controlShell` 按 `dist/rsc-publication.json` 加载同一份构建，分别校验并绑定总览 `shell` 和错误页 `page-error`。新实例接收流量前，使用该清单按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布本次产物。
 
 先启动 Ainess Registry 和配置中心。应用通过 `REGISTRY_HOST` 和 `REGISTRY_PORT` 找到 Registry，本地默认 `127.0.0.1:9900`。所有服务共用配置中心目录下的 `redis.config.yaml`。单节点在顶层使用 `host`、`port`，需要认证时填写 `password`。Redis Cluster 使用 `startupNodes`，节点密码放在 `clusterOptions.redisOptions.password`。
 

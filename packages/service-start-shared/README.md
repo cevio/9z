@@ -5,3 +5,5 @@
 直接运行 bin 时，环境文件相对于进程工作目录。通过工作区对应包的 `start` script 启动时，环境文件相对于执行 pnpm 的目录。
 
 应用配置使用 `registryAddressFromEnv()` 读取 `REGISTRY_HOST` 和 `REGISTRY_PORT`，默认地址为 `127.0.0.1:9900`。各服务仍拥有自身 Commander 命令和应用配置入口。
+
+各服务把 `redisSubscription` 传给 `ioredisFromConfig()`，统一订阅 `redis` 命名空间的单节点、Unix socket 和集群连接字段。Redis 客户端的装配和生命周期仍由各服务的 Ainess 插件管理。

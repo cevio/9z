@@ -1,9 +1,9 @@
 import { loginChallengeSchema } from '@9z/auth-center-shared'
 import { isLoginExpired } from '@9z/auth-center-shared/failure'
-import { joinCookieHeaders } from '@9z/gateway-shared'
+import { allowsSameOriginRequest, joinCookieHeaders } from '@9z/gateway-shared'
 import { z } from 'zod'
 import { authorizationClient, AuthorizationCallError } from '../clients/authorization-client.js'
-import { accountSubmission, isSameOrigin, respond, respondAuthorization } from '../http/account-route.js'
+import { accountSubmission, respond, respondAuthorization } from '../http/account-route.js'
 import { validatedProfileToken } from '../http/profile-grant.js'
 import { profileFields } from '../models/account.model.js'
 
@@ -14,7 +14,7 @@ export default accountSubmission('profile', async (ctx, { body, headers }, call)
   const cookie = joinCookieHeaders(headers.cookie)
   const authorize = authorizationClient(ctx.micro, call.signal)
   if (!headers['if-match'] && !(body && typeof body === 'object' && Object.hasOwn(body, 'loginChallenge'))) {
-    if (!isSameOrigin(headers)) return respond(403, { error: '请从站内发起修改请求。' })
+    if (!allowsSameOriginRequest(headers)) return respond(403, { error: '请从站内发起修改请求。' })
     const identity = cookie && (await authorize('identity', { cookie }))
     if (!identity) return respond(401, { error: '请登录后修改个人信息。' })
     const { expectedUserId, ...input } = editSchema.parse(body)

@@ -1,5 +1,6 @@
 import { maxHeaderSize } from 'node:http'
 import { frontNavigationService } from '@9z/gateway-shared'
+import { redisSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { http } from '@ainess/http'
@@ -10,7 +11,7 @@ import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
 import type { RscHostLayout } from '@ainess/rsc-host/browser'
-import { createGatewayIngress } from './http/ingress.js'
+import { gatewayIngress } from './http/ingress.js'
 import { preserveGatewayTarget } from './http/route-matching.js'
 import { gatewaySettings } from './settings.js'
 import { gatewayWeb } from './views/rsc-host.js'
@@ -47,17 +48,12 @@ export function createGatewayApp(address: RpcAddress, options: { readonly views?
           },
         }),
       ),
-      use(
-        ioredisFromConfig({
-          namespace: 'redis',
-          paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
-        }),
-      ),
+      use(ioredisFromConfig(redisSubscription)),
       use(http, { router: { maxParamLength: maxHeaderSize } }),
       use(preserveGatewayTarget),
       use(models, { directory: new URL('./models/', import.meta.url) }),
       use(gatewaySettings),
-      use(createGatewayIngress()),
+      use(gatewayIngress),
       use(gatewayWeb(options.views ?? [])),
       use(
         httpControllers({

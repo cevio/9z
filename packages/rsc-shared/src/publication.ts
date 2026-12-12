@@ -3,9 +3,9 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { namespaceSchema } from '@9z/gateway-shared/protocol'
-import type { RscRenderRequest } from '@ainess/rsc'
+import type { RscRenderer, RscTarget } from '@ainess/rsc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
-import { isRscIdentifier } from '@ainess/rsc/manifest'
+import { isRscIdentifier, type RscManifest } from '@ainess/rsc/manifest'
 import { loadRscRenderer } from '@ainess/rsc/modules'
 import { z } from 'zod'
 
@@ -21,6 +21,7 @@ const publicationSchema = z.strictObject({
 })
 
 type Publication = z.infer<typeof publicationSchema>
+type PublicationOptions = { service?: string; signal?: AbortSignal }
 
 /** Resolves a build with already validated Ainess identifiers under the configured artifact directory. */
 export function rscBuildDirectory(
@@ -32,7 +33,7 @@ export function rscBuildDirectory(
 
 export async function readRscPublication(
   file: URL | string,
-  { service, signal }: { service?: string; signal?: AbortSignal } = {},
+  { service, signal }: PublicationOptions = {},
 ): Promise<Publication> {
   const publication = publicationSchema.parse(JSON.parse(await readFile(file, { encoding: 'utf8', signal })))
   if (service !== undefined && service !== publication.service) {
@@ -41,20 +42,42 @@ export async function readRscPublication(
   return publication
 }
 
+function requireEntry({ moduleId, entries }: RscManifest, entryId: string) {
+  if (!entries.includes(entryId)) throw new TypeError(`Expected an RSC artifact providing ${moduleId}/${entryId}`)
+}
+
+export async function loadPublishedRscBuild<T extends { manifest: RscManifest }>(
+  file: URL,
+  load: (directory: string, options: { signal?: AbortSignal }) => Promise<T>,
+  { entryId, ...options }: PublicationOptions & { entryId?: string } = {},
+) {
+  const { service, directory } = await readRscPublication(file, options)
+  const build = await load(fileURLToPath(new URL(directory, file)), { signal: options.signal })
+  const { moduleId, buildId } = build.manifest
+  if (moduleId !== service || directory !== `${root}${buildId}`) {
+    throw new TypeError(`Expected an RSC artifact for ${service}/${directory.slice(root.length)}`)
+  }
+  if (entryId !== undefined) requireEntry(build.manifest, entryId)
+  return build
+}
+
+export async function loadPublishedRscEntries(
+  file: URL,
+  { service, signal }: { service: string; signal?: AbortSignal },
+) {
+  const { manifest, render } = await loadPublishedRscBuild(file, loadRscRenderer, { service, signal })
+  return (entryId: string): RscRenderer & { target: RscTarget } => {
+    requireEntry(manifest, entryId)
+    return { target: { moduleId: service, buildId: manifest.buildId, entryId }, render }
+  }
+}
+
 export async function loadPublishedRscEntry(
   file: URL,
   { service, entryId, signal }: { service: string; entryId: string; signal?: AbortSignal },
-) {
-  const { directory } = await readRscPublication(file, { service, signal })
-  const renderer = await loadRscRenderer(fileURLToPath(new URL(directory, file)), { signal })
-  const { moduleId, buildId, entries } = renderer.manifest
-  if (moduleId !== service || !entries.includes(entryId)) {
-    throw new TypeError(`Expected an RSC artifact providing ${service}/${entryId}`)
-  }
-  return {
-    target: { moduleId, buildId, entryId },
-    render: (request: RscRenderRequest) => renderer.render(request),
-  }
+): Promise<RscRenderer & { target: RscTarget }> {
+  const entry = await loadPublishedRscEntries(file, { service, signal })
+  return entry(entryId)
 }
 
 async function writeAtomic(file: URL, contents: string) {
@@ -62,8 +85,9 @@ async function writeAtomic(file: URL, contents: string) {
   try {
     await writeFile(temporary, contents, { flag: 'wx' })
     await rename(temporary, file)
-  } finally {
+  } catch (error) {
     await rm(temporary, { force: true })
+    throw error
   }
 }
 
@@ -72,7 +96,6 @@ export function writeRscPublication(file: URL, publication: Publication) {
 }
 
 export async function prepareRscPublicationPack(file: URL, service: string) {
-  const { directory } = await readRscPublication(file, { service })
-  await openRscArtifact(fileURLToPath(new URL(directory, file)))
-  await writeAtomic(new URL(`${root}.npmignore`, file), `/*\n!/${directory.slice(root.length)}/\n`)
+  const { manifest } = await loadPublishedRscBuild(file, openRscArtifact, { service })
+  await writeAtomic(new URL(`${root}.npmignore`, file), `/*\n!/${manifest.buildId}/\n`)
 }

@@ -82,6 +82,7 @@
 - Admin 在服务装配层为本服务页面统一校验会话和当前 `is_admin`。其他业务服务的后台页面在所属服务校验会话、管理员权限和业务访问权限，并可以在构建时复用 Admin 的公开外壳 `@9z/admin-server/layout`。页面 Controller 返回所属服务自己的 Flight 流。
 - **严格遵守 Gateway 前缀与 Micro 命名的边界。** `/-` 用于 Gateway 的 HTTP API、上传和 RSC 资源，`view.` 保留给页面 Micro 方法。旧的 `/~/…` 页面地址返回 404。首页和后台导航的 Controller 放在所属服务的 `src/controllers/navigation/`，方法名分别为 `navigation.home.*` 和 `navigation.*`。
 - 微服务通过 `@9z/admin-shared` 向 Admin 的内部 `navigation.publish` 发布后台导航快照。一级条目通过 `path` 声明直达页面，或通过非空的 `children` 声明折叠分组。二级条目是服务内页面链接，ID 在同一服务快照内唯一。Admin 在 `/control/{namespace}/{...paths}` 先鉴权、校验已发布路径，再按服务名和剩余路径调用发布服务的页面。总览由 Admin 在 `/control/overview` 提供。
+- 后台导航发布方编写 `path` 时使用服务内相对路径，各路径段之间只写一个 `/`，末尾不加 `/`。例如写成 `users/list`，避免 `users//list` 和 `users/list/`。这是发布方的开发规范，运行时不额外校验或改写路径。
 - 页面和 API 优先共用 `@ainess/http` 入口。采用 Controller TSX 时，用 `@ainess/rsc-site-build` 的 `buildWeb()` 生成发布目录，再通过 `@ainess/rsc-client` 的 `rscClient({ directory })` 装配页面和共用布局。
 - 接入 Ainess 时，先查本地技能随附的包参考与可运行示例，再核对实际依赖版本的公开导出。需要进一步定位包手册时查阅对应版本的 `llms.txt`。[Ainess 项目技能](.agents/skills/ainess/SKILL.md)
 

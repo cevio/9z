@@ -89,7 +89,7 @@ smtp:
 
 ## 构建和验证
 
-登录、注册、补全资料和找回密码共用 `@9z/ui-shared` 的 shadcn/ui 表单、操作和反馈组件。构建在发布 RSC 前编译 Tailwind，扫描用户中心视图和共享组件。样式随账号页面的客户端模块发布。
+登录、注册、补全资料和找回密码共用 `@9z/ui-shared` 的 shadcn/ui 表单、操作和反馈组件。构建在发布 RSC 前编译 Tailwind，扫描用户中心视图和共享组件。样式随账号页面的客户端模块发布。启动时 `userCenterView` 加载一次发布的 RSC 构建，分别绑定账号页 `account` 和后台用户列表 `admin-users`。
 
 从工作区根目录执行 `pnpm build` 后，使用各服务自己的 `dist/rsc-publication.json` 按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 

@@ -30,15 +30,6 @@ export function isEmailOnlyRequest(body: unknown) {
   return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && Object.hasOwn(body, 'email')
 }
 
-export function isSameOrigin({ origin, 'sec-fetch-site': site }: FieldValues) {
-  if (!site) return !origin
-  return (
-    site.length === 1 &&
-    site[0] === 'same-origin' &&
-    (!origin || (origin.length === 1 && URL.parse(origin[0])?.origin === origin[0]))
-  )
-}
-
 export function accountSubmission(page: UserCenterPage, submit: SubmitForm) {
   return accountHOM(page, 'POST', submit)
 }

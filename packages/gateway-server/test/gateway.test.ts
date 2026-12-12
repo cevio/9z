@@ -25,7 +25,7 @@ import {
   scopedPageMethod,
   type ViewTarget,
 } from '@9z/gateway-shared'
-import { readRscPublication } from '@9z/rsc-shared'
+import { loadPublishedRscBuild } from '@9z/rsc-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import type {} from '@ainess/ioredis'
 import { listenMicro } from '@ainess/micro'
@@ -43,8 +43,7 @@ import type {} from '../dist/views/rsc-host.js'
 const host = '127.0.0.1'
 
 async function publishFixture(publicationFile: URL, artifactDirectory: string) {
-  const { directory } = await readRscPublication(publicationFile)
-  const artifact = await openRscArtifact(fileURLToPath(new URL(directory, publicationFile)))
+  const artifact = await loadPublishedRscBuild(publicationFile, openRscArtifact)
   const { moduleId, buildId } = artifact.manifest
   await cp(artifact.root, join(artifactDirectory, moduleId, buildId), { recursive: true })
   return artifact.manifest

@@ -2,13 +2,20 @@ import { randomUUID } from 'node:crypto'
 import type { HttpRouteMiddleware } from '@ainess/http'
 import { getHttpRequestSignal } from '@ainess/http/request-signal'
 import type { Context } from '@deepseek-ai/cordis'
-import { decodeHomResponse, encodeHomRequest, type HomRequestInput } from '@9z/gateway-shared'
-import { parseJsonBody, requestMediaType } from './body.js'
+import {
+  decodeHomResponse,
+  encodeHomRequest,
+  findPublicHOMRpc,
+  type HomRequestInput,
+  publicHOMMethodName,
+} from '@9z/gateway-shared'
+import { gatewayIngressPrefix } from '@9z/gateway-shared/paths'
+import { parseJsonBody } from './body.js'
 import { copyResponseHeaders } from './headers.js'
 import { GatewayHttpError, rpcHttpError } from './http-error.js'
 import type {} from './ingress.js'
-import { checkRequestSize, requestMetadata, resolvePublicRpc } from './request-rpc.js'
-import { ingressPrefix, serviceRouteMethod, splitServiceRoute } from './target.js'
+import { checkRequestSize, requestMetadata } from './request-rpc.js'
+import { splitServiceRoute } from './target.js'
 
 function encodeRequest(operation: string, request: HomRequestInput): ReturnType<typeof encodeHomRequest> {
   let payload: ReturnType<typeof encodeHomRequest>
@@ -25,7 +32,7 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
   return async (http, next) => {
     const requestTarget = http.originalUrl
     // The native loader matches URL equivalents; HOM only accepts the literal prefix.
-    if (!requestTarget.startsWith(ingressPrefix)) return next()
+    if (!requestTarget.startsWith(gatewayIngressPrefix)) return next()
     if (/^\/-\/rsc(?:\/|\?|$)/u.test(requestTarget)) return next()
 
     const requestId = randomUUID()
@@ -33,20 +40,21 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
     let discard: (() => Promise<void>) | undefined
     http.set('x-request-id', requestId)
     try {
-      const route = splitServiceRoute(requestTarget, ingressPrefix, http.params.namespace)
-      if (!route) return next()
-      const operation = serviceRouteMethod(route.path)
-      const forward = await resolvePublicRpc(ctx.micro, { namespace: route.namespace, operation }, signal)
+      const route = splitServiceRoute(requestTarget.slice(gatewayIngressPrefix.length), http.params.namespace)
+      const operation = publicHOMMethodName(route.path)
+      if (!operation) throw new GatewayHttpError(404, 'No matching service route')
+      const forward = await findPublicHOMRpc(ctx.micro, { namespace: route.namespace, operation }, { signal })
+      if (!forward) throw new GatewayHttpError(404, 'No matching service route')
       const metadata = requestMetadata(route, http, requestId)
       let data: HomRequestInput
-      const mediaType = requestMediaType(http.req.headers['content-type'])
+      const contentType = http.req.headers['content-type'] ?? ''
+      const mediaType = contentType.split(';', 1)[0].trim().toLowerCase()
       if (mediaType === 'multipart/form-data') {
-        const upload = await ctx.gatewayIngress.stage(http.req, signal)
+        const upload = await ctx.gatewayIngress.stage(http.req, contentType, signal)
         discard = upload.discard
         data = { ...metadata, upload: upload.content }
       } else {
-        const body = await parseJsonBody(http.req, ctx.gatewayIngress.maxJsonBytes, signal)
-        data = body === undefined ? metadata : { ...metadata, body }
+        data = { ...metadata, body: await parseJsonBody(http.req, mediaType, ctx.gatewayIngress.maxJsonBytes, signal) }
       }
       const payload = encodeRequest(operation, data)
       signal?.throwIfAborted()

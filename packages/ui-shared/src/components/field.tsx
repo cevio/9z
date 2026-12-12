@@ -2,7 +2,7 @@
 
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
-import { type ComponentProps, useMemo } from 'react'
+import type { ComponentProps } from 'react'
 import { Label } from './label.js'
 
 function FieldGroup({ className, ...props }: ComponentProps<'div'>) {
@@ -27,9 +27,6 @@ const fieldVariants = cva('group/field flex w-full gap-2 data-[invalid=true]:tex
       responsive:
         'flex-col *:w-full @md/field-group:flex-row @md/field-group:items-center @md/field-group:*:w-auto @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>.sr-only]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px',
     },
-  },
-  defaultVariants: {
-    orientation: 'vertical',
   },
 })
 
@@ -87,30 +84,20 @@ function FieldError({
 }: ComponentProps<'div'> & {
   errors?: Array<{ message?: string } | undefined>
 }) {
-  const content = useMemo(() => {
-    if (children) {
-      return children
-    }
-
-    if (!errors?.length) {
-      return null
-    }
-
-    const uniqueErrors = [...new Map(errors.map(error => [error?.message, error])).values()]
-
-    if (uniqueErrors.length === 1) {
-      return uniqueErrors[0]?.message
-    }
-
-    return (
-      <ul className="ml-4 flex list-disc flex-col gap-1">
-        {uniqueErrors.map(error => error?.message && <li key={error.message}>{error.message}</li>)}
-      </ul>
-    )
-  }, [children, errors])
-
+  let content = children
   if (!content) {
-    return null
+    const messages = [...new Set(errors?.map(error => error?.message).filter(Boolean))]
+    if (!messages.length) return null
+    content =
+      messages.length === 1 ? (
+        messages[0]
+      ) : (
+        <ul className="ml-4 flex list-disc flex-col gap-1">
+          {messages.map(message => (
+            <li key={message}>{message}</li>
+          ))}
+        </ul>
+      )
   }
 
   return (

@@ -50,11 +50,12 @@ Gateway 通过 `view.start` 和 `view.continue` 调用授权页面，对应 `src
 先启动 Registry、配置中心与 Redis。授权中心订阅全局 `redis.config.yaml`，与用户中心沿用同一份配置。`REGISTRY_HOST` 和 `REGISTRY_PORT` 用于定位 Registry。Micro 按 Ainess 约定使用 `MICRO_HOST` 或自动选择监听地址，端口由系统分配。
 
 ```sh
-pnpm --filter @9z/auth-center-server build
+pnpm --filter @9z/auth-center-server... build
+pnpm publish:rsc packages/auth-center-server/dist/rsc-publication.json /absolute/path/to/shared/rsc-artifacts
 pnpm --filter @9z/auth-center-server start
 ```
 
-启动命令默认读取 `~/.registry/.env`，可用 `--env-file` 指定路径。启动成功后服务登记到 Registry。停机时 Ainess 先注销并关闭 Micro 监听，再释放 Redis 和 Registry 连接。
+发布路径取 Gateway 的 RSC 共享目录。启动命令默认读取 `~/.registry/.env`，可用 `--env-file` 指定路径。启动成功后服务登记到 Registry。停机时 Ainess 先注销并关闭 Micro 监听，再释放 Redis 和 Registry 连接。 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布)
 
 ## 验证
 

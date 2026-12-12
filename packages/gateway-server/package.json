@@ -9,12 +9,12 @@
   "files": [
     "dist/*.js",
     "dist/{controllers,http,models}/**/*.js",
-    "dist/views/{layout,rsc-host,rsc-mounts}.js",
+    "dist/views/{home-publication,layout,rsc-host}.js",
     "dist/app.d.ts",
     "dist/browser/*.mjs",
     "dist/browser/home.css",
     "dist/rsc",
-    "dist/rsc-mounts.json"
+    "dist/home-publication.json"
   ],
   "bin": {
     "gateway-server": "./dist/cli.js"
@@ -26,8 +26,7 @@
     }
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist/controllers', { force: true, recursive: true })\" && tsc -p tsconfig.json && node scripts/build-browser.ts && NODE_ENV=production node scripts/build-home.ts",
-    "build:rsc-mounts": "node scripts/build-rsc-mounts.ts",
+    "build": "node -e \"require('node:fs').rmSync('dist', { force: true, recursive: true })\" && tsc -p tsconfig.json && node scripts/build-browser.ts && NODE_ENV=production node scripts/build-home.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "node --test 'test/*.test.ts'",
     "prepack": "node scripts/prepack.ts",
@@ -35,6 +34,7 @@
   },
   "dependencies": {
     "@9z/gateway-shared": "workspace:*",
+    "@9z/rsc-shared": "workspace:*",
     "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
     "@ainess/cli": "4.0.0",
@@ -47,7 +47,7 @@
     "@ainess/registry-client": "4.0.0",
     "@ainess/rpc": "4.0.0",
     "@ainess/rsc": "4.0.0",
-    "@ainess/rsc-host": "4.0.0",
+    "@ainess/rsc-host": "4.1.0",
     "@ainess/runtime": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
     "@fastify/busboy": "3.2.7",
@@ -61,7 +61,6 @@
   "devDependencies": {
     "@9z/admin-server": "workspace:*",
     "@9z/admin-shared": "workspace:*",
-    "@9z/rsc-shared": "workspace:*",
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",
     "@ainess/rsc-build": "4.0.0",

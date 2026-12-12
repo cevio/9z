@@ -6,7 +6,7 @@
 
 ## 配置与启动
 
-Admin 无需专属 YAML。控制台外壳在启动时从构建生成的 `dist/rsc-publication.json` 加载。与 Gateway 一起部署时，使用同一次构建自动发布的产物。
+Admin 无需专属 YAML。控制台外壳在启动时从构建生成的 `dist/rsc-publication.json` 加载。新实例接收流量前，使用该清单按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布本次产物。
 
 先启动 Ainess Registry 和配置中心。应用通过 `REGISTRY_HOST` 和 `REGISTRY_PORT` 找到 Registry，本地默认 `127.0.0.1:9900`。所有服务共用配置中心目录下的 `redis.config.yaml`。单节点在顶层使用 `host`、`port`，需要认证时填写 `password`。Redis Cluster 使用 `startupNodes`，节点密码放在 `clusterOptions.redisOptions.password`。
 
@@ -35,11 +35,11 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 ### 构建外壳
 
-运行 `pnpm build` 或 `pnpm --filter @9z/admin-server... build` 时，Admin 会将控制台外壳和错误页构建为同一份独立 RSC 产物的两个入口。每次构建使用新的 ID，产物位于本包 `dist/rsc/<buildId>`。构建完成后原子更新 `dist/rsc-publication.json`，记录渲染服务 `control` 和产物相对于该文件的路径。部署时保留该发布文件及对应产物，并确保 Node.js 能解析到 React 和 Ainess 依赖。
+运行 `pnpm build` 或 `pnpm --filter @9z/admin-server... build` 时，Admin 先删除本包的 `dist/`，再将控制台外壳和错误页构建为同一份独立 RSC 产物的两个入口。每次构建使用新的 ID，产物位于本包 `dist/rsc/<buildId>`。构建完成后写入 `dist/rsc-publication.json`，记录渲染服务 `control` 和产物相对于该文件的路径。部署时保留该发布文件及对应产物，并确保 Node.js 能解析到 React 和 Ainess 依赖。
 
 需要单独导出产物时，运行 `pnpm --filter @9z/admin-server build:shell release-1`，可以在构建 ID 后指定输出目录。带构建 ID 的调用保留现有自动发布文件。
 
-构建完成后运行 `pnpm --filter @9z/admin-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验 `dist/rsc-publication.json` 引用的 RSC 产物，并只收录该目录。本地 `dist/rsc/` 保留历史构建。
+构建完成后运行 `pnpm --filter @9z/admin-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验 `dist/rsc-publication.json` 引用的 RSC 产物，并只收录该目录。
 
 ## 验证
 

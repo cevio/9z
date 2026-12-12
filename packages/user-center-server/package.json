@@ -26,7 +26,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && NODE_ENV=production node scripts/build-view.ts",
+    "build": "node -e \"require('node:fs').rmSync('dist', { force: true, recursive: true })\" && tsc -p tsconfig.json && NODE_ENV=production node scripts/build-view.ts",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "NODE_ENV=production node --conditions=react-server --test test/*.test.ts",
     "prepack": "node scripts/prepack.ts",

@@ -60,7 +60,11 @@ export function receiveView(ctx: Context): HttpRouteMiddleware {
       }
 
       const provider = result.providers?.at(-1) ?? route.namespace
-      if (!ctx.gatewayView.supports(result.target, provider)) {
+      const supported = await ctx.gatewayView.supports(result.target, provider, signal).catch(async error => {
+        await result.stream.close().catch(() => {})
+        throw error
+      })
+      if (!supported) {
         await result.stream.close()
         request.status = 502
         return

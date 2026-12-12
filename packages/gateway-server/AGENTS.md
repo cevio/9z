@@ -2,8 +2,8 @@
 
 - 本包拥有网站的公开 HTTP 入口。它解析 View、HOM 和上传，按原始命名空间与路径计算 RPC 方法，依据目标服务发布的 HOM Controller 清单决定是否转发，再将 Micro 的结果映射到 HTTP。请求协议、公开清单和首页导航注册客户端由 `@9z/gateway-shared` 维护。
 - 路由 Controller 调用 `src/http/` 的 HTTP 和 RPC 适配层。适配层负责转发、编解码、传输错误映射和上传文件的暂存及回收。首页导航 Model 负责快照读写和修订号，使用 Ainess 注入的 Redis，读取和写入各执行一条单键命令。
-- View 由目标服务的 `view.*` 方法返回完整页面或错误页的状态和 Flight 流。Gateway 按 `dist/rsc-mounts.json` 验证产物归属，通过 Ainess RSC Host 输出首屏 HTML 和导航响应。`src/ainess.config.ts` 装配通用 Gateway，应遵循根指引的 Gateway 页面归属规则。RSC Host、挂载清单读取、通用浏览器入口和本地首页布局放在 `src/views/`。
+- View 由目标服务的 `view.*` 方法返回完整页面或错误页的状态和 Flight 流。Gateway 校验页面构建归属，通过 Ainess RSC Host 的 `resolveBuild` 从配置的共享目录按构建标识加载产物，再输出首屏 HTML、导航响应和资源。`src/ainess.config.ts` 装配通用 Gateway，应遵循根指引的 Gateway 页面归属规则。RSC Host、本地首页发布清单位置、通用浏览器入口和本地首页布局放在 `src/views/`。
 - 首页导航使用 `@9z/ui-shared` 的链接组件。`src/views/tailwind.css` 由 `scripts/build-browser.ts` 编译为首页样式，和浏览器入口一起打包。
-- `scripts/build-rsc-mounts.ts` 接收工作区选择的 RSC 发布清单，将验证过的产物和挂载清单随 Gateway 一起打包。
+- Gateway 的 `build` 和 `prepack` 只处理本包的首页 RSC 产物。其他页面服务独立发布其产物。
 - `src/controllers/` 放 HTTP、页面和 Micro 路由定义。首页使用 `index.rsc.ts`，由本地 HTTP Controller 调用。HTTP 适配和 HOM、上传共用的请求处理放在 `src/http/`。Gateway 根据根规则从原始服务名、路径和入口得出精确的 RPC 方法。
 - 生产入口通过 `ainess start` 启动。配置和验收步骤见 [README.md](README.md)。修改装配、路由、上传或 Redis 后从公开入口验证；涉及 Redis 集群的变更用真实 Redis Cluster 验证。

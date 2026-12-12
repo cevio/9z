@@ -31,7 +31,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && pnpm run build:shell",
+    "build": "node -e \"require('node:fs').rmSync('dist', { force: true, recursive: true })\" && tsc -p tsconfig.json && pnpm run build:shell",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "NODE_ENV=production node --conditions=react-server --test test/*.test.ts",
     "build:shell": "NODE_ENV=production node scripts/build-shell.ts",

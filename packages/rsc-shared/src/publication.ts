@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { namespaceSchema } from '@9z/gateway-shared/protocol'
 import type { RscRenderRequest } from '@ainess/rsc'
@@ -20,6 +21,14 @@ const publicationSchema = z.strictObject({
 })
 
 type Publication = z.infer<typeof publicationSchema>
+
+/** Resolves a build with already validated Ainess identifiers under the configured artifact directory. */
+export function rscBuildDirectory(
+  artifactDirectory: string,
+  { moduleId, buildId }: { moduleId: string; buildId: string },
+) {
+  return join(artifactDirectory, moduleId, buildId)
+}
 
 export async function readRscPublication(
   file: URL | string,

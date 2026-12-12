@@ -12,7 +12,7 @@
 
 Gateway 根据入口选择 View 或 HOM 编码，RPC 请求用 `kind: 'view'` 和 `kind: 'hom'` 区分两种协议。请求仍携带完整请求目标、HTTP 方法和查询参数。网关的发送、接收和响应转换由 `src/http/` 负责。
 
-页面所属服务在 `view.*` 中执行访问校验，生成包含自身布局和页面内容的 Flight 流。Gateway 验证流使用的构建和入口归属。经过作用域分流的页面按校验后的服务链末端检查归属。Ainess RSC Host 据此输出首屏 HTML 或站内导航响应。程序化宿主可通过 `createGatewayApp()` 的 `views` 选项装配宿主布局与对应的浏览器入口。
+页面所属服务在 `view.*` 中执行访问校验，将生成的 Flight 流和确切的 `moduleId`、`buildId`、`entryId` 一起返回。Gateway 按最终响应的服务检查归属，从共享目录按需加载同一版本。Ainess RSC Host 据此输出首屏 HTML 或站内导航响应，并在浏览器直接请求指定版本的资源时按需加载。程序化宿主可通过 `createGatewayApp()` 的 `views` 选项装配宿主布局与对应的浏览器入口。
 
 页面服务可在原命名方法上返回错误状态和错误页 Flight 流。Gateway 用原始状态输出 HTML，并保留 Flight 请求的错误状态。页面方法未发布或服务无法连接时，Gateway 直接返回路由或传输状态。
 
@@ -24,15 +24,17 @@ HTTP、页面与 Micro Controller 共用 `src/controllers/`。HTTP Controller �
 
 ### `gateway.config.yaml`
 
-将文件放在 Ainess 配置中心的配置目录，默认是 `~/.registry/configs/`。最小配置包含 HTTP 端口和上传暂存目录。
+将文件放在 Ainess 配置中心的配置目录，默认是 `~/.registry/configs/`。最小配置包含 HTTP 端口、上传暂存目录和 RSC 共享产物目录。
 
 ```yaml
 http:
   port: 3000
   uploadDirectory: /absolute/path/to/shared/uploads
+rsc:
+  artifactDirectory: /absolute/path/to/shared/rsc-artifacts
 ```
 
-完整结构如下。`port` 和 `uploadDirectory` 必填，其余字段均可省略，下例给出了默认值。
+完整结构如下。`port`、`uploadDirectory` 和 `artifactDirectory` 必填，其余字段均可省略，下例给出了默认值。
 
 ```yaml
 http:
@@ -47,6 +49,8 @@ http:
   maxUploadFieldBytes: 8192              # 单个文本字段上限，8 KiB
   uploadReceiveTimeoutMs: 300000         # 接收上传的时限，5 分钟
   uploadTtlMs: 900000                    # 暂存文件的保留时长，15 分钟
+rsc:
+  artifactDirectory: /absolute/path/to/shared/rsc-artifacts
 ```
 
 监听器读取 `http.port` 和 `http.shutdownTimeoutMs`。上传暂存目录必须是绝对路径。`maxJsonBytes` 的默认值为 65,524 字节。序列化后的 HOM 和 View 请求超出目标 RPC 方法的载荷上限时，Gateway 返回 413。
@@ -62,21 +66,27 @@ pnpm --filter @9z/gateway-server start
 
 `start` script 和 `gateway-server` bin 共用一个 Commander 入口，由 `ainess start` 加载 `~/.registry/.env`。从仓库根目录执行 `pnpm --filter @9z/gateway-server start --env-file ./local.env` 可以指定根目录下的环境文件。bin 安装到 `PATH` 后可直接执行 `gateway-server --env-file ./local.env`。
 
-用 `REGISTRY_HOST` 和 `REGISTRY_PORT` 引导 Registry 连接。本机默认 `127.0.0.1:9900`。HTTP 监听 `127.0.0.1`，端口从配置中心取得。Micro 监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选择 IP，端口由系统分配。Redis 由配置中心更新。上传目录、上传限额和 RSC 产物在启动时装配。Redis 就绪后才启动 HTTP 和 Micro 监听。
+用 `REGISTRY_HOST` 和 `REGISTRY_PORT` 引导 Registry 连接。本机默认 `127.0.0.1:9900`。HTTP 监听 `127.0.0.1`，端口从配置中心取得。Micro 监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选择 IP，端口由系统分配。Redis 由配置中心更新。上传目录、上传限额和 RSC 共享目录的配置在启动时读取。Redis 就绪后才启动 HTTP 和 Micro 监听。
 
 上传回传的 `fileKey` 相对于共享暂存目录。处理方的副本需要能读取 Gateway 写入的文件。同机默认以同一个系统用户运行。
 
-仓库根目录的 `pnpm build` 在服务构建后运行根目录的 `build:rsc-mounts`。根 `package.json` 选择站点的 RSC 发布清单并将路径传给 Gateway 的 `scripts/build-rsc-mounts.ts`。脚本校验并复制产物到 `dist/rsc/`，生成记录挂载路径 `rsc/<moduleId>/<buildId>` 和 Micro 服务名的 `dist/rsc-mounts.json`。Gateway 启动时根据清单验证并挂载构建。部署时使用同一次构建的 Gateway 和所选服务产物。浏览器文件位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/`。
+### RSC 发布
 
-从旧版页面 RPC 迁移且工作树保留旧 `dist/` 时，在首次运行 `pnpm build` 前删除下列构建产物。路径相对于各包的 `dist/controllers/`，每项删除对应的 `.js` 和 `.d.ts`。残留的旧页面 RPC 会在加载时引用已移除的编码函数，旧渲染接口也会被加载。
+Gateway 的常规 `build` 先删除本包的 `dist/`，再生成代码、浏览器资源和本地首页 RSC 产物。构建完成后运行 `pnpm --filter @9z/gateway-server pack`，`prepack` 只收录 `dist/home-publication.json` 指定的首页构建。浏览器入口位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/<moduleId>/<buildId>/`。
 
-| 包 | 旧产物 |
-| --- | --- |
-| `admin-server` | `overview.rpc`、`rsc/render.rpc`、`~/navigation/list.rpc`、`~/navigation/publish.rpc` |
-| `auth-center-server` | `start.rpc`、`continue.rpc`、`rsc/render.rpc` |
-| `user-center-server` | `rsc/render.rpc` |
+业务服务先构建，在其新实例接收流量前，把同一次构建的产物发布到 Gateway 配置的绝对路径。已有依赖产物时，只需运行目标服务的 `build`。从干净工作区构建用户中心时，先构建它使用的 Admin 外壳和共享依赖。
 
-构建完成后运行 `pnpm --filter @9z/gateway-server pack`，在同一工作树内依次执行构建和打包。`prepack` 校验挂载清单引用的产物，每个 RSC 模块只收录清单指定的一份。本地 `dist/rsc/` 保留历史构建。
+```sh
+pnpm --filter-prod '@9z/admin-server...' build
+pnpm --filter-prod '@9z/user-center-server...' build
+pnpm publish:rsc packages/user-center-server/dist/rsc-publication.json /absolute/path/to/shared/rsc-artifacts
+```
+
+共享目录由部署方写入、由 Gateway 读取。分账号运行时，构建和部署都需遵循[共享目录权限](../rsc-shared/README.md#共享目录权限)。将目录放在 `dist/` 外，并确保产物实际所在路径的祖先目录有 Gateway 使用的 Node 运行时依赖，例如将共享卷直接挂载到 Gateway 包目录下的 `rsc-artifacts/`。
+
+服务通过现有 Registry 和公开页面清单接入。同一 Gateway 进程可以加载新服务或新版本。滚动部署期间，仍在提供页面的实例及仍在使用资源的页面所引用的构建需要继续可读。
+
+首页可选 RSC 区块使用导航快照指定的构建，`rsc.render` 按服务名选择副本。若各副本只支持自己的构建，混合版本部署期间选到其他版本的副本会中断首页或区块的响应流。当前 Admin 注册的首页导航是普通链接。
 
 ## 验证
 

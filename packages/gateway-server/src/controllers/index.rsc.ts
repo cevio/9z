@@ -17,11 +17,25 @@ export default function homepage(ctx: Context) {
       }
       return [{ href: `/${namespace}${path.startsWith('/') ? '' : '/'}${path}`, title }]
     })
-    const fragments = entries.flatMap(({ namespace, rsc }) =>
-      rsc && ctx.gatewayView.supports(rsc, namespace) ? [{ target: rsc }] : [],
+    const fragments = await Promise.all(
+      entries.flatMap(({ namespace, rsc }) =>
+        rsc
+          ? [
+              ctx.gatewayView
+                .supports(rsc, namespace, signal)
+                .then(supported => (supported ? { target: rsc } : undefined)),
+            ]
+          : [],
+      ),
     )
     const title = '个人网站'
     const page = ctx.gatewayView.prepareHome({ title, links })
-    return { ...page, status: 200 as const, title, lang: 'zh-CN', fragments }
+    return {
+      ...page,
+      status: 200 as const,
+      title,
+      lang: 'zh-CN',
+      fragments: fragments.filter(slot => slot !== undefined),
+    }
   }
 }

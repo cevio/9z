@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -142,9 +142,18 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
 
   const smtp = await listenSmtp()
   cleanup.defer(() => smtp.close())
+  const artifactDirectory = join(directory, 'rsc')
+  await mkdir(artifactDirectory)
+  await symlink(new URL('../../gateway-server/node_modules/', import.meta.url), join(artifactDirectory, 'node_modules'))
+  const publisher = fileURLToPath(new URL('../../rsc-shared/scripts/publish.ts', import.meta.url))
+  for (const service of ['admin-server', 'auth-center-server', 'user-center-server']) {
+    const publication = fileURLToPath(new URL(`../../${service}/dist/rsc-publication.json`, import.meta.url))
+    const result = spawnSync(process.execPath, [publisher, publication, artifactDirectory], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr)
+  }
   await writeFile(
     join(directory, 'gateway.config.yaml'),
-    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') } }),
+    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') }, rsc: { artifactDirectory } }),
   )
   await writeFile(
     join(directory, 'redis.config.yaml'),

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { get as httpGet, maxHeaderSize } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { registerAdminNavigation } from '@9z/admin-shared'
 import {
@@ -22,7 +23,9 @@ import {
   publicHOMMethodsOperation,
   registerFrontNavigation,
   scopedPageMethod,
+  type ViewTarget,
 } from '@9z/gateway-shared'
+import { readRscPublication } from '@9z/rsc-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import type {} from '@ainess/ioredis'
 import { listenMicro } from '@ainess/micro'
@@ -31,11 +34,21 @@ import { RegistryServer } from '@ainess/registry-server'
 import { RpcError, type RpcMethod, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createRscRpcMethod } from '@ainess/rsc/micro'
+import { startRscArtifactWorker } from '@ainess/rsc/worker'
+import { buildRscModule } from '@ainess/rsc-build'
 import { createElement } from 'react'
 import { createGatewayApp } from '../dist/app.js'
-import { readRscMounts, rscMountSchema } from '../dist/views/rsc-mounts.js'
+import type {} from '../dist/views/rsc-host.js'
 
 const host = '127.0.0.1'
+
+async function publishFixture(publicationFile: URL, artifactDirectory: string) {
+  const { directory } = await readRscPublication(publicationFile)
+  const artifact = await openRscArtifact(fileURLToPath(new URL(directory, publicationFile)))
+  const { moduleId, buildId } = artifact.manifest
+  await cp(artifact.root, join(artifactDirectory, moduleId, buildId), { recursive: true })
+  return artifact.manifest
+}
 
 async function expectAdminError(response: Response, status: number, heading: string) {
   assert.equal(response.status, status)
@@ -66,21 +79,6 @@ test('Gateway file Controllers declare only the canonical View and HOM routes', 
       access(new URL(`../dist/controllers/-/${segment}/[namespace]/[...paths].controller.js`, import.meta.url)),
       { code: 'ENOENT' },
     )
-  }
-})
-
-test('RSC mount directories stay inside the published rsc directory', () => {
-  for (const directory of ['rsc/control/build-1', 'rsc/blog.v2/build-2']) {
-    assert.deepEqual(rscMountSchema.parse({ service: 'control', directory }), { service: 'control', directory })
-  }
-  for (const directory of [
-    '../shared-artifact',
-    'rsc/../outside',
-    'rsc/',
-    'rsc/build-1',
-    'rsc/control/build-1/extra',
-  ]) {
-    assert.throws(() => rscMountSchema.parse({ service: 'control', directory }))
   }
 })
 
@@ -126,9 +124,11 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const registry = await RegistryServer.listen({ host, port: 0 })
   cleanup.push(() => registry.close())
   const configDirectory = join(directory, 'config')
-  await mkdir(configDirectory)
+  const artifactDirectory = join(directory, 'rsc')
+  await Promise.all([mkdir(configDirectory), mkdir(artifactDirectory)])
   const config = {
     http: { port: 0, shutdownTimeoutMs: 75, uploadDirectory: join(directory, 'uploads') },
+    rsc: { artifactDirectory },
   }
   await writeFile(join(configDirectory, 'gateway.config.yaml'), JSON.stringify(config))
   await writeFile(join(configDirectory, 'redis.config.yaml'), JSON.stringify({ path: socket, password }))
@@ -265,6 +265,134 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const initialHome = await fetch(origin)
   assert.equal(initialHome.status, 200, 'The homepage is ready as soon as Gateway starts')
   await initialHome.text()
+  assert.deepEqual(await readdir(artifactDirectory), [])
+
+  await t.test('serves a new page provider and an upgraded build without restarting Gateway', async probe => {
+    const moduleId = 'release-pages'
+    const pagePath = `/${moduleId}/overview`
+    const firstOrigin = `http://${host}:${first.ctx.http.address()?.port}`
+    const source = join(directory, 'release-page-source')
+    await mkdir(source)
+    await symlink(
+      fileURLToPath(new URL('../node_modules', import.meta.url)),
+      join(directory, 'node_modules'),
+      'junction',
+    )
+    await writeFile(join(source, 'page.jsx'), "import Card from './card.jsx'; export default () => <Card />")
+
+    async function publish(buildId: string) {
+      await writeFile(
+        join(source, 'card.jsx'),
+        `'use client'; import './card.css'; export default () => <h1>Release ${buildId}</h1>`,
+      )
+      await writeFile(join(source, 'card.css'), `h1 { --release: ${buildId}; }\n`)
+      const outputDir = join(artifactDirectory, moduleId, buildId)
+      const manifest = await buildRscModule({
+        root: source,
+        outputDir,
+        moduleId,
+        buildId,
+        entries: { overview: { source: 'page.jsx' } },
+      })
+      const worker = await startRscArtifactWorker(await openRscArtifact(outputDir), { signal: probe.signal })
+      probe.after(() => worker.close())
+      const target = { moduleId, buildId, entryId: 'overview' }
+      const style = manifest.styles?.[0]
+      assert.ok(style)
+      const path = `/-/rsc/assets/${moduleId}/${buildId}`
+      const css = await readFile(join(outputDir, style), 'utf8')
+      return { worker, target, css, cssPath: `${path}/${style}`, serverPath: `${path}/${manifest.targets.server}` }
+    }
+
+    async function listen(build: Awaited<ReturnType<typeof publish>>) {
+      const rpc = await listenMicro({
+        host,
+        port: 0,
+        registry: providerRegistry,
+        services: [moduleId, 'foreign-release-pages'],
+        methods: [
+          { name: publicHOMMethodsOperation, mode: RpcMode.Unary, handle: () => encodeJson(['view.overview']) },
+          {
+            name: 'view.overview',
+            mode: RpcMode.ServerStream,
+            async *handle({ data, signal }) {
+              const { method, rawQuery } = decodeViewRequest(data)
+              const buildId = rawQuery.build?.[0]
+              const entryId = rawQuery.entry?.[0]
+              const target: ViewTarget = {
+                ...build.target,
+                buildId: buildId ?? build.target.buildId,
+                entryId: entryId ?? build.target.entryId,
+              }
+              yield encodeJson({ status: 200, target })
+              if (method === 'HEAD' || buildId || entryId) return
+              const stream = await build.worker.render({
+                target,
+                identifierPrefix: '0',
+                input: null,
+                context: null,
+                signal,
+              })
+              try {
+                yield* stream.flight
+              } finally {
+                await stream.close()
+              }
+            },
+          },
+        ],
+      })
+      probe.after(() => rpc.close())
+      return rpc
+    }
+
+    const oldBuild = await publish('v1')
+    const original = await listen(oldBuild)
+    const head = await fetch(firstOrigin + oldBuild.cssPath, { method: 'HEAD' })
+    assert.equal(head.status, 200, 'A cold Gateway serves assets before its first page request')
+    assert.equal(head.headers.get('content-length'), String(Buffer.byteLength(oldBuild.css)))
+    assert.equal(await head.text(), '')
+
+    const initial = await fetch(origin + pagePath)
+    assert.equal(initial.status, 200)
+    const initialHtml = await initial.text()
+    assert.match(initialHtml, /<h1>Release v1<\/h1>/u)
+    assert.ok(initialHtml.includes(oldBuild.cssPath))
+
+    const newBuild = await publish('v2')
+    await original.close()
+    await listen(newBuild)
+    const asset = await fetch(firstOrigin + newBuild.cssPath)
+    assert.equal(asset.status, 200)
+    assert.equal(await asset.text(), newBuild.css)
+
+    const cancelled = new AbortController()
+    const interruptedLookup = second.ctx.gatewayView.supports(newBuild.target, moduleId, cancelled.signal)
+    const activeLookup = second.ctx.gatewayView.supports(newBuild.target, moduleId)
+    cancelled.abort()
+    await assert.rejects(interruptedLookup, { name: 'AbortError' })
+    assert.equal(await activeLookup, true)
+
+    const upgraded = await fetch(origin + pagePath)
+    assert.equal(upgraded.status, 200)
+    const upgradedHtml = await upgraded.text()
+    assert.match(upgradedHtml, /<h1>Release v2<\/h1>/u)
+    assert.ok(upgradedHtml.includes(newBuild.cssPath))
+    assert.ok(!upgradedHtml.includes(oldBuild.cssPath))
+    const media = 'application/vnd.ainess.rsc-navigation.v1'
+    const navigation = await fetch(origin + pagePath, { headers: { Accept: media } })
+    assert.equal(navigation.status, 200)
+    assert.equal(navigation.headers.get('content-type')?.split(';')[0], media)
+    assert.ok((await navigation.text()).includes(newBuild.cssPath))
+    const previousAsset = await fetch(origin + oldBuild.cssPath)
+    assert.equal(previousAsset.status, 200)
+    assert.equal(await previousAsset.text(), oldBuild.css)
+    await expectNativeError(await fetch(origin + newBuild.serverPath), 404)
+    await expectNativeError(await fetch(`${origin}/-/rsc/assets/${moduleId}/missing/browser/index.mjs`), 404)
+    await expectNativeError(await fetch(`${origin}${pagePath}?build=missing`), 502)
+    await expectNativeError(await fetch(`${origin}${pagePath}?entry=missing`), 502)
+    await expectNativeError(await fetch(`${origin}/foreign-release-pages/overview`), 502)
+  })
 
   await t.test('calls the named page stream and keeps it off the data endpoint', async () => {
     assert.equal((await fetch(`${origin}/blog/stream-check`)).status, 403)
@@ -621,6 +749,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   })
   cleanup.push(() => users.close())
 
+  await publishFixture(new URL('../../admin-server/dist/rsc-publication.json', import.meta.url), artifactDirectory)
   const admin = spawn(
     process.execPath,
     [
@@ -666,9 +795,10 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.match(await homeWithControl.text(), /href="\/control\/overview"/u)
 
   await t.test('composes a published RSC fragment and renders only the selected slot on refresh', async probe => {
-    const mount = (await readRscMounts()).find(build => build.service === 'auth-center')
-    assert.ok(mount)
-    const { manifest } = await openRscArtifact(mount.directory)
+    const manifest = await publishFixture(
+      new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
+      artifactDirectory,
+    )
     const snapshot = {
       namespace: 'auth-center',
       revision: 1,
@@ -677,6 +807,11 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
           id: 'fragment',
           title: '首页区块',
           rsc: { moduleId: manifest.moduleId, buildId: manifest.buildId, entryId: manifest.entries[0] },
+        },
+        {
+          id: 'unpublished-fragment',
+          title: '待发布区块',
+          rsc: { moduleId: manifest.moduleId, buildId: 'unpublished', entryId: manifest.entries[0] },
         },
       ],
     }

@@ -91,6 +91,6 @@ smtp:
 
 登录、注册、补全资料和找回密码共用 `@9z/ui-shared` 的 shadcn/ui 表单、操作和反馈组件。构建在发布 RSC 前编译 Tailwind，扫描用户中心视图和共享组件。样式随账号页面的客户端模块发布。
 
-从工作区根目录执行 `pnpm build`，Gateway 会纳入用户中心的 RSC 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
+从工作区根目录执行 `pnpm build` 后，使用各服务自己的 `dist/rsc-publication.json` 按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
 `pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。

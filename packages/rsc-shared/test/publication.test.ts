@@ -1,12 +1,38 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { loadPublishedRscEntry, readRscPublication, writeRscPublication } from '@9z/rsc-shared'
 import { RSC_FLIGHT_RUNTIME } from '@ainess/rsc/manifest'
+
+const execute = promisify(execFile)
+const publishScript = fileURLToPath(new URL('../scripts/publish.ts', import.meta.url))
+const rendererSource = 'export async function* render() { yield Uint8Array.of(42) }'
+
+async function writeFixture(directory: string, moduleId: string, buildId: string, source = rendererSource) {
+  const entry = 'server.mjs'
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, entry), source)
+  await writeFile(
+    join(directory, 'rsc-manifest.json'),
+    JSON.stringify({
+      version: 1,
+      moduleId,
+      buildId,
+      runtime: RSC_FLIGHT_RUNTIME,
+      entries: ['page'],
+      targets: { server: entry },
+      files: [
+        { path: entry, size: Buffer.byteLength(source), sha256: createHash('sha256').update(source).digest('hex') },
+      ],
+    }),
+  )
+}
 
 test('RSC publication is written atomically and verified against the provider', async t => {
   const root = await mkdtemp(join(tmpdir(), '9z-rsc-publication-'))
@@ -31,24 +57,7 @@ test('loading a published entry binds the verified renderer to the declared prov
   const entryId = 'page'
   const directory = `rsc/${buildId}`
   const file = pathToFileURL(join(root, 'rsc-publication.json'))
-  const entry = 'server.mjs'
-  const source = 'export async function* render() { yield Uint8Array.of(42) }'
-  await mkdir(join(root, directory), { recursive: true })
-  await writeFile(join(root, directory, entry), source)
-  await writeFile(
-    join(root, directory, 'rsc-manifest.json'),
-    JSON.stringify({
-      version: 1,
-      moduleId: service,
-      buildId,
-      runtime: RSC_FLIGHT_RUNTIME,
-      entries: [entryId],
-      targets: { server: entry },
-      files: [
-        { path: entry, size: Buffer.byteLength(source), sha256: createHash('sha256').update(source).digest('hex') },
-      ],
-    }),
-  )
+  await writeFixture(join(root, directory), service, buildId)
   await writeRscPublication(file, { service, directory })
 
   const { target, render } = await loadPublishedRscEntry(file, { service, entryId })
@@ -66,4 +75,52 @@ test('loading a published entry binds the verified renderer to the declared prov
     loadPublishedRscEntry(file, { service: 'other', entryId }),
     /Expected an RSC artifact providing other\/page/u,
   )
+})
+
+test('the publish command installs the selected build and preserves an immutable version on retry', async t => {
+  const root = await mkdtemp(join(tmpdir(), '9z-rsc-deploy-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = pathToFileURL(join(root, 'rsc-publication.json'))
+  const source = join(root, 'rsc', 'build-1')
+  const artifactDirectory = join(root, 'published')
+  const destination = join(artifactDirectory, 'docs', 'build-1')
+  const publish = () => execute(process.execPath, [publishScript, fileURLToPath(file), artifactDirectory])
+  await writeFixture(source, 'docs', 'build-1')
+  await writeRscPublication(file, { service: 'docs', directory: 'rsc/build-1' })
+  const moduleDirectory = join(artifactDirectory, 'docs')
+  await mkdir(moduleDirectory, { recursive: true })
+  await chmod(moduleDirectory, 0o750)
+
+  const publications = await Promise.all([publish(), publish()])
+  assert.deepEqual(
+    publications.map(({ stdout }) => stdout.trim()),
+    [destination, destination],
+  )
+  if (process.platform !== 'win32') assert.equal((await stat(destination)).mode & 0o777, 0o750)
+  assert.equal(await readFile(join(destination, 'server.mjs'), 'utf8'), rendererSource)
+  await publish()
+  assert.deepEqual(await readdir(join(artifactDirectory, 'docs')), ['build-1'])
+
+  await writeFixture(source, 'docs', 'build-1', 'export const different = true')
+  await assert.rejects(publish(), { stderr: /RSC build already published with a different manifest/u })
+  assert.equal(await readFile(join(destination, 'server.mjs'), 'utf8'), rendererSource)
+})
+
+test('the publish command rejects artifacts whose identity differs from the publication', async t => {
+  const root = await mkdtemp(join(tmpdir(), '9z-rsc-bad-deploy-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const file = pathToFileURL(join(root, 'rsc-publication.json'))
+  const source = join(root, 'rsc', 'build-1')
+  const artifactDirectory = join(root, 'published')
+  const publish = () => execute(process.execPath, [publishScript, fileURLToPath(file), artifactDirectory])
+  await writeRscPublication(file, { service: 'docs', directory: 'rsc/build-1' })
+
+  for (const [moduleId, buildId] of [
+    ['other', 'build-1'],
+    ['docs', 'build-2'],
+  ]) {
+    await writeFixture(source, moduleId, buildId)
+    await assert.rejects(publish(), { stderr: /Expected an RSC artifact for docs\/build-1/u })
+  }
+  assert.deepEqual((await readdir(root)).sort(), ['rsc', 'rsc-publication.json'])
 })

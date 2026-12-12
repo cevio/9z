@@ -1,16 +1,19 @@
 import { readdir, readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { frontNavigationService, type PageResponse, type ViewSlot, type ViewTarget } from '@9z/gateway-shared'
+import { readRscPublication, rscBuildDirectory } from '@9z/rsc-shared'
 import type { HttpService } from '@ainess/http'
 import type { RscRenderStream } from '@ainess/rsc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { startRscArtifactWorker } from '@ainess/rsc/worker'
 import { mountRscHostRenderer, type RscHostPageOptions, type RscHostRenderer } from '@ainess/rsc-host'
+import { waitForSignal } from '@ainess/runtime/abort'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GatewayViewMount } from '../app.js'
 import type { HomePageInput } from './home-page.js'
+import { homeEntryId, homePublicationFile } from './home-publication.js'
 import { withViewport } from './layout.js'
-import { homeEntryId, readRscMounts } from './rsc-mounts.js'
 
 const clientPath = '/-/rsc/client'
 const assetsPath = '/-/rsc/assets'
@@ -27,10 +30,6 @@ export const pageClient = {
     },
   },
 } satisfies Pick<RscHostPageOptions, 'clientEntry' | 'importMap'>
-
-function buildKey(target: Pick<ViewTarget, 'moduleId' | 'buildId'>): string {
-  return JSON.stringify([target.moduleId, target.buildId])
-}
 
 function toRenderSlot({ target, input, context }: ViewSlot) {
   return { target, input: input ?? null, context: context ?? null }
@@ -55,6 +54,57 @@ function takePageStream(context: unknown, signal?: AbortSignal) {
   return open(signal)
 }
 
+type BuildIdentity = Pick<ViewTarget, 'moduleId' | 'buildId'>
+
+function providerBuilds(micro: Context['micro'], artifactDirectory: string, signal: AbortSignal) {
+  async function open(target: BuildIdentity) {
+    const directory = rscBuildDirectory(artifactDirectory, target)
+    const artifact = await openRscArtifact(directory, { signal }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT' || error.path !== directory) throw error
+    })
+    if (!artifact) return
+    if (artifact.manifest.moduleId !== target.moduleId || artifact.manifest.buildId !== target.buildId) {
+      throw new TypeError(`Unexpected RSC build at ${directory}`)
+    }
+    const renderer = createMicroRscRenderer(micro, {
+      service: target.moduleId,
+      timeoutMs: false,
+      firstResponseTimeoutMs: 5_000,
+      readIdleTimeoutMs: 30_000,
+    })
+    return {
+      directory: artifact.root,
+      artifact,
+      renderer: {
+        async render(request: Parameters<typeof renderer.render>[0]) {
+          return takePageStream(request.context, request.signal) ?? renderer.render(request)
+        },
+      },
+    }
+  }
+
+  // The gateway's page ownership check and the host resolver share one verified artifact.
+  const builds = new Map<string, ReturnType<typeof open>>()
+  return async function resolve(target: BuildIdentity) {
+    if (target.moduleId === frontNavigationService) return
+    const key = `${target.moduleId}/${target.buildId}`
+    const existing = builds.get(key)
+    if (existing) return existing
+    const loading = open(target).then(
+      build => {
+        if (!build) builds.delete(key)
+        return build
+      },
+      error => {
+        builds.delete(key)
+        throw error
+      },
+    )
+    builds.set(key, loading)
+    return loading
+  }
+}
+
 async function mountBrowserAssets(ctx: Context, http: Pick<HttpService, 'routeLiteral'>) {
   const files = await readdir(browserDirectory)
   for (const file of files) {
@@ -75,7 +125,7 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     readonly gatewayView: {
       readonly viewMounts: ReadonlyMap<string, GatewayViewMount>
-      supports(target: ViewTarget, service: string): boolean
+      supports(target: ViewTarget, service: string, signal?: AbortSignal): Promise<boolean>
       prepareHome(input: HomePageInput): { target: ViewTarget; openStream: OpenPageStream }
       renderStream(
         request: Parameters<RscHostRenderer['renderPage']>[0],
@@ -89,61 +139,48 @@ declare module '@deepseek-ai/cordis' {
 export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
   return {
     name: 'gateway-web',
-    inject: ['http', 'micro'],
+    inject: ['http', 'micro', 'gatewaySettings'],
     async apply(ctx: Context) {
       const { http, micro } = ctx
-      const allowed = new Map<string, { service: string; entries: ReadonlySet<string> }>()
-      const mounts = await readRscMounts()
-      const artifacts = await Promise.all(
-        mounts.map(async mount => ({ ...mount, artifact: await openRscArtifact(mount.directory) })),
-      )
-      const home = artifacts.find(
-        ({ service, artifact }) =>
-          service === frontNavigationService && artifact.manifest.moduleId === frontNavigationService,
-      )
-      if (!home?.artifact.manifest.entries.includes(homeEntryId)) {
-        throw new TypeError('Expected a mounted RSC artifact providing the Gateway homepage')
+      const { directory } = await readRscPublication(homePublicationFile, { service: frontNavigationService })
+      const home = await openRscArtifact(fileURLToPath(new URL(directory, homePublicationFile)))
+      const { manifest } = home
+      if (manifest.moduleId !== frontNavigationService || !manifest.entries.includes(homeEntryId)) {
+        throw new TypeError('Expected an RSC artifact providing the Gateway homepage')
       }
-      const homeWorker = await startRscArtifactWorker(home.artifact)
+      const homeWorker = await startRscArtifactWorker(home)
       ctx.effect(() => () => homeWorker.close())
-      const { manifest } = home.artifact
       const homeTarget = { moduleId: manifest.moduleId, buildId: manifest.buildId, entryId: homeEntryId }
-
-      const builds = artifacts.map(({ service, directory, artifact }) => {
-        const isLocal = artifact === home.artifact
-        if (!isLocal) {
-          allowed.set(buildKey(artifact.manifest), { service, entries: new Set(artifact.manifest.entries) })
-        }
-        const renderer = isLocal
-          ? homeWorker
-          : createMicroRscRenderer(micro, {
-              service,
-              timeoutMs: false,
-              firstResponseTimeoutMs: 5_000,
-              readIdleTimeoutMs: 30_000,
-            })
-        return {
-          directory,
-          artifact,
-          renderer: {
-            async render(request: Parameters<typeof renderer.render>[0]) {
-              return takePageStream(request.context, request.signal) ?? renderer.render(request)
+      const lifetime = new AbortController()
+      ctx.effect(() => () => lifetime.abort())
+      const resolve = providerBuilds(micro, ctx.gatewaySettings.initial.artifactDirectory, lifetime.signal)
+      await mountBrowserAssets(ctx, http)
+      const host = await mountRscHostRenderer(http, {
+        builds: [
+          {
+            directory: home.root,
+            artifact: home,
+            renderer: {
+              async render(request) {
+                return takePageStream(request.context, request.signal) ?? homeWorker.render(request)
+              },
             },
           },
-        }
+        ],
+        resolveBuild: resolve,
+        assetsPath,
+        signal: lifetime.signal,
       })
-      const supports = (target: ViewTarget, service: string) => {
-        const build = allowed.get(buildKey(target))
-        return build?.service === service && build.entries.has(target.entryId)
-      }
-
-      await mountBrowserAssets(ctx, http)
-      const host = await mountRscHostRenderer(http, { builds, assetsPath })
       ctx.effect(() => () => host.close())
 
       ctx.provide('gatewayView', {
         viewMounts: new Map(viewMounts.map(mount => [mount.namespace, mount])),
-        supports,
+        async supports(target, service, signal) {
+          signal?.throwIfAborted()
+          if (target.moduleId !== service) return false
+          const build = await waitForSignal(resolve(target), signal)
+          return build?.artifact.manifest.entries.includes(target.entryId) ?? false
+        },
         prepareHome(input) {
           return {
             target: homeTarget,

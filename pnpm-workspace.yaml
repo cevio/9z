@@ -16,7 +16,7 @@ minimumReleaseAgeExclude:
   - '@ainess/registry-shared@4.0.0'
   - '@ainess/rpc@4.0.0'
   - '@ainess/rsc-build@4.0.0'
-  - '@ainess/rsc-host@4.0.0'
+  - '@ainess/rsc-host@4.1.0'
   - '@ainess/rsc@4.0.0'
   - '@ainess/runtime@4.0.0'
   - '@ainess/cli@4.0.0'

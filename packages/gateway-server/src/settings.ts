@@ -1,5 +1,6 @@
-import { readConfigOptions, watchConfig, type WatchedConfig } from '@ainess/config-center-client'
-import type { z } from 'zod'
+import { isAbsolute } from 'node:path'
+import { readConfigOptions, readConfigValue, watchConfig, type WatchedConfig } from '@ainess/config-center-client'
+import { z } from 'zod'
 import { gatewayIngressSettingsSchema } from './http/ingress.js'
 
 const uploadConfig = {
@@ -17,7 +18,10 @@ const uploadConfig = {
   ],
 }
 
-type GatewaySettings = { upload: z.infer<typeof gatewayIngressSettingsSchema> }
+const artifactDirectoryPath = ['rsc', 'artifactDirectory']
+const artifactDirectorySchema = z.string().refine(isAbsolute, 'gateway.rsc.artifactDirectory must be an absolute path')
+
+type GatewaySettings = { upload: z.infer<typeof gatewayIngressSettingsSchema>; artifactDirectory: string }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -26,10 +30,11 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export const gatewaySettings = watchConfig('gatewaySettings', {
-  subscriptions: [uploadConfig],
+  subscriptions: [uploadConfig, { namespace: 'gateway', paths: [artifactDirectoryPath] }],
   parse(snapshot): GatewaySettings {
     return {
       upload: gatewayIngressSettingsSchema.parse(readConfigOptions(snapshot, uploadConfig)),
+      artifactDirectory: artifactDirectorySchema.parse(readConfigValue(snapshot, 'gateway', artifactDirectoryPath)),
     }
   },
 })

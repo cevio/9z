@@ -9,34 +9,28 @@ import { RpcError, RpcMode, RpcPeer, RpcServer, rpcPayloadLimit } from '@ainess/
 import { Context } from '@deepseek-ai/cordis'
 import {
   allowsSameOriginRequest,
-  decodeFrontNavigation,
   decodeGatewayRequest,
   decodeHomRequest,
   decodeHomResponse,
   decodeJson,
   decodeViewRequest,
   definePageController,
-  encodeFrontNavigation,
   encodeHomRequest,
   encodeHomResponse,
   encodeJson,
   encodeViewRequest,
   findPublicHOMRpc,
-  frontNavigationListMethod,
-  frontNavigationService,
   forwardScopedPage,
-  listFrontNavigation,
   namespaceSchema,
   openPublicPage,
   publicHOMControllers,
   publicHOMMethodsOperation,
-  registerFrontNavigation,
   rpcFailureStatus,
   scopedPageMethod,
   splitScopedPagePath,
 } from '../dist/index.js'
 import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath } from '../dist/paths.js'
-import type { FrontNavigation, HomRequest, ViewRequestInput } from '../dist/index.js'
+import type { HomRequest, ViewRequestInput } from '../dist/index.js'
 
 const request: ViewRequestInput = {
   namespace: 'blog',
@@ -170,34 +164,6 @@ test('view redirects accept only Set-Cookie and no-store headers', async () => {
     await assert.rejects(open({ ...redirect, headers: invalidHeaders }), { code: 'INTERNAL' })
   }
   await assert.rejects(open({ status: 400, headers }), { code: 'INTERNAL' })
-})
-
-test('navigation uses the known RPC operations and carries empty withdrawal revisions', async () => {
-  const snapshot: FrontNavigation = {
-    namespace: 'blog',
-    revision: 2,
-    entries: [
-      { id: 'article', title: '文章', path: 'posts/%2F//special', order: 2 },
-      { id: 'new', title: '精选', rsc: target },
-    ],
-  }
-  const withdrawal = { ...snapshot, revision: 3, entries: [] }
-  assert.deepEqual(decodeFrontNavigation(encodeFrontNavigation(withdrawal)), withdrawal)
-  assert.throws(() => encodeFrontNavigation({ ...snapshot, entries: [{ id: 'missing', title: '缺少目标' }] }))
-  const sent: unknown[] = []
-  const client = {
-    async request(service: string, method: string, bytes?: Uint8Array, options?: unknown) {
-      sent.push({ service, method, body: bytes && decodeJson(bytes), options })
-      return encodeJson(method === frontNavigationListMethod ? [snapshot] : null)
-    },
-  }
-  const options = { timeoutMs: 100 }
-  await registerFrontNavigation(client, withdrawal, options)
-  assert.deepEqual(await listFrontNavigation(client, options), [snapshot])
-  assert.deepEqual(sent, [
-    { service: frontNavigationService, method: 'navigation.home.publish', body: withdrawal, options },
-    { service: frontNavigationService, method: 'navigation.home.list', body: undefined, options },
-  ])
 })
 
 async function fixtures(t: TestContext, declarations: Record<string, string>) {

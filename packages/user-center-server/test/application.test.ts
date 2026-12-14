@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { createHomeApp } from '@9z/home-server'
 import { createAdminApp } from '@9z/admin-server'
 import { listAdminNavigation } from '@9z/admin-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
@@ -184,6 +185,17 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const { account, adminUsers } = users.ctx.userCenterView
   assert.equal(account.render, adminUsers.render)
   assert.deepEqual(adminUsers.target, { ...account.target, entryId: 'admin-users' })
+  async function tables() {
+    const result = await db.query(
+      'SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = $1 ORDER BY tablename',
+      [schema],
+    )
+    return result.rows.map(row => row.tablename)
+  }
+  assert.deepEqual(await tables(), ['users'])
+  const home = await createHomeApp(registry.address).start()
+  cleanup.defer(() => home.stop())
+  const initialTables = await tables()
   const admin = await createAdminApp(registry.address).start()
   cleanup.defer(() => admin.stop())
   const origin = await startTestGateway(registry.address, cleanup)
@@ -856,10 +868,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(record.nick_name, profileInput.nick_name)
   assert.notEqual(record.password_hash, 'new-password')
   assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, profileInput.bio, null])
-  const tables = await db.query('SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = $1 ORDER BY tablename', [
-    schema,
-  ])
-  assert.deepEqual(tables.rows, [{ tablename: 'users' }])
+  assert.deepEqual(await tables(), initialTables)
   assert.equal((await post('login', { email, password })).status, 401)
   assert.equal((await post('login', { email, password: 'new-password' })).status, 200)
 

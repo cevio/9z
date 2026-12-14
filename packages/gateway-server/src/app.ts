@@ -1,14 +1,11 @@
 import { maxHeaderSize } from 'node:http'
-import { frontNavigationService } from '@9z/gateway-shared'
-import { redisSubscription } from '@9z/service-start-shared'
+import { gatewayService } from '@9z/gateway-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { http } from '@ainess/http'
 import { httpListenerFromConfig } from '@ainess/http/config-center'
 import { httpControllers } from '@ainess/http/controllers'
-import { ioredisFromConfig } from '@ainess/ioredis/config-center'
 import { microListener, microWithRegistry } from '@ainess/micro'
-import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
 import type { RscHostLayout } from '@ainess/rsc-host/browser'
 import { gatewayIngress } from './http/ingress.js'
@@ -34,38 +31,16 @@ export function createGatewayApp(address: RpcAddress, options: { readonly views?
     plugins: [
       use(registry, { address }),
       use(configCenter()),
-      use(
-        microWithRegistry({
-          services: [frontNavigationService],
-          controllers: {
-            directory: controllerDirectory,
-            inject: [
-              'models',
-              'models.frontNavigation',
-              'models.frontNavigation.publish',
-              'models.frontNavigation.list',
-            ],
-          },
-        }),
-      ),
-      use(ioredisFromConfig(redisSubscription)),
+      use(microWithRegistry({ services: [gatewayService], controllers: { directory: controllerDirectory } })),
       use(http, { router: { maxParamLength: maxHeaderSize } }),
       use(preserveGatewayTarget),
-      use(models, { directory: new URL('./models/', import.meta.url) }),
       use(gatewaySettings),
       use(gatewayIngress),
       use(gatewayWeb(options.views ?? [])),
       use(
         httpControllers({
           directory: controllerDirectory,
-          inject: [
-            'micro',
-            'gatewayIngress',
-            'gatewayView',
-            'models',
-            'models.frontNavigation',
-            'models.frontNavigation.list',
-          ],
+          inject: ['micro', 'gatewayIngress', 'gatewayView'],
         }),
       ),
     ],

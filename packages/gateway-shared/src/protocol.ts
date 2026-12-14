@@ -1,4 +1,3 @@
-import type { RpcCallOptions } from '@ainess/rpc'
 import { isRscIdentifier } from '@ainess/rsc/manifest'
 import { z } from 'zod'
 
@@ -147,57 +146,4 @@ export function encodeViewRequest(request: ViewRequestInput) {
   return viewRequestCodec.encode({ ...request, kind: 'view' })
 }
 
-export const frontNavigationService = 'gateway'
-export const frontNavigationPublishMethod = 'navigation.home.publish'
-export const frontNavigationListMethod = 'navigation.home.list'
-
-function isRelativePath(path: string): boolean {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject ASCII controls and whitespace in URL paths.
-  if (/^(?:\/\/|[A-Za-z][A-Za-z0-9+.-]*:)|[\\\u0000-\u0020\u007f]/u.test(path)) return false
-  const [pathname] = path.split(/[?#]/u, 1)
-  return !pathname.split('/').some(part => /^\.{1,2}$/u.test(part.replace(/%2e/giu, '.')))
-}
-
-const navigationEntry = z
-  .strictObject({
-    id: z.string().min(1),
-    title: z.string().min(1),
-    path: z.string().min(1).refine(isRelativePath, 'Expected a namespace-relative path').optional(),
-    order: z.number().optional(),
-    rsc: viewTargetSchema.optional(),
-  })
-  .refine(entry => entry.path !== undefined || entry.rsc !== undefined, 'Expected a path or an RSC target')
-
-export const frontNavigationSchema = z.strictObject({
-  namespace: namespaceSchema,
-  revision: z.number().int().nonnegative(),
-  entries: z.array(navigationEntry),
-})
-export type FrontNavigationEntry = z.infer<typeof navigationEntry>
-export type FrontNavigation = z.infer<typeof frontNavigationSchema>
-export const { encode: encodeFrontNavigation, decode: decodeFrontNavigation } = codec(frontNavigationSchema)
-export const { decode: decodeFrontNavigationList } = codec(z.array(frontNavigationSchema))
-
-type CallOptions = Pick<RpcCallOptions, 'signal' | 'timeoutMs'>
-interface MicroRequest {
-  request(service: string, method: string, data?: Uint8Array, options?: CallOptions): Promise<Uint8Array>
-}
-
-export async function registerFrontNavigation(
-  micro: MicroRequest,
-  contribution: FrontNavigation,
-  options?: CallOptions,
-): Promise<void> {
-  await micro.request(
-    frontNavigationService,
-    frontNavigationPublishMethod,
-    encodeFrontNavigation(contribution),
-    options,
-  )
-}
-
-export async function listFrontNavigation(micro: MicroRequest, options?: CallOptions): Promise<FrontNavigation[]> {
-  return decodeFrontNavigationList(
-    await micro.request(frontNavigationService, frontNavigationListMethod, undefined, options),
-  )
-}
+export const gatewayService = 'gateway'

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { adminNavigationService, adminOverviewPath } from '@9z/admin-shared'
-import { registerFrontNavigation, type FrontNavigation } from '@9z/gateway-shared'
+import { registerFrontNavigation, type FrontNavigation } from '@9z/home-shared'
 import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { controlOverviewTitle } from './control-shell.service.js'

@@ -19,6 +19,23 @@ export const redisSubscription = {
   paths: [['host'], ['port'], ['path'], ['startupNodes'], ['clusterOptions'], ['password']],
 } as const
 
+export const typeormSubscription = {
+  namespace: 'typeorm',
+  paths: [
+    ['type'],
+    ['host'],
+    ['port'],
+    ['username'],
+    ['password'],
+    ['database'],
+    ['url'],
+    ['schema'],
+    ['ssl'],
+    ['synchronize'],
+    ['installExtensions'],
+  ],
+} as const
+
 export function registryAddressFromEnv(env: NodeJS.ProcessEnv = process.env) {
   return {
     host: env.REGISTRY_HOST ?? '127.0.0.1',

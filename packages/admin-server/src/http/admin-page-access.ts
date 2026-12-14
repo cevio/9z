@@ -20,11 +20,17 @@ export function redirectToAdminSignIn(requestTarget: string): DeniedPageResponse
 
 export function adminPageAccess({ micro }: Context) {
   return async ({ data, signal }: PageCall): Promise<DeniedPageResponse | undefined> => {
-    const cookie = joinCookieHeaders(data.headers.cookie)
-    const userId = cookie ? await verifyIdentity(micro, cookie, signal) : undefined
-    if (!userId) return redirectToAdminSignIn(data.requestTarget)
-    if (!(await getUserAdminStatus(micro, userId, { signal }))) return { status: 403 }
+    const denied = await adminAccess(micro, data.headers.cookie, signal)
+    if (denied === 401) return redirectToAdminSignIn(data.requestTarget)
+    if (denied) return { status: denied }
   }
+}
+
+export async function adminAccess(micro: Context['micro'], cookies: string[] | undefined, signal: AbortSignal) {
+  const cookie = joinCookieHeaders(cookies)
+  const userId = cookie ? await verifyIdentity(micro, cookie, signal) : undefined
+  if (!userId) return 401
+  if (!(await getUserAdminStatus(micro, userId, { signal }))) return 403
 }
 
 async function verifyIdentity(micro: Context['micro'], cookie: string, signal: AbortSignal) {

@@ -6,4 +6,6 @@
 
 应用配置使用 `registryAddressFromEnv()` 读取 `REGISTRY_HOST` 和 `REGISTRY_PORT`，默认地址为 `127.0.0.1:9900`。各服务仍拥有自身 Commander 命令和应用配置入口。
 
-各服务把 `redisSubscription` 传给 `ioredisFromConfig()`，统一订阅 `redis` 命名空间的单节点、Unix socket 和集群连接字段。Redis 客户端的装配和生命周期仍由各服务的 Ainess 插件管理。
+使用 PostgreSQL 的服务将 `typeormSubscription` 传给 `typeormFromConfig()`，共享 `typeorm.config.yaml` 的连接与同步选项。各服务自行声明实体和驱动。
+
+使用 Redis 的服务把 `redisSubscription` 传给 `ioredisFromConfig()`，统一订阅 `redis` 命名空间的单节点、Unix socket 和集群连接字段。Redis 客户端的装配和生命周期仍由各服务的 Ainess 插件管理。

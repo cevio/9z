@@ -66,6 +66,7 @@
     "@9z/admin-server": "workspace:*",
     "@9z/auth-center-server": "workspace:*",
     "@9z/gateway-server": "workspace:*",
+    "@9z/home-server": "workspace:*",
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",
     "@ainess/rsc-build": "4.0.3",

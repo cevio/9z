@@ -1,4 +1,9 @@
 @import "@9z/ui-shared/tailwind.css";
 
 @source "./layout.ts";
-@source "./home-page.ts";
+@source "./home-page.tsx";
+@source "./home-navigation.tsx";
+
+body:has(#home-navigation) {
+  margin: 0;
+}

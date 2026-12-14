@@ -42,6 +42,7 @@
     "@9z/admin-shared": "workspace:*",
     "@9z/auth-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/home-shared": "workspace:*",
     "@9z/rsc-shared": "workspace:*",
     "@9z/service-start-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",

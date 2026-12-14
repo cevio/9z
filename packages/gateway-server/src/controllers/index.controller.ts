@@ -1,5 +1,6 @@
 import { getHttpRequestSignal } from '@ainess/http/request-signal'
 import type { HttpControllerModule } from '@ainess/http/controllers'
+import { rpcHttpError } from '../http/http-error.js'
 import { homeLayout } from '../views/layout.js'
 import { pageClient } from '../views/rsc-host.js'
 import homepage from './index.rsc.js'
@@ -11,8 +12,16 @@ const index: HttpControllerModule = ctx => {
     middlewares: [
       async request => {
         if (request.originalUrl.split('?', 1)[0] !== '/') return
-        const response = await render({ signal: getHttpRequestSignal() })
-        await ctx.gatewayView.renderStream(request, response, { ...pageClient, path: '/', layout: homeLayout })
+        const signal = getHttpRequestSignal()
+        try {
+          const response = await render({ signal })
+          await ctx.gatewayView.renderStream(request, response, { ...pageClient, path: '/', layout: homeLayout })
+        } catch (error) {
+          if (signal?.aborted) return
+          const failure = rpcHttpError(error)
+          if (!failure) throw error
+          request.status = failure.status
+        }
       },
     ],
   }

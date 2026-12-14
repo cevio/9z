@@ -1,0 +1,56 @@
+{
+  "name": "@9z/home-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24.11.0"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/app.d.ts",
+    "dist/{controllers,entities,models,services}/**/*.js"
+  ],
+  "bin": {
+    "home-server": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/app.d.ts",
+      "default": "./dist/app.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts",
+    "prepack": "node -e \"for (const entry of Object.values(require('./package.json').exports)) for (const target of Object.values(entry)) require('node:fs').accessSync(target)\"",
+    "start": "node -- ./dist/cli.js"
+  },
+  "dependencies": {
+    "@9z/gateway-shared": "workspace:*",
+    "@9z/service-start-shared": "workspace:*",
+    "@ainess/cli": "4.0.0",
+    "@ainess/config-center-client": "4.0.0",
+    "@ainess/framework": "4.0.0",
+    "@ainess/ioredis": "4.0.0",
+    "@ainess/micro": "4.0.0",
+    "@ainess/model": "4.0.2",
+    "@ainess/registry-client": "4.0.0",
+    "@ainess/rpc": "4.0.0",
+    "@ainess/typeorm": "4.0.0",
+    "@deepseek-ai/cordis": "4.1.0",
+    "ioredis": "6.1.1",
+    "pg": "8.23.1",
+    "typeorm": "1.1.4",
+    "zod": "4.6.7",
+    "@9z/home-shared": "workspace:*",
+    "@ainess/runtime": "4.0.0"
+  },
+  "devDependencies": {
+    "@ainess/config-center-server": "4.0.0",
+    "@ainess/registry-server": "4.0.0",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1"
+  }
+}

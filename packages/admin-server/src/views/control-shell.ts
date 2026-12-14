@@ -31,11 +31,3 @@ export function ControlShell({
     children,
   })
 }
-
-export default function ControlOverview({
-  input,
-}: {
-  input: Pick<ControlShellProps, 'account' | 'navigation'>
-}): ReactElement {
-  return h(ControlShell, input)
-}

@@ -3,6 +3,14 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-home:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --color-site-mark: #ef5725;
+  --color-site-current: #f4602a;
+  --text-site-name: 1.65rem;
+  --text-home-heading: 1.56rem;
+  --text-home-heading-sm: 1.375rem;
+  --text-home-copy-sm: 0.975rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);

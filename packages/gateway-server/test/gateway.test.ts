@@ -10,6 +10,16 @@ import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
+import { createHomeApp } from '@9z/home-server'
+import {
+  homeService,
+  frontNavigationListMethod,
+  getHomeLayout,
+  listFrontNavigation,
+  registerFrontNavigation,
+  homeResolveMethod,
+} from '@9z/home-shared'
+import pg from 'pg'
 import { registerAdminNavigation } from '@9z/admin-shared'
 import {
   decodeGatewayRequest,
@@ -17,17 +27,12 @@ import {
   encodeHomResponse,
   encodeJson,
   encodeViewRequest,
-  frontNavigationListMethod,
-  frontNavigationService,
-  listFrontNavigation,
   publicHOMMethodsOperation,
-  registerFrontNavigation,
   scopedPageMethod,
   type ViewTarget,
 } from '@9z/gateway-shared'
 import { loadPublishedRscBuild } from '@9z/rsc-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
-import type {} from '@ainess/ioredis'
 import { listenMicro } from '@ainess/micro'
 import { RegistryClient } from '@ainess/registry-client'
 import { RegistryServer } from '@ainess/registry-server'
@@ -36,7 +41,7 @@ import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createRscRpcMethod } from '@ainess/rsc/micro'
 import { startRscArtifactWorker } from '@ainess/rsc/worker'
 import { buildRscModule } from '@ainess/rsc-build'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
 import { createElement } from 'react'
 import { createGatewayApp } from '../dist/app.js'
 import type {} from '../dist/views/rsc-host.js'
@@ -82,45 +87,13 @@ test('Gateway file Controllers declare only the canonical View and HOM routes', 
   }
 })
 
-test('Gateway shares navigation, preserves View targets, and serves the built Control console', async t => {
+const databaseUrl = process.env.HOME_PG_TEST_URL
+test('Gateway preserves View targets and integrates with Home and Control', async t => {
   const directory = await mkdtemp(join(tmpdir(), '9z-gateway-'))
   const cleanup: (() => Promise<unknown>)[] = [() => rm(directory, { force: true, recursive: true })]
   t.after(async () => {
     for (const close of cleanup.reverse()) await close()
   })
-  const socket = join(directory, 'redis.sock')
-  const password = randomUUID()
-  const redis = spawn(
-    'redis-server',
-    ['--port', '0', '--unixsocket', socket, '--save', '', '--requirepass', password],
-    {
-      stdio: 'ignore',
-    },
-  )
-  try {
-    await once(redis, 'spawn')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    t.skip('redis-server is required for this runtime test')
-    return
-  }
-  cleanup.push(async () => {
-    if (redis.exitCode !== null) return
-    const exited = once(redis, 'exit')
-    redis.kill()
-    await exited
-  })
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (
-      await access(socket).then(
-        () => true,
-        () => false,
-      )
-    )
-      break
-    await delay(20)
-  }
-
   const registry = await RegistryServer.listen({ host, port: 0 })
   cleanup.push(() => registry.close())
   const configDirectory = join(directory, 'config')
@@ -131,7 +104,51 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     rsc: { artifactDirectory },
   }
   await writeFile(join(configDirectory, 'gateway.config.yaml'), JSON.stringify(config))
-  await writeFile(join(configDirectory, 'redis.config.yaml'), JSON.stringify({ path: socket, password }))
+  if (databaseUrl) {
+    const socket = join(directory, 'redis.sock')
+    const password = randomUUID()
+    const redis = spawn(
+      'redis-server',
+      ['--port', '0', '--unixsocket', socket, '--save', '', '--requirepass', password],
+      {
+        stdio: 'ignore',
+      },
+    )
+    try {
+      await once(redis, 'spawn')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      throw new Error('redis-server is required for Home integration', { cause: error })
+    }
+    cleanup.push(async () => {
+      if (redis.exitCode !== null) return
+      const exited = once(redis, 'exit')
+      redis.kill()
+      await exited
+    })
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (
+        await access(socket).then(
+          () => true,
+          () => false,
+        )
+      )
+        break
+      await delay(20)
+    }
+
+    await writeFile(join(configDirectory, 'redis.config.yaml'), JSON.stringify({ path: socket, password }))
+    const schema = `gateway_${randomUUID().replaceAll('-', '')}`
+    const db = new pg.Client({ connectionString: databaseUrl })
+    await db.connect()
+    cleanup.push(() => db.end())
+    await db.query(`CREATE SCHEMA "${schema}"`)
+    cleanup.push(() => db.query(`DROP SCHEMA "${schema}" CASCADE`))
+    await writeFile(
+      join(configDirectory, 'typeorm.config.yaml'),
+      JSON.stringify({ url: databaseUrl, schema, synchronize: true }),
+    )
+  }
   const center = await ConfigCenterServer.listen({
     directory: configDirectory,
     registry: registry.address,
@@ -262,9 +279,8 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.equal(peers.length, 2)
   assert.ok(peers.every(peer => peer.host && peer.port > 0))
   const origin = `http://${host}:${second.ctx.http.address()?.port}`
-  const initialHome = await fetch(origin)
-  assert.equal(initialHome.status, 200, 'The homepage is ready as soon as Gateway starts')
-  await initialHome.text()
+  await expectNativeError(await fetch(origin), 503)
+  assert.equal((await fetch(`${origin}/blog/stream-check`)).status, 403)
   assert.deepEqual(await readdir(artifactDirectory), [])
 
   await t.test('serves a new page provider and an upgraded build without restarting Gateway', async probe => {
@@ -429,59 +445,6 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     assert.ok(direct.length)
     assert.equal(internalCalls, 1)
   })
-
-  await t.test('serves Homepage HEAD without starting the renderer', async probe => {
-    const sendToWorker = probe.mock.method(Worker.prototype, 'postMessage')
-    const response = await fetch(origin, { method: 'HEAD' })
-    assert.equal(response.status, 200)
-    assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
-    assert.equal(await response.text(), '')
-    assert.equal(sendToWorker.mock.calls.filter(call => call.arguments[0]?.kind === 'render').length, 0)
-  })
-
-  const declaration = {
-    namespace: 'blog',
-    revision: 7,
-    entries: [
-      { id: 'posts', title: ' posts ', path: 'posts' },
-      { id: 'root', title: 'Old root', path: '/' },
-      { id: 'tab', title: 'Old tab', path: '?tab=a' },
-      { id: 'anchor', title: 'Old anchor', path: '/#top' },
-    ],
-  }
-  await registerFrontNavigation(first.ctx.micro, declaration)
-  await registerFrontNavigation(second.ctx.micro, declaration)
-  await assert.rejects(registerFrontNavigation(second.ctx.micro, { ...declaration, revision: 6 }))
-  assert.deepEqual(await listFrontNavigation(second.ctx.micro), [declaration])
-  await t.test('calls homepage navigation by its plain Micro name and keeps it off HTTP', async () => {
-    assert.equal(frontNavigationListMethod, 'navigation.home.list')
-    await assert.rejects(
-      second.ctx.micro.request(frontNavigationService, frontNavigationListMethod, new Uint8Array([1])),
-      { code: 'INVALID_ARGUMENT' },
-    )
-    for (const prefix of ['', '/-']) {
-      const response = await fetch(`${origin}${prefix}/gateway/navigation/home/list`)
-      assert.equal(response.status, 404, prefix || '/')
-      await response.text()
-    }
-  })
-  const home = await fetch(origin)
-  const homeHtml = await home.text()
-  assert.equal(home.status, 200, homeHtml.slice(0, 800))
-  const homepageNavigation = await fetch(origin, { headers: { Accept: 'application/vnd.ainess.rsc-navigation.v1' } })
-  assert.equal(homepageNavigation.status, 200)
-  assert.match(await homepageNavigation.text(), /"id":"home-navigation"/u)
-  const viewport = /<meta\b[^>]*\bname="viewport"[^>]*\bcontent="width=device-width, initial-scale=1"[^>]*>/u
-  assert.match(homeHtml, viewport)
-  const postsLink = homeHtml.match(/<a\b[^>]*\bhref="\/blog\/posts"[^>]*>/u)?.[0] ?? ''
-  assert.match(postsLink, /data-slot="button-link"/u)
-  assert.doesNotMatch(postsLink, /role="button"/u)
-  assert.doesNotMatch(homeHtml, /href="\/blog\/[?#"]/u)
-  assert.match(homeHtml, /<link\b[^>]*href="\/-\/rsc\/client\/home\.css"/u)
-  const homeStyle = await fetch(`${origin}/-/rsc/client/home.css`)
-  assert.equal(homeStyle.status, 200)
-  assert.match(homeStyle.headers.get('content-type') ?? '', /^text\/css(?:;|$)/u)
-  assert.match(await homeStyle.text(), /data-ui-theme/u)
 
   const target = '/blog/posts?tag=x&tag=y'
   const page = await fetch(origin + target)
@@ -658,6 +621,72 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.equal(invalid.status, 400)
   assert.equal(invalid.headers.get('location'), null)
 
+  if (!databaseUrl) {
+    await t.test('Home and Control integration', { skip: 'Set HOME_PG_TEST_URL to run with PostgreSQL' }, () => {})
+    return
+  }
+  const homeApp = await createHomeApp(registry.address).start()
+  cleanup.push(() => homeApp.stop())
+  const initialHome = await fetch(origin)
+  assert.equal(initialHome.status, 200, 'Gateway picks up Home after registration')
+  const initialHtml = await initialHome.text()
+  assert.match(initialHtml, /id="home-navigation"/u)
+  assert.doesNotMatch(initialHtml, /最新文章|海岸慢车|开源项目|去登录|搜索本站|添加内容/u)
+
+  await t.test('serves Homepage HEAD without starting the renderer', async probe => {
+    const sendToWorker = probe.mock.method(Worker.prototype, 'postMessage')
+    const response = await fetch(origin, { method: 'HEAD' })
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
+    assert.equal(await response.text(), '')
+    assert.equal(sendToWorker.mock.calls.filter(call => call.arguments[0]?.kind === 'render').length, 0)
+  })
+
+  const declaration = {
+    namespace: 'blog',
+    revision: 7,
+    entries: [
+      { id: 'posts', title: ' posts ', path: 'posts' },
+      { id: 'root', title: 'Old root', path: '/' },
+      { id: 'tab', title: 'Old tab', path: '?tab=a' },
+      { id: 'anchor', title: 'Old anchor', path: '/#top' },
+    ],
+  }
+  await registerFrontNavigation(first.ctx.micro, declaration)
+  await registerFrontNavigation(second.ctx.micro, declaration)
+  await assert.rejects(registerFrontNavigation(second.ctx.micro, { ...declaration, revision: 6 }))
+  assert.deepEqual(await listFrontNavigation(second.ctx.micro), [declaration])
+  await t.test('Home exclusively receives navigation by Micro and keeps it off HTTP', async () => {
+    assert.equal(homeService, 'home')
+    await assert.rejects(second.ctx.micro.request('gateway', frontNavigationListMethod), { code: 'NOT_FOUND' })
+    assert.equal(frontNavigationListMethod, 'navigation.home.list')
+    await assert.rejects(second.ctx.micro.request(homeService, frontNavigationListMethod, new Uint8Array([1])), {
+      code: 'INVALID_ARGUMENT',
+    })
+    for (const prefix of ['', '/-']) {
+      const response = await fetch(`${origin}${prefix}/home/navigation/home/list`)
+      assert.equal(response.status, 404, prefix || '/')
+      await response.text()
+    }
+  })
+  const home = await fetch(origin)
+  const homeHtml = await home.text()
+  assert.equal(home.status, 200, homeHtml.slice(0, 800))
+  const homepageNavigation = await fetch(origin, { headers: { Accept: 'application/vnd.ainess.rsc-navigation.v1' } })
+  assert.equal(homepageNavigation.status, 200)
+  assert.match(await homepageNavigation.text(), /"id":"home-navigation"/u)
+  const viewport = /<meta\b[^>]*\bname="viewport"[^>]*\bcontent="width=device-width, initial-scale=1"[^>]*>/u
+  assert.match(homeHtml, viewport)
+  const postsLink = homeHtml.match(/<a\b[^>]*\bhref="\/blog\/posts"[^>]*>/u)?.[0] ?? ''
+  assert.match(postsLink, /data-slot="button-link"/u)
+  assert.doesNotMatch(postsLink, /role="button"/u)
+  assert.doesNotMatch(homeHtml, /href="\/blog\/[?#"]/u)
+  assert.match(homeHtml, /<link\b[^>]*href="\/-\/rsc\/client\/home\.css"/u)
+  const homeStyle = await fetch(`${origin}/-/rsc/client/home.css`)
+  assert.equal(homeStyle.status, 200)
+  assert.match(homeStyle.headers.get('content-type') ?? '', /^text\/css(?:;|$)/u)
+  assert.match(await homeStyle.text(), /data-ui-theme/u)
+
   await registerFrontNavigation(first.ctx.micro, { ...declaration, revision: 8, entries: [] })
   await assert.rejects(registerFrontNavigation(second.ctx.micro, declaration))
   assert.deepEqual(await listFrontNavigation(first.ctx.micro), [{ ...declaration, revision: 8, entries: [] }])
@@ -669,33 +698,6 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   const homeWithReservedNamespace = await fetch(origin)
   assert.equal(homeWithReservedNamespace.status, 200)
   assert.doesNotMatch(await homeWithReservedNamespace.text(), /href="\/-\/overview"/u)
-
-  await t.test('publishes, retries and rejects stale revisions with Redis numeric strings', async probe => {
-    for (const { ctx } of [first, second]) {
-      const redis = ctx.ioredis
-      const evaluate = redis.eval
-      const mapNumericReply = (async (...args: unknown[]) => {
-        const reply: unknown = await Reflect.apply(evaluate, redis, args)
-        return typeof reply === 'number' ? String(reply) : reply
-      }) as typeof evaluate
-      probe.mock.method(redis, 'eval', mapNumericReply)
-    }
-    const snapshot = {
-      namespace: 'numeric-redis-reply',
-      revision: 2,
-      entries: [{ id: 'entry', title: 'Numeric Redis reply', path: 'posts' }],
-    }
-    await registerFrontNavigation(first.ctx.micro, snapshot)
-    await registerFrontNavigation(second.ctx.micro, snapshot)
-    await assert.rejects(registerFrontNavigation(first.ctx.micro, { ...snapshot, revision: 1 }), {
-      code: 'INVALID_ARGUMENT',
-    })
-    const snapshots = await listFrontNavigation(second.ctx.micro)
-    assert.deepEqual(
-      snapshots.find(item => item.namespace === snapshot.namespace),
-      snapshot,
-    )
-  })
 
   const adminUserId = randomUUID()
   let role = true
@@ -787,6 +789,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   })
 
   const overviewPath = '/control/overview'
+  const navigationMediaType = 'application/vnd.ainess.rsc-navigation.v1'
   const adminHeaders = { cookie: 'test=session' }
   const deadline = Date.now() + 5_000
   let published = false
@@ -801,7 +804,39 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.equal(homeWithControl.status, 200)
   assert.match(await homeWithControl.text(), /href="\/control\/overview"/u)
 
-  await t.test('composes a published RSC fragment and renders only the selected slot on refresh', async probe => {
+  const saveLayout = (body: unknown, headers: Record<string, string> = adminHeaders) =>
+    fetch(`${origin}/-/control/overview`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    })
+  const empty = { title: '个人网站', footer: '', revision: 0, blocks: [] }
+  await t.test('only a current administrator can change the homepage through Control', async () => {
+    assert.deepEqual(await getHomeLayout(first.ctx.micro), empty)
+    assert.equal((await saveLayout(empty, {})).status, 401)
+    role = false
+    try {
+      assert.equal((await saveLayout(empty)).status, 403)
+    } finally {
+      role = true
+    }
+    assert.equal((await saveLayout(empty, { ...adminHeaders, origin: 'https://other.example' })).status, 403)
+    assert.equal((await fetch(`${origin}/-/control/overview`, { headers: adminHeaders })).status, 405)
+    for (const method of ['layout', 'save']) {
+      assert.equal((await fetch(`${origin}/-/home/navigation/home/${method}`)).status, 404)
+    }
+    for (const block of [
+      { kind: 'link', text: 'test', href: 'javascript:alert(1)' },
+      { kind: 'image', src: 'data:text/html,test', alt: 'demo' },
+      { kind: 'rsc', namespace: 'control', id: 'control' },
+      { kind: 'rsc', namespace: 'blog', id: 'future' },
+    ]) {
+      assert.equal((await saveLayout({ ...empty, blocks: [block] })).status, 400)
+    }
+    assert.deepEqual(await getHomeLayout(second.ctx.micro), empty)
+  })
+
+  await t.test('only selected contributions render, in the saved order and at their current build', async probe => {
     const manifest = await publishFixture(
       new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
       artifactDirectory,
@@ -824,6 +859,41 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     }
     await registerFrontNavigation(second.ctx.micro, snapshot)
     try {
+      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
+      const view = await (
+        await fetch(origin + overviewPath, {
+          headers: { ...adminHeaders, Accept: navigationMediaType },
+        })
+      ).text()
+      assert.match(view, /首页区块/u)
+      const ref = { kind: 'rsc', namespace: snapshot.namespace, id: 'fragment' }
+      const layout = {
+        revision: 0,
+        title: '编辑后的站名',
+        footer: '页脚落款',
+        blocks: [
+          { kind: 'heading', text: '自有标题' },
+          ref,
+          { kind: 'paragraph', text: '内容 <script>test</script>' },
+          { kind: 'image', src: 'https://example.com/image.png', alt: '示意图片' },
+          { kind: 'link', text: '站内链接', href: '/control/overview' },
+        ],
+      }
+      for (const extra of [{ title: '覆盖服务' }, { input: {} }, { rsc: snapshot.entries[0].rsc }]) {
+        assert.equal((await saveLayout({ ...layout, blocks: [{ ...ref, ...extra }] })).status, 400)
+      }
+      const saves = await Promise.all([saveLayout(layout), saveLayout(layout)])
+      assert.deepEqual(saves.map(item => item.status).sort(), [200, 409])
+      assert.deepEqual(await saves.find(item => item.ok)?.json(), { revision: 1 })
+      assert.deepEqual(await getHomeLayout(first.ctx.micro), { ...layout, revision: 1 })
+      const otherOrigin = `http://${host}:${first.ctx.http.address()?.port}`
+      const copy = await (await fetch(otherOrigin)).text()
+      assert.match(copy, /编辑后的站名/u)
+      assert.doesNotMatch(copy, /<script>test<\/script>/u)
+      for (const text of ['自有标题', '首页服务区块', '内容 ', '示意图片', '站内链接', '页脚落款']) {
+        assert.ok(copy.includes(text), text)
+      }
+      assert.equal((await saveLayout({ ...layout, revision: 1, blocks: [ref] })).status, 200)
       const response = await fetch(origin)
       assert.equal(response.status, 200)
       const body = await response.text()
@@ -837,8 +907,21 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
       assert.equal(refresh.status, 200)
       assert.match(await refresh.text(), /首页服务区块/u)
       assert.equal(sendToWorker.mock.calls.filter(call => call.arguments[0]?.kind === 'render').length, 0)
-    } finally {
       await registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 2, entries: [] })
+      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
+      assert.equal((await saveLayout({ ...layout, revision: 2, blocks: [ref] })).status, 200)
+      await registerFrontNavigation(second.ctx.micro, {
+        ...snapshot,
+        revision: 3,
+        entries: [{ ...snapshot.entries[1], id: 'fragment' }],
+      })
+      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
+      await registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 4 })
+      assert.match(await (await fetch(origin)).text(), /首页服务区块/u)
+      assert.equal((await saveLayout({ ...empty, revision: 3 })).status, 200)
+      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块|页脚落款/u)
+    } finally {
+      await registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 5, entries: [] })
     }
   })
 
@@ -913,12 +996,11 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.doesNotMatch(overviewLink[0], /\sdata-active=/u)
   assert.match(overviewHtml, /<[^>]+\bdata-slot="breadcrumb-page"[^>]*>总览<\//u)
   assert.match(overviewHtml, /<main\b[^>]*data-slot="sidebar-inset"/u)
-  assert.match(overviewHtml, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
+  assert.match(overviewHtml, /首页编排/u)
   assert.match(overviewHtml, /<link\b[^>]*\bdata-ainess-rsc-style\b[^>]*\bhref="\/-\/rsc\/assets\/control\//u)
   const clientEntry = '/-/rsc/client/entry.js'
   assert.ok(overviewHtml.includes(`<script type="module" src="${clientEntry}"`))
 
-  const navigationMediaType = 'application/vnd.ainess.rsc-navigation.v1'
   const flight = await fetch(origin + overviewPath, { headers: { ...adminHeaders, Accept: navigationMediaType } })
   assert.equal(flight.status, 200)
   assert.equal(flight.headers.get('cache-control'), 'no-store')
@@ -928,50 +1010,231 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.match(navigation, /"ControlLayout"/u)
   assert.match(navigation, /"overview":"\/control\/overview"/u)
 
-  await t.test('click, back and forward use Flight in the original document', async probe => {
+  await t.test('browser navigation and homepage editing', async probe => {
     const browser = await chromium.launch({ channel: 'chrome' }).catch(error => {
       if (!error.message.includes("Chromium distribution 'chrome' is not found")) throw error
       probe.skip('Google Chrome is required for browser navigation')
     })
     if (!browser) return
     probe.after(() => browser.close())
-    const page = await browser.newPage()
-    await page.context().addCookies([{ name: 'test', value: 'session', url: origin }])
-    const scripts: string[] = []
-    page.on('request', request => {
-      if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname)
-    })
-    await page.goto(origin, { waitUntil: 'networkidle' })
-    const gatewayScripts = () => scripts.filter(path => path.startsWith('/-/rsc/client/')).sort()
-    const homeScripts = [clientEntry, '/-/rsc/client/jsx-runtime.js', '/-/rsc/client/runtime.js']
-    assert.deepEqual(gatewayScripts(), homeScripts)
-    const documents: string[] = []
-    const flights: string[] = []
-    page.on('response', response => {
-      if (response.request().isNavigationRequest()) documents.push(response.url())
-      if (response.headers()['content-type']?.startsWith(navigationMediaType)) flights.push(response.url())
+    const errors: string[] = []
+    const cookie = { name: 'test', value: 'session', url: origin }
+    await probe.test('the homepage frame keeps the published navigation accessible at both widths', async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([cookie])
+      await page.goto(origin, { waitUntil: 'networkidle' })
+      const header = page.locator('header')
+      const menu = page.getByRole('button', { name: '导航菜单' })
+      const navigation = page.locator('#home-navigation')
+      const desktopLinks = await navigation
+        .getByRole('link')
+        .evaluateAll(links => links.map(a => a.getAttribute('href')))
+      assert.deepEqual(desktopLinks, ['/', overviewPath])
+      assert.deepEqual(await header.boundingBox(), { x: 200, y: 0, width: 1040, height: 92 })
+      assert.ok(await menu.isHidden())
+      const current = navigation.locator('[aria-current="page"] span')
+      assert.equal(await current.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 96, 42)')
+      assert.equal(await page.locator('main').textContent(), '')
+      assert.equal(await page.locator('footer a').getAttribute('href'), '#top')
+      assert.ok(await page.locator('header#top').isVisible())
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert.deepEqual(await header.boundingBox(), { x: 18, y: 0, width: 354, height: 76 })
+      assert.ok(await navigation.getByRole('link', { name: '首页' }).isHidden())
+      await menu.press('Enter')
+      const sheet = page.getByRole('dialog', { name: '站点导航' })
+      await sheet.waitFor()
+      assert.deepEqual(
+        await sheet.getByRole('link').evaluateAll(links => links.map(a => a.getAttribute('href'))),
+        desktopLinks,
+      )
+      await page.keyboard.press('Escape')
+      await sheet.waitFor({ state: 'hidden' })
+      assert.ok(await menu.evaluate(el => el === document.activeElement))
+      await menu.click()
+      await sheet.getByRole('link', { name: '后台管理' }).click()
+      await page.locator('[data-site-layout="control"]').waitFor()
+      await page.goBack()
+      await menu.waitFor()
+      assert.ok(await sheet.isHidden())
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.close()
     })
 
-    const overviewLink = page.locator(`#home-navigation a[href="${overviewPath}"]`)
-    const consolePage = page.locator('[data-site-layout="control"]')
-    await overviewLink.click()
-    await consolePage.waitFor()
-    assert.equal(page.url(), origin + overviewPath)
-    await page.goBack()
-    await overviewLink.waitFor()
-    await page.goForward()
-    await consolePage.waitFor()
-    assert.deepEqual(documents, [])
-    assert.deepEqual(flights, [origin + overviewPath, `${origin}/`, origin + overviewPath])
-    assert.deepEqual(gatewayScripts(), [...homeScripts, '/-/rsc/client/react.js', '/-/rsc/client/react-dom.js'].sort())
-    for (const path of scripts) assert.match(path, /\.js$/u)
+    await probe.test('click, back and forward use Flight in the original document', async () => {
+      const page = await browser.newPage()
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([cookie])
+      const scripts: string[] = []
+      page.on('request', request => {
+        if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname)
+      })
+      await page.goto(origin, { waitUntil: 'networkidle' })
+      const gatewayScripts = () => scripts.filter(path => path.startsWith('/-/rsc/client/')).sort()
+      const homeScripts = [
+        clientEntry,
+        '/-/rsc/client/jsx-runtime.js',
+        '/-/rsc/client/react-dom.js',
+        '/-/rsc/client/react.js',
+        '/-/rsc/client/runtime.js',
+      ]
+      assert.deepEqual(gatewayScripts(), homeScripts)
+      const documents: string[] = []
+      const flights: string[] = []
+      page.on('response', response => {
+        if (response.request().isNavigationRequest()) documents.push(response.url())
+        if (response.headers()['content-type']?.startsWith(navigationMediaType)) flights.push(response.url())
+      })
 
-    await page.goBack()
-    await overviewLink.waitFor()
-    await page.context().clearCookies()
-    await overviewLink.click()
-    await page.waitForURL('**/auth-center/start?*')
-    assert.equal(new URL(page.url()).searchParams.get('returnTo'), overviewPath)
+      const overviewLink = page.locator(`#home-navigation a[href="${overviewPath}"]`)
+      const consolePage = page.locator('[data-site-layout="control"]')
+      await overviewLink.click()
+      await consolePage.waitFor()
+      assert.equal(page.url(), origin + overviewPath)
+      await page.goBack()
+      await overviewLink.waitFor()
+      await page.goForward()
+      await consolePage.waitFor()
+      assert.deepEqual(documents, [])
+      assert.deepEqual(flights, [origin + overviewPath, `${origin}/`, origin + overviewPath])
+      assert.deepEqual(gatewayScripts(), homeScripts)
+      for (const path of scripts) assert.match(path, /\.js$/u)
+      await page.getByRole('button', { name: '添加内容', exact: true }).click()
+      await page.getByText('暂无服务发布的区块').waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+      await page.goBack()
+      await overviewLink.waitFor()
+      await page.context().clearCookies()
+      await overviewLink.click()
+      await page.waitForURL('**/auth-center/start?*')
+      assert.equal(new URL(page.url()).searchParams.get('returnTo'), overviewPath)
+      await page.close()
+    })
+
+    await probe.test('edits native blocks, arranges a read-only service, previews and saves', async editor => {
+      const page = await browser.newPage()
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([cookie])
+      const manifest = await loadPublishedRscBuild(
+        new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
+        openRscArtifact,
+      )
+      const { moduleId, buildId, entries } = manifest.manifest
+      const snapshot = {
+        namespace: moduleId,
+        revision: 6,
+        entries: [{ id: 'experiment', title: '互动实验', rsc: { moduleId, buildId, entryId: entries[0] } }],
+      }
+      await registerFrontNavigation(second.ctx.micro, snapshot)
+      editor.after(() => registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 7, entries: [] }))
+      await page.goto(origin + overviewPath, { waitUntil: 'networkidle' })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const sheet = page.getByRole('dialog')
+      const add = async (kind: string) => {
+        await button('添加内容').click()
+        await sheet.getByRole('button', { name: kind, exact: true }).click()
+      }
+      const apply = async () => {
+        await button('确定').click()
+        await sheet.waitFor({ state: 'hidden' })
+      }
+      assert.ok(await button('保存更改').isDisabled())
+      await page.setViewportSize({ width: 375, height: 812 })
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      assert.ok(await fits())
+      await button('编辑站点名称').click()
+      await page.getByLabel('站点名称', { exact: true }).fill('编排站点')
+      await apply()
+      await button('编辑页脚').click()
+      await page.getByLabel('页脚文案').fill('自定义页脚')
+      await apply()
+      await add('标题')
+      await page.getByLabel('标题文本').fill('编排标题')
+      await apply()
+      assert.ok(await button('上移标题').isDisabled())
+      await add('互动实验')
+      await sheet.waitFor({ state: 'hidden' })
+      const block = page.getByRole('listitem').filter({ hasText: '互动实验' })
+      assert.equal(await block.getByRole('button', { name: /编辑/u }).count(), 0)
+      assert.ok(await fits())
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await add('段落')
+      await page.getByLabel('段落文本').fill('第一版')
+      await apply()
+      await button('编辑段落').click()
+      await page.getByLabel('段落文本').fill('编排段落')
+      await apply()
+      await button('下移标题').press('Enter')
+      const rows = page.getByRole('list', { name: '正文区块' }).getByRole('listitem')
+      assert.match((await rows.first().textContent()) ?? '', /互动实验/u)
+      await button('拖动标题').dragTo(button('拖动互动实验'))
+      assert.match((await rows.first().textContent()) ?? '', /编排标题/u)
+      await add('链接')
+      await page.getByLabel('链接文字').fill('我的文章')
+      await page.getByLabel('链接地址').fill('javascript:alert(1)')
+      await button('确定').click()
+      await sheet.getByText(/站内路径/u).waitFor()
+      await page.getByLabel('链接地址').fill('/blog/posts')
+      await apply()
+      await add('图片')
+      await page.route('**/image.svg', route =>
+        route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>',
+        }),
+      )
+      await page.getByLabel('图片地址').fill('/image.svg')
+      await page.getByLabel('替代文本').fill('插图')
+      await apply()
+      assert.equal(await page.getByRole('img', { name: '插图' }).getAttribute('src'), '/image.svg')
+      await button('移除图片').click()
+      await button('预览').click()
+      const appearance = (root: Locator) =>
+        Promise.all(
+          ['编排标题', '编排段落', '我的文章'].map(text =>
+            root.getByText(text, { exact: true }).evaluate(element => {
+              const { fontFamily, fontSize, lineHeight, color } = getComputedStyle(element)
+              return { fontFamily, fontSize, lineHeight, color, icon: !!element.querySelector('svg') }
+            }),
+          ),
+        )
+      const preview = await appearance(page.getByRole('list', { name: '正文区块' }))
+      assert.ok(await block.isVisible())
+      assert.equal(await block.getByRole('button').count(), 0)
+      assert.doesNotMatch(await (await fetch(origin)).text(), /编排标题|首页服务区块/u)
+      await button('返回编辑').click()
+      await button('保存更改').click()
+      await page.getByText('已保存', { exact: true }).waitFor()
+      await page.reload({ waitUntil: 'networkidle' })
+      await page.getByText('编排段落', { exact: true }).waitFor()
+      const home = await browser.newPage()
+      home.on('pageerror', error => errors.push(error.message))
+      await home.goto(origin, { waitUntil: 'networkidle' })
+      assert.equal(await home.title(), '编排站点')
+      assert.equal(await home.locator('header h1').textContent(), '编排站点')
+      assert.equal((await home.locator('main h2').boundingBox())?.y, 120)
+      assert.equal(await home.locator('main p').evaluate(el => getComputedStyle(el).color), 'rgb(100, 100, 98)')
+      assert.deepEqual(preview, await appearance(home.locator('main')))
+      assert.match((await home.locator('footer').textContent()) ?? '', /自定义页脚/u)
+      assert.match(
+        (await home.locator('main').textContent()) ?? '',
+        /编排标题[\s\S]*首页服务区块[\s\S]*编排段落[\s\S]*我的文章/u,
+      )
+      await home.close()
+      await button('移除互动实验').click()
+      await button('保存更改').click()
+      await page.getByText('已保存', { exact: true }).waitFor()
+      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
+      const current = await getHomeLayout(first.ctx.micro)
+      assert.equal((await saveLayout({ ...current, title: '其他窗口的新站名' })).status, 200)
+      await button('移除链接').click()
+      await button('保存更改').click()
+      await page.getByText(/首页已有更新/u).waitFor()
+      assert.equal((await getHomeLayout(second.ctx.micro)).title, '其他窗口的新站名')
+    })
+    assert.deepEqual(errors, [])
   })
 
   await t.test('renders published Admin links and explicit groups in order', async () => {
@@ -1080,48 +1343,6 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     assert.equal(received?.path, 'moderation/queue')
   })
 
-  await t.test('a JSON-valid title can be followed by a navigation withdrawal', async () => {
-    const snapshot = {
-      namespace: 'lone-surrogate',
-      revision: 1,
-      entries: [{ id: 'entry', title: '\ud800', path: 'posts' }],
-    }
-    await registerFrontNavigation(first.ctx.micro, snapshot)
-    const withdrawal = { ...snapshot, revision: 2, entries: [] }
-    await registerFrontNavigation(second.ctx.micro, withdrawal)
-    const snapshots = await listFrontNavigation(first.ctx.micro)
-    assert.deepEqual(
-      snapshots.find(item => item.namespace === snapshot.namespace),
-      withdrawal,
-    )
-  })
-
-  const snapshots = await listFrontNavigation(second.ctx.micro)
-  const limit = rpcPayloadLimit()
-  const large = {
-    namespace: 'capacity-a',
-    revision: 1,
-    entries: [{ id: 'entry', title: 'a'.repeat(Math.floor(limit / 2)), path: 'posts' }],
-  }
-  const boundary = {
-    namespace: 'capacity-b',
-    revision: 1,
-    entries: [{ id: 'entry', title: 'b', path: 'posts' }],
-  }
-  boundary.entries[0].title += 'b'.repeat(limit - encodeJson([...snapshots, large, boundary]).byteLength)
-  await registerFrontNavigation(first.ctx.micro, large)
-  await registerFrontNavigation(second.ctx.micro, boundary)
-  const full = await second.ctx.micro.request(frontNavigationService, frontNavigationListMethod)
-  assert.equal(full.byteLength, limit)
-
-  const entry = boundary.entries[0]
-  await registerFrontNavigation(first.ctx.micro, {
-    ...boundary,
-    revision: 2,
-    entries: [{ ...entry, title: `${entry.title}b` }],
-  })
-  await assert.rejects(listFrontNavigation(second.ctx.micro), { code: 'RESOURCE_EXHAUSTED' })
-
   await t.test('preserves a native 503 when the Admin service is unavailable', async () => {
     const exited = once(admin, 'exit')
     admin.kill()
@@ -1129,30 +1350,30 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     await expectNativeError(await fetch(origin + overviewPath, { headers: adminHeaders }), 503)
   })
 
-  await t.test('shutdown drains a homepage whose Redis read is pending', { timeout: 5000 }, async () => {
-    const redis = second.ctx.ioredis
-    const evaluate = redis.eval
+  await t.test('shutdown cancels a pending Home call', { timeout: 5000 }, async probe => {
+    const micro = second.ctx.micro
     let reading = false
-    redis.eval = ((...args: unknown[]) => {
-      const pending = Reflect.apply(evaluate, redis, args)
-      reading = true
-      return pending
-    }) as typeof evaluate
-    try {
-      assert.equal(await first.ctx.ioredis.call('CLIENT', 'PAUSE', '2000'), 'OK')
-      const disconnected = fetch(origin, { signal: AbortSignal.timeout(4000) }).then(
-        response => response.body?.cancel().then(() => false),
-        () => true,
-      )
-      for (let attempt = 0; !reading && attempt < 40; attempt++) await delay(10)
-      assert.ok(reading, 'Gateway started its Redis read before shutdown')
-
-      const stopping = second.stop()
-      assert.equal(await disconnected, true)
-      const outcome = await Promise.race([stopping.then(() => 'stopped'), delay(700, 'waiting', { ref: false })])
-      assert.equal(outcome, 'stopped')
-    } finally {
-      redis.eval = evaluate
-    }
+    const request = micro.request.bind(micro)
+    probe.mock.method(
+      micro,
+      'request',
+      (service: string, method: string, data?: Uint8Array, options?: { signal?: AbortSignal }) => {
+        if (service !== homeService || method !== homeResolveMethod) return request(service, method, data, options)
+        reading = true
+        return new Promise<Uint8Array>((_, reject) =>
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true }),
+        )
+      },
+    )
+    const disconnected = fetch(origin, { signal: AbortSignal.timeout(4000) }).then(
+      response => response.body?.cancel().then(() => false),
+      () => true,
+    )
+    for (let attempt = 0; !reading && attempt < 40; attempt++) await delay(10)
+    assert.ok(reading, 'Gateway started a Home request before shutdown')
+    const stopping = second.stop()
+    assert.equal(await disconnected, true)
+    const outcome = await Promise.race([stopping.then(() => 'stopped'), delay(700, 'waiting', { ref: false })])
+    assert.equal(outcome, 'stopped')
   })
 })

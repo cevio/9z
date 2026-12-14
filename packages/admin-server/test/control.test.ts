@@ -1,3 +1,10 @@
+import {
+  decodeFrontNavigation,
+  frontNavigationPublishMethod,
+  frontNavigationListMethod,
+  homeLayoutReadMethod,
+  type FrontNavigation,
+} from '@9z/home-shared'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -25,13 +32,11 @@ import {
 } from '@9z/auth-center-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import {
-  decodeFrontNavigation,
+  decodeHomResponse,
   decodeJson,
   encodeHomRequest,
   encodeJson,
   encodeViewRequest,
-  frontNavigationPublishMethod,
-  type FrontNavigation,
   listPublicHOMMethods,
   openPublicPage,
   type PageResponse,
@@ -88,12 +93,24 @@ test('control streams the authorized overview through its page method and shares
   assert.ok(peers.every(peer => peer.host && peer.port > 0))
 
   const published: FrontNavigation[] = []
-  const gateway = await listenMicro({
+  const home = await listenMicro({
     host: '127.0.0.1',
     port: 0,
     registry: first.ctx.registryClient,
-    services: ['gateway'],
+    services: ['home'],
     methods: [
+      {
+        name: homeLayoutReadMethod,
+        mode: RpcMode.Unary,
+        handle: () =>
+          encodeJson({
+            revision: 4,
+            title: '测试站点',
+            footer: '',
+            blocks: [{ kind: 'paragraph', text: '已保存的文案' }],
+          }),
+      },
+      { name: frontNavigationListMethod, mode: RpcMode.Unary, handle: () => encodeJson(published.slice(-1)) },
       {
         name: frontNavigationPublishMethod,
         mode: RpcMode.Unary,
@@ -104,7 +121,7 @@ test('control streams the authorized overview through its page method and shares
       },
     ],
   })
-  cleanup.defer(() => gateway.close())
+  cleanup.defer(() => home.close())
   const publicationDeadline = Date.now() + 5_000
   while (published.length < 2 && Date.now() < publicationDeadline) await delay(25)
   assert.equal(published.length, 2)
@@ -194,11 +211,14 @@ test('control streams the authorized overview through its page method and shares
         headers: { cookie },
       }),
     )
-  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), ['view.$scope', 'view.overview'])
+  assert.deepEqual(await listPublicHOMMethods(second.ctx.micro, 'control'), [
+    'overview',
+    'view.$scope',
+    'view.overview',
+  ])
   await assert.rejects(second.ctx.micro.request('control', 'view.resolve', overviewRequest), { code: 'NOT_FOUND' })
-  await assert.rejects(second.ctx.micro.request('control', 'overview', encodeHomRequest(overviewInput)), {
-    code: 'NOT_FOUND',
-  })
+  const methodReply = await second.ctx.micro.request('control', 'overview', encodeHomRequest(overviewInput))
+  assert.equal(decodeHomResponse(methodReply).status, 405)
   await assert.rejects(second.ctx.micro.stream('control', 'rsc.render', overviewRequest).next(), { code: 'NOT_FOUND' })
   const signIn = {
     status: 302,
@@ -303,7 +323,10 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewHtml.stdout, /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
   assert.match(overviewHtml.stdout, />admin@example\.com<\//u)
   assert.match(overviewHtml.stdout, /<main\b[^>]*data-slot="sidebar-inset"/u)
-  assert.match(overviewHtml.stdout, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
+  assert.match(overviewHtml.stdout, /首页编排/u)
+  assert.match(overviewHtml.stdout, /已保存的文案/u)
+  assert.match(overviewHtml.stdout, /添加内容/u)
+  assert.match(overviewHtml.stdout, /保存更改/u)
   isAdmin = false
   const revoked = await requestOverview()
   assert.equal(revoked.status, 403)

@@ -1,41 +1,36 @@
+import type { ViewSlot } from '@9z/gateway-shared'
+import { resolveHome, type HomeContent } from '@9z/home-shared'
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '../models/front-navigation.model.js'
 
 export default function homepage(ctx: Context) {
   return async ({ signal }: { signal?: AbortSignal }) => {
-    const navigation = await ctx.models.frontNavigation.list(null, { caller: null, signal })
-    const entries = navigation.flatMap(({ namespace, entries }) => entries.map(entry => ({ namespace, ...entry })))
-    entries.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    const links = entries.flatMap(({ namespace, path, title }) => {
-      if (
-        namespace === '-' ||
-        namespace === '~' ||
-        path === undefined ||
-        !path.replace(/^\//u, '').split(/[?#]/u, 1)[0]
-      ) {
-        return []
-      }
-      return [{ href: `/${namespace}${path.startsWith('/') ? '' : '/'}${path}`, title }]
-    })
-    const fragments = await Promise.all(
-      entries.flatMap(({ namespace, rsc }) =>
-        rsc
-          ? [
-              ctx.gatewayView
-                .supports(rsc, namespace, signal)
-                .then(supported => (supported ? { target: rsc } : undefined)),
-            ]
-          : [],
-      ),
-    )
-    const title = '个人网站'
+    const { title, footer, links, blocks } = await resolveHome(ctx.micro, { signal })
     const page = ctx.gatewayView.prepareHome({ title, links })
-    return {
-      ...page,
-      status: 200 as const,
-      title,
-      lang: 'zh-CN',
-      fragments: fragments.filter(slot => slot !== undefined),
+    const resolved = await Promise.all(
+      blocks.map(async block => {
+        if (block.kind !== 'rsc') return block
+        if (await ctx.gatewayView.supports(block.target, block.namespace, signal)) return { target: block.target }
+      }),
+    )
+
+    // One local render per uninterrupted run of native content. RSC slots stay independently refreshable.
+    const fragments: ViewSlot[] = []
+    let local: HomeContent[] = []
+    function flush() {
+      if (!local.length) return
+      fragments.push({ target: page.target, input: { blocks: local } })
+      local = []
     }
+    for (const item of resolved) {
+      if (!item) continue
+      if ('target' in item) {
+        flush()
+        fragments.push(item)
+      } else local.push(item)
+    }
+    flush()
+    // The last slot includes the return link even when the editor clears the footer text.
+    fragments.push({ target: page.target, input: { footer } })
+    return { ...page, status: 200 as const, title, lang: 'zh-CN', fragments }
   }
 }

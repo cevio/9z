@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises'
-import { frontNavigationService, type PageResponse, type ViewSlot, type ViewTarget } from '@9z/gateway-shared'
+import { gatewayService, type PageResponse, type ViewSlot, type ViewTarget } from '@9z/gateway-shared'
 import { loadPublishedRscBuild, rscBuildDirectory } from '@9z/rsc-shared'
 import type { HttpService } from '@ainess/http'
 import type { RscRenderStream } from '@ainess/rsc'
@@ -85,7 +85,7 @@ function providerBuilds(micro: Context['micro'], artifactDirectory: string, sign
   // The gateway's page ownership check and the host resolver share one verified artifact.
   const builds = new Map<string, ReturnType<typeof open>>()
   return async function resolve(target: BuildIdentity) {
-    if (target.moduleId === frontNavigationService) return
+    if (target.moduleId === gatewayService) return
     const key = `${target.moduleId}/${target.buildId}`
     const existing = builds.get(key)
     if (existing) return existing
@@ -142,7 +142,7 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
     async apply(ctx: Context) {
       const { http, micro } = ctx
       const home = await loadPublishedRscBuild(homePublicationFile, openRscArtifact, {
-        service: frontNavigationService,
+        service: gatewayService,
         entryId: homeEntryId,
       })
       const { manifest } = home

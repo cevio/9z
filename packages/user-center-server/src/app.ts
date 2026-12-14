@@ -1,5 +1,5 @@
 import { publicHOMControllers } from '@9z/gateway-shared'
-import { redisSubscription } from '@9z/service-start-shared'
+import { redisSubscription, typeormSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
 import { defineApp, use } from '@ainess/framework'
 import { ioredisFromConfig } from '@ainess/ioredis/config-center'
@@ -37,25 +37,11 @@ export function createUserCenterApp(address: RpcAddress) {
         }),
       ),
       use(ioredisFromConfig(redisSubscription)),
-      use(
-        typeormFromConfig({
-          namespace: 'typeorm',
-          paths: [
-            ['type'],
-            ['host'],
-            ['port'],
-            ['username'],
-            ['password'],
-            ['database'],
-            ['url'],
-            ['schema'],
-            ['ssl'],
-            ['synchronize'],
-            ['installExtensions'],
-          ],
-        }),
-        { type: 'postgres', entities: [userEntity], installExtensions: false },
-      ),
+      use(typeormFromConfig(typeormSubscription), {
+        type: 'postgres',
+        entities: [userEntity],
+        installExtensions: false,
+      }),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
     entries: [use(microListener), use(publishAdminNavigation)],

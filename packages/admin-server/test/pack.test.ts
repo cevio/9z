@@ -52,7 +52,7 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   assert.ok(files.includes('package/dist/controllers/overview.rsc.js'))
   assert.ok(files.includes('package/dist/http/admin-page-access.js'))
   assert.ok(files.includes('package/dist/http/admin-page-error.js'))
-  assert.ok(!files.includes('package/dist/controllers/overview.rpc.js'))
+  assert.ok(files.includes('package/dist/controllers/overview.rpc.js'))
   assert.ok(!files.includes('package/dist/controllers/rsc/render.rpc.js'))
   assert.ok(files.includes('package/dist/controllers/navigation/list.rpc.js'))
   assert.ok(files.includes('package/dist/controllers/navigation/publish.rpc.js'))

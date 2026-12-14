@@ -25,7 +25,7 @@ await buildRscModule({
   moduleId: adminNavigationService,
   buildId,
   entries: {
-    [shellEntryId]: { source: fileURLToPath(new URL('../dist/views/control-shell.js', import.meta.url)) },
+    [shellEntryId]: { source: fileURLToPath(new URL('../dist/views/control-overview.js', import.meta.url)) },
     [pageErrorEntryId]: { source: fileURLToPath(new URL('../dist/views/page-error.js', import.meta.url)) },
   },
 })

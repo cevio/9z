@@ -1,3 +1,4 @@
+import { getHomeLayout, homeContributions, homeLinks, listFrontNavigation } from '@9z/home-shared'
 import { definePageController, joinCookieHeaders } from '@9z/gateway-shared'
 import { getUserAccount } from '@9z/user-center-shared/users'
 import { redirectToAdminSignIn } from '../http/admin-page-access.js'
@@ -14,11 +15,16 @@ export default definePageController(ctx => async ({ data, signal }) => {
     title: controlOverviewTitle,
     target,
     async openStream() {
-      const snapshots = await ctx.models.adminNavigation.list(null, { caller: null, signal })
+      const [navigation, layout, front] = await Promise.all([
+        ctx.models.adminNavigation.list(null, { caller: null, signal }),
+        getHomeLayout(ctx.micro, { signal }),
+        listFrontNavigation(ctx.micro, { signal }),
+      ])
+      const contributions = homeContributions(front).map(({ namespace, id, title }) => ({ namespace, id, title }))
       return render({
         target,
         identifierPrefix: '0',
-        input: { account, navigation: snapshots },
+        input: { account, navigation, layout, contributions, links: homeLinks(front) },
         context: null,
         signal,
       })

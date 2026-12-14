@@ -6,7 +6,7 @@
 | --- | --- |
 | `/-/{namespace}/{...paths}` | 接收 JSON 或 multipart，由同一个命名 RPC 处理，上传请求携带暂存文件引用 |
 | `GET`、`HEAD` `/{namespace}/{...paths}` | 调用目标服务的 `view.*` 页面方法，读取响应状态和 Flight 流 |
-| `GET`、`HEAD` `/` | 提供已发布的首页导航和已挂载的首页 RSC 贡献 |
+| `GET`、`HEAD` `/` | 从 Home 读取有序页面数据，装配本地内容与已选的服务区块 |
 
 `namespace` 原样匹配 Registry 服务名。Gateway 将静态路径段用 `.` 拼接。页面入口优先调用 `view.<路径>`，API 入口调用 `<路径>`。例如 `/user-center/login` 调用 `view.login`，`/-/user-center/login` 调用 `login`。已公开作用域的服务可以接收未匹配的嵌套页面，继续处理剩余路径。Gateway 按公开清单选择方法，无可用入口时返回 404。`/-/rsc` 提供 RSC 运行资源。
 
@@ -61,7 +61,7 @@ rsc:
 
 ### 启动
 
-先启动 Ainess Registry 和配置中心。所有服务从配置中心目录下共用的 `redis.config.yaml` 读取 Redis 配置。单节点在顶层使用 `host`、`port`，需要认证时填写 `password`。Redis Cluster 使用 `startupNodes`，节点密码放在 `clusterOptions.redisOptions.password`。
+先启动 Ainess Registry 和配置中心。Gateway 直接读取 `gateway.config.yaml`。首页依赖 [Home 服务](../home-server/README.md)，Home 使用 PostgreSQL 和 Redis。两个服务可分别启动，Home 尚未注册时首页返回 503，其他服务仍可独立访问。
 
 ```sh
 pnpm build
@@ -70,7 +70,7 @@ pnpm --filter @9z/gateway-server start
 
 `start` script 和 `gateway-server` bin 共用一个 Commander 入口，由 `ainess start` 加载 `~/.registry/.env`。从仓库根目录执行 `pnpm --filter @9z/gateway-server start --env-file ./local.env` 可以指定根目录下的环境文件。bin 安装到 `PATH` 后可直接执行 `gateway-server --env-file ./local.env`。
 
-用 `REGISTRY_HOST` 和 `REGISTRY_PORT` 引导 Registry 连接。本机默认 `127.0.0.1:9900`。HTTP 监听 `127.0.0.1`，端口从配置中心取得。Micro 监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选择 IP，端口由系统分配。Redis 由配置中心更新。上传目录、上传限额和 RSC 共享目录的配置在启动时读取。Redis 就绪后才启动 HTTP 和 Micro 监听。
+用 `REGISTRY_HOST` 和 `REGISTRY_PORT` 引导 Registry 连接。本机默认 `127.0.0.1:9900`。HTTP 监听 `127.0.0.1`，端口从配置中心取得。Micro 监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选择 IP，端口由系统分配。上传目录、上传限额和 RSC 共享目录的配置在启动时读取。
 
 上传回传的 `fileKey` 相对于共享暂存目录。处理方的副本需要能读取 Gateway 写入的文件。同机默认以同一个系统用户运行。
 
@@ -94,8 +94,14 @@ pnpm publish:rsc packages/user-center-server/dist/rsc-publication.json /absolute
 
 服务通过现有 Registry 和公开页面清单接入。同一 Gateway 进程可以加载新服务或新版本。滚动部署期间，仍在提供页面的实例及仍在使用资源的页面所引用的构建需要继续可读。
 
-首页可选 RSC 区块使用导航快照指定的构建，`rsc.render` 按服务名选择副本。若各副本只支持自己的构建，混合版本部署期间选到其他版本的副本会中断首页或区块的响应流。当前 Admin 注册的首页导航是普通链接。
+## 首页装配
+
+首页首尾两个本地 Flight 槽分别渲染页头和页脚。桌面导航与窄屏抽屉共用 Home 返回的链接。站名和页脚文案沿用后台编排，清空页脚文案后保留分隔线和返回顶部链接。中间的正文槽按编排顺序展示，页面布局只设置各槽之间的间距，服务区块的内容与内部排版由发布方负责。
+
+Gateway 通过 [@9z/home-shared](../home-shared/README.md) 向 `home` 发起一次 `navigation.home.resolve`。Home 解析基础内容、服务链接以及已编排的区块。Gateway 将连续的基础内容合并为本地 Flight 槽，独立装配各个 RSC 区块，保留区块单独刷新能力。首页无默认正文。构建未发布、入口缺失或模块归属不符时跳过该区块。
+
+首页可选 RSC 区块使用当前服务快照指定的构建，`rsc.render` 按服务名选择副本。若各副本只支持自己的构建，混合版本部署期间选到其他版本的副本会中断首页或区块的响应流。当前 Admin 注册的首页导航是普通链接。
 
 ## 验证
 
-运行根目录的 `pnpm test`。Gateway 测试覆盖真实 HTTP/Micro 路由、文件上传、配置中心启动和 Redis 共享导航。运行 Redis 集成测试需要本机可执行的 `redis-server`。本机安装 Google Chrome 时，浏览器测试还会点击首页链接，验证 Flight 导航、前进后退和未登录跳转。
+运行根目录的 `pnpm test`。Gateway 的独立路由、RSC 加载和服务不可用测试可以在没有 Home 的情况下运行。设置 `HOME_PG_TEST_URL` 指向隔离的 PostgreSQL，并准备本机 `redis-server` 以验证 Home、Gateway 和 Admin 联调。安装 Google Chrome 后，浏览器测试覆盖 Flight 导航、前进后退、未登录跳转、移动端布局、编辑预览、拖拽排序、保存冲突与公开首页回读。

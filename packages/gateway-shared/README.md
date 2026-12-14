@@ -1,6 +1,6 @@
 # @9z/gateway-shared
 
-共享 HOM、页面流和首页导航协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。Gateway 根据 HTTP 路由直接调用服务声明的具名方法。
+共享 HOM 和页面流协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。Gateway 根据 HTTP 路由直接调用服务声明的具名方法。
 
 ## 具名 Controller
 
@@ -22,9 +22,7 @@ Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'`
 
 作用域 Controller 使用 `splitScopedPagePath()` 拆出下一层，完成自己的授权后，通过 `forwardScopedPage()` 调用下游页面。辅助函数保留完整请求地址、查询、请求头和取消信号，重写服务名和剩余路径。响应的 `providers` 按分流顺序记录服务名，每一项须与请求路径的相应前导段一致，最后一项供 Gateway 校验 Flight 构建目标的归属。
 
-## 首页导航
-
-`registerFrontNavigation(micro, snapshot, options?)` 通过 `navigation.home.publish` 向 `gateway` 发布完整首页导航快照。快照包含 `namespace`、递增 `revision` 与 `entries`，空数组表示撤回。`listFrontNavigation(micro, options?)` 通过 `navigation.home.list` 读取并校验协议。源服务在导航条目中声明相对于自身 namespace 的路径或一项 RSC 目标。
+首页导航、RSC 区块发布与编排通过 [@9z/home-shared](../home-shared/README.md) 调用 Home 服务。`gatewayService` 保留给 Gateway 的注册名和本地首页构建标识。
 
 从仓库根目录运行以下验证。
 

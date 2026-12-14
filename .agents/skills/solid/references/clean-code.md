@@ -109,14 +109,14 @@ class User { }
 
 ---
 
-## Object Calisthenics (9 Rules)
+## Object Calisthenics
 
-Exercises to improve OO design. Follow strictly during practice, relax slightly in production.
+These exercises illustrate options for improving readability and cohesion. Choose them based on the actual code and its contract.
 
-### 1. One Level of Indentation per Method
+### 1. Simplify nesting when it hides the main flow
 
 ```typescript
-// BAD: Multiple levels
+// Nested iteration
 function process(orders: Order[]) {
   for (const order of orders) {
     if (order.isValid()) {
@@ -129,7 +129,7 @@ function process(orders: Order[]) {
   }
 }
 
-// GOOD: Extract methods
+// Alternative with named steps
 function process(orders: Order[]) {
   orders.filter(o => o.isValid()).forEach(processOrder);
 }
@@ -139,12 +139,10 @@ function processOrder(order: Order) {
 }
 ```
 
-### 2. Don't Use the ELSE Keyword
-
-Use early returns, guard clauses, or polymorphism.
+### 2. Use a guard clause when it clarifies the remaining path
 
 ```typescript
-// BAD: else
+// Two branches
 function getDiscount(user: User): number {
   if (user.isPremium) {
     return 20;
@@ -153,51 +151,30 @@ function getDiscount(user: User): number {
   }
 }
 
-// GOOD: Early return
+// Early return
 function getDiscount(user: User): number {
   if (user.isPremium) return 20;
   return 0;
 }
 ```
 
-### 3. Wrap All Primitives and Strings
+### 3. Choose the simplest type that preserves the contract
 
-Primitives should be wrapped in domain objects when they have meaning.
-
-```typescript
-// BAD: Primitive obsession
-function createUser(email: string, age: number) { }
-
-// GOOD: Value objects
-class Email {
-  constructor(private value: string) {
-    if (!this.isValid(value)) throw new InvalidEmail();
-  }
-  private isValid(email: string): boolean { ... }
-}
-
-class Age {
-  constructor(private value: number) {
-    if (value < 0 || value > 150) throw new InvalidAge();
-  }
-}
-
-function createUser(email: Email, age: Age) { }
-```
+A string can carry an already validated identifier. Reuse the domain’s types and boundary checks. A value object can protect an invariant during an operation. For example, [Money.add](object-design.md#value-objects) checks that the currencies match before combining amounts.
 
 ### 4. First-Class Collections
 
-Any class with a collection should have no other instance variables.
+Keep an array with its owner when it is simple data. Consider a dedicated collection when operations must maintain a shared rule, such as keeping a total consistent with its items.
 
 ```typescript
-// BAD: Collection mixed with other state
+// A separate cached total can drift from the items
 class Order {
   items: OrderItem[] = [];
   customerId: string;
   total: number;
 }
 
-// GOOD: Collection is its own class
+// One option is to derive the total from the collection
 class OrderItems {
   constructor(private items: OrderItem[] = []) {}
 
@@ -214,17 +191,9 @@ class Order {
 }
 ```
 
-### 5. One Dot per Line (Law of Demeter)
+### 5. Respect ownership (Law of Demeter)
 
-Don't chain through object graphs.
-
-```typescript
-// BAD: Train wreck
-const city = order.customer.address.city;
-
-// GOOD: Tell, don't ask
-const city = order.getShippingCity();
-```
+Read fields directly from public data structures. When selecting the shipping address involves business rules, ask the owning module for the shipping city.
 
 ### 6. Don't Abbreviate
 
@@ -240,47 +209,13 @@ const customerRepository = new CustomerRepository();
 const order = new Order();
 ```
 
-### 7. Keep All Entities Small
+### 7. Keep related behavior together
 
-- Classes: < 50 lines
-- Methods: < 10 lines
-- Files: < 100 lines
+Split a method when a named step makes the flow easier to follow. Split a class when it combines responsibilities that change independently. An order can keep its ID, customer ID, items and status together.
 
-If larger, it's probably doing too much. Split it.
+### 8. Keep behavior with the data it governs
 
-### 8. No Classes with More Than Two Instance Variables
-
-Forces small, focused classes.
-
-```typescript
-// BAD: Too many variables
-class Order {
-  id: string;
-  customerId: string;
-  items: Item[];
-  total: number;
-  status: string;
-}
-
-// GOOD: Composed of smaller objects
-class Order {
-  constructor(
-    private id: OrderId,
-    private details: OrderDetails
-  ) {}
-}
-
-class OrderDetails {
-  constructor(
-    private customer: Customer,
-    private lineItems: LineItems
-  ) {}
-}
-```
-
-### 9. No Getters/Setters/Properties
-
-Objects should have behavior, not just data. Tell objects what to do.
+Plain data works for public contracts. Keep decisions that change domain state in the owning model.
 
 ```typescript
 // BAD: Data bag with getters

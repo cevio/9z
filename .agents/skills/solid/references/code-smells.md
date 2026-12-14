@@ -11,18 +11,18 @@ Code that has grown too large.
 
 | Smell | Symptom | Refactoring |
 |-------|---------|-------------|
-| **Long Method** | > 10 lines | Extract Method |
-| **Large Class** | > 50 lines, multiple responsibilities | Extract Class |
-| **Long Parameter List** | > 3 parameters | Introduce Parameter Object |
+| **Long Method** | Unrelated tasks obscure the main flow | Extract Method |
+| **Large Class** | Unrelated changes repeatedly affect the same class | Extract Class |
+| **Long Parameter List** | Arguments are often confused or passed as a group | Introduce Parameter Object |
 | **Data Clumps** | Same group of variables appear together | Extract Class |
-| **Primitive Obsession** | Primitives instead of small objects | Wrap in Value Object |
+| **Primitive Obsession** | Repeated domain rules or easily confused values | Reuse a domain type or consider a value object |
 
 ### 2. Object-Orientation Abusers
 Misuse of OO principles.
 
 | Smell | Symptom | Refactoring |
 |-------|---------|-------------|
-| **Switch Statements** | Type checking, large switch/if-else | Replace with Polymorphism |
+| **Switch Statements** | Repeated dispatch by type | Replace with Polymorphism |
 | **Parallel Inheritance** | Adding subclass requires adding another | Merge Hierarchies |
 | **Refused Bequest** | Subclass doesn't use parent methods | Replace Inheritance with Delegation |
 | **Alternative Classes** | Different interfaces, same concept | Rename, Extract Superclass |
@@ -63,7 +63,7 @@ Excessive coupling between classes.
 
 ### 1. Long Method
 
-**Symptom:** Method > 10 lines, doing multiple things.
+**Symptom:** Unrelated steps make the operation difficult to follow.
 
 ```typescript
 // SMELL
@@ -103,7 +103,7 @@ function processOrder(order: Order) {
 
 ### 2. Large Class
 
-**Symptom:** Class with many responsibilities, > 50 lines.
+**Symptom:** Class combines responsibilities that change independently.
 
 ```typescript
 // SMELL: God class
@@ -174,33 +174,9 @@ class Order {
 
 ### 4. Primitive Obsession
 
-**Symptom:** Using primitives for domain concepts.
+**Symptom:** Different call sites implement the same domain constraint inconsistently.
 
-```typescript
-// SMELL
-function createUser(email: string, age: number, zipCode: string) {
-  // No validation, easy to pass wrong values
-  if (!email.includes('@')) throw new Error();
-  if (age < 0) throw new Error();
-}
-
-// REFACTORED: Value objects
-class Email {
-  constructor(private value: string) {
-    if (!value.includes('@')) throw new InvalidEmail();
-  }
-}
-
-class Age {
-  constructor(private value: number) {
-    if (value < 0 || value > 150) throw new InvalidAge();
-  }
-}
-
-function createUser(email: Email, age: Age, address: Address) {
-  // Type system prevents invalid data
-}
-```
+For example, if two callers disagree about accepted email addresses, reuse the validation contract owned by the user service. A validated string is sufficient for passing the address onward. Consider a value object if further operations must preserve the constraint.
 
 ### 5. Switch Statements
 
@@ -317,10 +293,10 @@ class StripeProcessor implements PaymentProcessor {
 
 ## Prevention Strategies
 
-1. **Follow Object Calisthenics** - Rules prevent most smells
+1. **Check cohesion** - Keep related decisions with their owner
 2. **Practice TDD** - Tests reveal design problems early
 3. **Review in pairs** - Fresh eyes catch smells
-4. **Refactor continuously** - Don't let smells accumulate
+4. **Refactor in scope** - Address concrete problems affecting the current task
 5. **Apply SOLID** - Prevents structural smells
 6. **Use static analysis** - Tools catch common issues
 
@@ -328,7 +304,7 @@ class StripeProcessor implements PaymentProcessor {
 
 ## When You Find a Smell
 
-1. **Confirm it's a problem** - Not all smells need fixing
+1. **Confirm the impact** - Report out-of-scope issues separately and limit changes to the requested work
 2. **Ensure test coverage** - Before refactoring
 3. **Refactor in small steps** - Keep tests passing
 4. **Commit frequently** - Easy to revert if needed

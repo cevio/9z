@@ -478,6 +478,6 @@ export default {
 3. **Leverage design tokens**: Define custom tokens in @theme
 4. **Layer organization**: Keep base, components, and utilities separate
 5. **Plugin for complex logic**: Use plugins for advanced customizations
-6. **Test dark mode**: Ensure custom colors work in both themes
+6. **Test supported themes** — Verify custom colors in the project’s supported themes.
 7. **Document custom utilities**: Add comments explaining custom classes
 8. **Semantic naming**: Use descriptive names (primary not blue)

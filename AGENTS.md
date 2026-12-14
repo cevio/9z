@@ -83,7 +83,7 @@
 - **严格遵守 Gateway 前缀与 Micro 命名的边界。** `/-` 用于 Gateway 的 HTTP API、上传和 RSC 资源，`view.` 保留给页面 Micro 方法。旧的 `/~/…` 页面地址返回 404。首页和后台导航的 Controller 放在所属服务的 `src/controllers/navigation/`，方法名分别为 `navigation.home.*` 和 `navigation.*`。
 - 微服务通过 `@9z/admin-shared` 向 Admin 的内部 `navigation.publish` 发布后台导航快照。一级条目通过 `path` 声明直达页面，或通过非空的 `children` 声明折叠分组。二级条目是服务内页面链接，ID 在同一服务快照内唯一。Admin 在 `/control/{namespace}/{...paths}` 先鉴权、校验已发布路径，再按服务名和剩余路径调用发布服务的页面。总览由 Admin 在 `/control/overview` 提供。
 - 后台导航发布方编写 `path` 时使用服务内相对路径，各路径段之间只写一个 `/`，末尾不加 `/`。例如写成 `users/list`，避免 `users//list` 和 `users/list/`。这是发布方的开发规范，运行时不额外校验或改写路径。
-- 页面和 API 优先共用 `@ainess/http` 入口。采用 Controller TSX 时，用 `@ainess/rsc-site-build` 的 `buildWeb()` 生成发布目录，再通过 `@ainess/rsc-client` 的 `rscClient({ directory })` 装配页面和共用布局。
+- 页面和 API 优先共用 `@ainess/http` 入口。本站页面由所属服务用 `@ainess/rsc-build` 的 `buildRscModule()` 独立构建。Gateway 用 `@ainess/rsc-host` 的 `mountRscHostRenderer()` 装配宿主，通过 `resolveBuild` 按 `moduleId` 和 `buildId` 加载页面或资源请求所需的构建。
 - 接入 Ainess 时，先查本地技能随附的包参考与可运行示例，再核对实际依赖版本的公开导出。需要进一步定位包手册时查阅对应版本的 `llms.txt`。[Ainess 项目技能](.agents/skills/ainess/SKILL.md)
 
 ## Controller 与 Model 的职责
@@ -126,8 +126,9 @@
 - 静态检查配置集中在仓库根目录。工作区包放在 `packages/`，在各自的 `tsconfig.json` 中继承根 `tsconfig.base.json`，并在 `package.json` 中声明 `"type": "module"`。沿用 ESM、`NodeNext` 与严格类型设置。源码用单引号，默认省略分号，常规代码控制在 120 列以内。
 - 根目录统一用 Biome 做代码与格式检查。用 `pnpm format` 格式化，用 `pnpm lint` 检查源码、脚本、测试和项目配置。
 - 根目录的 `pnpm test` 先执行 lint，再按依赖顺序构建各包并运行类型检查和测试。可单独运行 `pnpm build`。测试通过构建后的公开入口导入代码，单独运行 `pnpm typecheck` 前先完成构建。涉及运行时入口或插件装配时，按包级指引验证实际启动、依赖注入和停机清理。验收结论以实际命令输出为依据。
+- 本次变更涉及的测试被跳过时，在已授权的隔离环境中补齐条件并运行。仍无法执行的项目列为未验证，说明缺失条件及影响。
 - 生成 RSC 产物的服务包在常规 `build` 开始时删除本包的 `dist/`，再由本次构建生成产物。Gateway 只构建和打包本地首页。页面服务在实例接收流量前，将发布清单指定的构建独立发布到共享目录，以 `<moduleId>/<buildId>` 保存。Gateway 依据页面响应携带的构建标识按需加载，新增服务和升级服务复用现有 Gateway。
-- 从工作区根目录完成构建后再打包。包的 `files` 仅列出安装后需要的运行产物和类型声明。打包时启用生命周期脚本，服务的 `prepack` 按各自清单选取 RSC 产物。源码、构建脚本、测试、开发配置和开发指引留在仓库。
+- 从工作区根目录完成构建后再打包。包的 `files` 仅列出安装所需的运行产物、类型声明和必要的许可声明。打包时启用生命周期脚本，服务的 `prepack` 按各自清单选取 RSC 产物。源码、构建脚本、测试、开发配置和开发指引留在仓库。
 - 按变更验证受影响的公开入口。用户中心覆盖登录和受限操作，博客覆盖公开阅读和草稿可见性，Playground 在浏览器验证进入、交互和退出，辅助服务从实际消费方验证调用与失败处理。
 
 ## 循环自检

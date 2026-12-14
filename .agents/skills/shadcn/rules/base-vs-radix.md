@@ -1,6 +1,6 @@
 # Base vs Radix
 
-API differences between `base` and `radix`. Check the `base` field from `npx shadcn@latest info`. For `ui-sdk`, read [ui-sdk.md](./ui-sdk.md): it follows the base examples here except for `nativeButton`, Select's placeholder and Slider.
+API differences between `base` and `radix`. The shared package uses Base UI. When the underlying primitive is unclear, check the installed source or the `base` field from `npx shadcn@latest info`. For `ui-sdk`, read [ui-sdk.md](./ui-sdk.md): it follows the base examples here except for `nativeButton`, Select's placeholder and Slider.
 
 ## Contents
 

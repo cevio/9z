@@ -1,6 +1,6 @@
 ---
 name: ui-styling
-description: Create beautiful, accessible user interfaces with shadcn/ui components (built on Radix UI + Tailwind), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.
+description: Create beautiful, accessible user interfaces with shadcn/ui components (Base UI, base-nova and Tailwind CSS in this repository), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.
 argument-hint: "[component or layout]"
 license: MIT
 metadata:
@@ -33,7 +33,7 @@ Use when:
 ## Core Stack
 
 ### Component Layer: shadcn/ui
-- Pre-built accessible components via Radix UI primitives
+- Shared Base UI components with the `base-nova` style configured in `packages/ui-shared/components.json`. Compose triggers with `render` where supported.
 - Copy-paste distribution model (components live in your codebase)
 - TypeScript-first with full type safety
 - Composable primitives for complex UIs
@@ -55,47 +55,36 @@ Use when:
 
 ## Quick Start
 
-### Component + Styling Setup
+### This website
 
-**Install shadcn/ui with Tailwind:**
-```bash
-npx shadcn@latest init
-```
+Use the public subpaths in `packages/ui-shared/package.json`. Check existing variants and types before adding a missing component from the official registry in `packages/ui-shared/`. Consumers own page layout, validation and submission.
 
-CLI prompts for framework, TypeScript, paths, and theme preferences. This configures both shadcn/ui and Tailwind CSS.
-
-**Add components:**
-```bash
-npx shadcn@latest add button card dialog form
-```
-
-**Use components with utility styling:**
 ```tsx
-import { Button } from "@/components/ui/button"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
+import { Button } from '@9z/ui-shared/button'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@9z/ui-shared/card'
+import type { ReactNode } from 'react'
 
-export function Dashboard() {
+export function SettingsCard({ children }: { children: ReactNode }) {
   return (
-    <div className="container mx-auto p-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-      <Card className="hover:shadow-lg transition-shadow">
-        <CardHeader>
-          <CardTitle className="text-2xl font-bold">Analytics</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-muted-foreground">View your metrics</p>
-          <Button variant="default" className="w-full">
-            View Details
-          </Button>
-        </CardContent>
-      </Card>
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>账号设置</CardTitle>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+      <CardFooter>
+        <Button type="submit">保存</Button>
+      </CardFooter>
+    </Card>
   )
 }
 ```
 
-### Alternative: Tailwind-Only Setup
+Place this card inside the page's form. Import `@9z/ui-shared/tailwind.css` from the page service's CSS entry and register the page sources with `@source`. See the [shared UI setup](../../../packages/ui-shared/README.md).
 
-**Vite projects:**
+The shared light theme in `packages/ui-shared/src/styles/theme.css` applies under `data-ui-theme="site"`. Reuse the enclosing layout's theme, including `data-ui-theme="control"` in the Admin shell. When a menu or dialog renders in a portal outside that scope, apply the same theme to its content.
+
+### Tailwind-only setup for a standalone Vite project
+
 ```bash
 npm install -D tailwindcss @tailwindcss/vite
 ```
@@ -131,7 +120,7 @@ Covers:
 See: `references/shadcn-theming.md`
 
 Covers:
-- Dark mode setup with next-themes
+- Optional dark mode examples for projects that support it
 - CSS variable system
 - Color customization and palettes
 - Component variant customization
@@ -144,7 +133,7 @@ Covers:
 See: `references/shadcn-accessibility.md`
 
 Covers:
-- Radix UI accessibility features
+- Base UI accessibility and focus behavior
 - Keyboard navigation patterns
 - Focus management
 - Screen reader announcements
@@ -210,7 +199,7 @@ Covers:
 
 ## Utility Scripts
 
-**Python automation for component installation and configuration generation.**
+These optional examples are for standalone projects. For this website, follow the [shared component workflow](../shadcn/SKILL.md#workflow-for-registry-changes) and existing CSS entry.
 
 ### shadcn_add.py
 Add shadcn/ui components with dependency handling:
@@ -229,9 +218,9 @@ python scripts/tailwind_config_gen.py --colors brand:blue --fonts display:Inter
 1. **Component Composition**: Build complex UIs from simple, composable primitives
 2. **Utility-First Styling**: Use Tailwind classes directly; extract components only for true repetition
 3. **Mobile-First Responsive**: Start with mobile styles, layer responsive variants
-4. **Accessibility-First**: Leverage Radix UI primitives, add focus states, use semantic HTML
+4. **Accessibility** — Use semantic HTML and verify keyboard and focus behavior in the composed Base UI controls.
 5. **Design Tokens**: Use consistent spacing scale, color palettes, typography system
-6. **Dark Mode Consistency**: Apply dark variants to all themed elements
+6. **Theme coverage** — Check the supported light theme. Preserve upstream variants and add dark mode only when requested.
 7. **Performance**: Leverage automatic CSS purging, avoid dynamic class names
 8. **TypeScript**: Use full type safety for better DX
 9. **Visual Hierarchy**: Let composition guide attention, use spacing and color intentionally
@@ -258,67 +247,35 @@ python scripts/tailwind_config_gen.py --colors brand:blue --fonts display:Inter
 
 ## Common Patterns
 
-**Form with validation:**
+Use the page's validation result to link the input to its error message.
+
 ```tsx
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import * as z from "zod"
-import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { Button } from "@/components/ui/button"
+import { Field, FieldError, FieldLabel } from '@9z/ui-shared/field'
+import { Input } from '@9z/ui-shared/input'
 
-const schema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8)
-})
-
-export function LoginForm() {
-  const form = useForm({
-    resolver: zodResolver(schema),
-    defaultValues: { email: "", password: "" }
-  })
-
+export function EmailField({ error }: { error?: string }) {
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(console.log)} className="space-y-6">
-        <FormField control={form.control} name="email" render={({ field }) => (
-          <FormItem>
-            <FormLabel>Email</FormLabel>
-            <FormControl>
-              <Input type="email" {...field} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )} />
-        <Button type="submit" className="w-full">Sign In</Button>
-      </form>
-    </Form>
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor="email">邮箱</FieldLabel>
+      <Input
+        id="email"
+        name="email"
+        type="email"
+        autoComplete="email"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? 'email-error' : undefined}
+      />
+      {error && <FieldError id="email-error">{error}</FieldError>}
+    </Field>
   )
 }
-```
-
-**Responsive layout with dark mode:**
-```tsx
-<div className="min-h-screen bg-white dark:bg-gray-900">
-  <div className="container mx-auto px-4 py-8">
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-      <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-        <CardContent className="p-6">
-          <h3 className="text-xl font-semibold text-gray-900 dark:text-white">
-            Content
-          </h3>
-        </CardContent>
-      </Card>
-    </div>
-  </div>
-</div>
 ```
 
 ## Resources
 
 - shadcn/ui Docs: https://ui.shadcn.com
 - Tailwind CSS Docs: https://tailwindcss.com
-- Radix UI: https://radix-ui.com
+- [Base UI composition](../shadcn/rules/base-vs-radix.md)
 - Tailwind UI: https://tailwindui.com
 - Headless UI: https://headlessui.com
 - v0 (AI UI Generator): https://v0.dev

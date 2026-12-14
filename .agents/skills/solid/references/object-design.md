@@ -9,7 +9,7 @@ The key insight: **Objects are defined by their responsibilities, not their data
 Start with:
 1. **Nouns** in requirements → candidate objects
 2. **Verbs** → candidate methods/behaviors
-3. **Domain concepts** → value objects
+3. **Domain concepts** → existing domain types or value objects when they protect an invariant
 
 ### Finding Responsibilities
 
@@ -35,9 +35,9 @@ Every class fits one (or maybe two) stereotypes:
 
 For every class, ask:
 1. **"What pattern is this?"** - Which stereotype? Which design pattern?
-2. **"Is it doing too much?"** - Check object calisthenics rules
+2. **"Is it doing too much?"** - Look for independent reasons to change
 
-If you can't answer clearly, the class needs refactoring.
+If ownership is unclear, inspect callers and refactor only when the ambiguity causes a problem in scope.
 
 ---
 

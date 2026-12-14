@@ -2,16 +2,9 @@
 
 ARIA patterns, keyboard navigation, screen reader support, and accessible component usage.
 
-## Foundation: Radix UI Primitives
+## Base UI in this project
 
-shadcn/ui built on Radix UI primitives - unstyled, accessible components following WAI-ARIA design patterns.
-
-Benefits:
-- Keyboard navigation built-in
-- Screen reader announcements
-- Focus management
-- ARIA attributes automatically applied
-- Tested against accessibility standards
+Import controls from the public `@9z/ui-shared/*` subpaths. Preserve their accessible names, keyboard behavior and focus styles when composing them. Examples using `@/components/ui/*` illustrate standalone setups with different installed components.
 
 ## Keyboard Navigation
 
@@ -37,39 +30,28 @@ Benefits:
 
 ### Dialog/Modal Navigation
 
-Dialogs trap focus automatically via Radix Dialog primitive:
+For a confirmation dialog, use the [shared Alert Dialog](./shadcn-components.md#alert-dialog) with a title, description and a visible cancel action. Verify the following in the browser.
 
-```tsx
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
-
-<Dialog>
-  <DialogTrigger>Open</DialogTrigger>
-  <DialogContent>
-    {/* Focus trapped here */}
-    <input />  {/* Auto-focused */}
-    <Button>Action</Button>
-    {/* Esc to close, Tab to navigate */}
-  </DialogContent>
-</Dialog>
-```
-
-Features:
-- Focus trapped within dialog
+- Focus moves into the dialog on open. For logout, start on Cancel.
+- Focus remains within the dialog while open.
 - Esc key closes
 - Tab cycles through focusable elements
-- Focus returns to trigger on close
+- Focus returns to the opener on cancel. When a menu item opens the dialog and the menu closes, return focus to the menu trigger. See the [Admin account menu](../../../../packages/admin-server/src/views/control-layout.tsx).
 
 ### Dropdown/Menu Navigation
 
 ```tsx
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger,
+} from '@9z/ui-shared/dropdown-menu'
 
 <DropdownMenu>
   <DropdownMenuTrigger>Open</DropdownMenuTrigger>
-  <DropdownMenuContent>
-    <DropdownMenuItem>Profile</DropdownMenuItem>
-    <DropdownMenuItem>Settings</DropdownMenuItem>
-    <DropdownMenuItem>Logout</DropdownMenuItem>
+  <DropdownMenuContent data-ui-theme="site">
+    <DropdownMenuGroup>
+      <DropdownMenuItem>Profile</DropdownMenuItem>
+      <DropdownMenuItem>Settings</DropdownMenuItem>
+    </DropdownMenuGroup>
   </DropdownMenuContent>
 </DropdownMenu>
 ```
@@ -192,82 +174,43 @@ toast({
 
 ### Labels and Descriptions
 
-**Always label inputs:**
+Associate the label and description with the field.
+
 ```tsx
-import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
+import { Field, FieldDescription, FieldLabel } from '@9z/ui-shared/field'
+import { Input } from '@9z/ui-shared/input'
 
-<div>
-  <Label htmlFor="email">Email</Label>
-  <Input id="email" type="email" />
-</div>
-```
-
-**Add descriptions:**
-```tsx
-import { FormDescription, FormMessage } from "@/components/ui/form"
-
-<FormItem>
-  <FormLabel>Username</FormLabel>
-  <FormControl>
-    <Input {...field} />
-  </FormControl>
-  <FormDescription>
-    Your public display name
-  </FormDescription>
-  <FormMessage />  {/* Error messages */}
-</FormItem>
+<Field>
+  <FieldLabel htmlFor="display-name">Display name</FieldLabel>
+  <Input id="display-name" aria-describedby="display-name-hint" />
+  <FieldDescription id="display-name-hint">Shown on your public profile</FieldDescription>
+</Field>
 ```
 
 ### Error Handling
 
-Announce errors to screen readers:
+Use [the email field example](../SKILL.md#common-patterns) to connect an invalid input to its `FieldError` with `aria-describedby`. The shared `FieldError` already announces changes with `role="alert"`.
+
+### Required fields and grouping
+
+Give a related group an accessible name. Associate each input with its own label and indicate required fields in both the label and control.
 
 ```tsx
-<FormField
-  control={form.control}
-  name="email"
-  render={({ field, fieldState }) => (
-    <FormItem>
-      <FormLabel>Email</FormLabel>
-      <FormControl>
-        <Input
-          {...field}
-          aria-invalid={!!fieldState.error}
-          aria-describedby={fieldState.error ? "email-error" : undefined}
-        />
-      </FormControl>
-      <FormMessage id="email-error" />
-    </FormItem>
-  )}
-/>
-```
+import { Field, FieldGroup, FieldLabel } from '@9z/ui-shared/field'
+import { Input } from '@9z/ui-shared/input'
 
-### Required Fields
-
-Indicate required fields:
-
-```tsx
-<Label htmlFor="name">
-  Name <span className="text-destructive">*</span>
-  <span className="sr-only">(required)</span>
-</Label>
-<Input id="name" required />
-```
-
-### Fieldset and Legend
-
-Group related fields:
-
-```tsx
 <fieldset>
-  <legend className="text-lg font-semibold mb-4">
-    Contact Information
-  </legend>
-  <div className="space-y-4">
-    <FormField name="email" />
-    <FormField name="phone" />
-  </div>
+  <legend>Contact information</legend>
+  <FieldGroup>
+    <Field>
+      <FieldLabel htmlFor="email">Email (required)</FieldLabel>
+      <Input id="email" name="email" type="email" required />
+    </Field>
+    <Field>
+      <FieldLabel htmlFor="phone">Phone</FieldLabel>
+      <Input id="phone" name="phone" type="tel" />
+    </Field>
+  </FieldGroup>
 </fieldset>
 ```
 
@@ -345,7 +288,7 @@ import { Label } from "@/components/ui/label"
 ### Alert
 
 ```tsx
-import { Alert } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from '@9z/ui-shared/alert'
 
 <Alert role="alert">
   {/* Announced immediately to screen readers */}

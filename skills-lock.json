@@ -1,8 +1,8 @@
 {
   "skills": {
     "ainess": {
-      "commit": "9835a559df20a77d847bf17a0a2305d7ec413c8a",
-      "computedHash": "c2fe94e2099ad92ee24e4eb786b3da439bc3bb91f0bf925b118757a3c1576eb3",
+      "commit": "8244e1a1fe87a59f1eb6d2afdd2c4867660f9bc8",
+      "computedHash": "ee88cc32e4aeee492a5952a277cabdc4a37dc13561dc7ecbdb7943418623d997",
       "skillPath": "skills/ainess/SKILL.md",
       "source": "cevio/ainess",
       "sourceType": "github"

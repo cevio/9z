@@ -4,16 +4,17 @@ When to use each design sub-skill.
 
 ## Skill Overview
 
-| Skill | Purpose | Key Files |
-|-------|---------|-----------|
-| brand | Brand identity, voice, assets | SKILL.md + 10 references + 3 scripts |
-| design-system | Token architecture, specs | SKILL.md + 7 references + 2 scripts |
-| ui-styling | Component implementation | SKILL.md + 7 references + 2 scripts |
-| logo-design | AI logo generation (55 styles, 30 palettes) | SKILL.md + 4 references + 2 scripts |
-| cip-design | Corporate Identity Program (50 deliverables) | SKILL.md + 3 references + 3 scripts |
-| slides | HTML presentations with Chart.js | SKILL.md + 4 references |
-| banner-design | Banners for social, ads, web, print (22 styles) | SKILL.md + 1 reference |
-| icon-design | SVG icon generation (15 styles, Gemini 3.1 Pro) | SKILL.md + 1 reference + 1 script |
+| Topic | Purpose | Local reference |
+|-------|---------|-----------------|
+| brand | Brand identity, voice, assets | Use the project's brand specifications when the optional external skill is unavailable. |
+| design-system | Token architecture, specs | [Design system skill](../../design-system/SKILL.md) |
+| ui-styling | Component implementation | [UI styling skill](../../ui-styling/SKILL.md) |
+| logo-design | Logo generation | [Logo design](logo-design.md) |
+| cip-design | Corporate identity deliverables | [CIP design](cip-design.md) |
+| slides | HTML presentations | [Slides](slides.md) |
+| banner-design | Banners for social, ads, web, print | [Banner sizes and styles](banner-sizes-and-styles.md) |
+| icon-design | SVG icons | [Icon design](icon-design.md) |
+| social photos | Social media images | [Social photos](social-photos-design.md) |
 
 ## Routing by Task Type
 
@@ -162,27 +163,19 @@ Application Code
 
 ## Quick Commands
 
-**Brand:**
+The optional `brand` skill is external. Its scripts are unavailable in this repository.
+
+Run token commands from the repository root with the relevant input paths.
 ```bash
-node .claude/skills/brand/scripts/inject-brand-context.cjs
-node .claude/skills/brand/scripts/validate-asset.cjs <path>
+node .agents/skills/design-system/scripts/generate-tokens.cjs -c "path/to/tokens.json"
+node .agents/skills/design-system/scripts/validate-tokens.cjs -d packages/ui-shared/src/
 ```
 
-**Tokens:**
-```bash
-node .claude/skills/design-system/scripts/generate-tokens.cjs -c tokens.json
-node .claude/skills/design-system/scripts/validate-tokens.cjs -d src/
-```
-
-**Components:**
-```bash
-npx shadcn@latest add button card input
-```
+For components, use the [shared package and its registry workflow](../../shadcn/SKILL.md#workflow-for-registry-changes).
 
 ## When to Use Multiple Skills
 
-Use **all eight** when:
-- Complete brand package from scratch (logo → CIP → presentation)
+For a complete brand package, combine the topics needed for the requested deliverables, such as logo, CIP and presentation.
 
 Use **brand + design-system + ui-styling** when:
 - Design system setup and implementation

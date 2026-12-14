@@ -6,6 +6,14 @@
 
 构建生产版本时使用 `NODE_ENV=production`。客户端组件及其打包依赖在 SSR 与浏览器两份产物中共用构建时的 `NODE_ENV`，未设置时默认为 `development`。服务端组件和 Server Functions 可以读取运行进程的环境。
 
+浏览器索引和所有生成的浏览器脚本使用 `.js` ESM。宿主按清单的 `targets.browser` 和公开文件路径加载，保留已有构建的原始 URL。服务端和私有 SSR 目标仍使用 `.mjs`。新产物应分配新的 `buildId`。私有的 `browser/package.json` 让 Node 在 CommonJS 项目中也能导入浏览器 ESM。若用 Node 直接检查这些入口，需要提供实际安装的外置依赖。
+
+设置 `NODE_ENV=production` 后，函数和 CLI 自动压缩浏览器索引、页面入口、共享分片、动态入口的 JS 和生成的 CSS，缩短 JS 局部标识符并保留公开导出名，按服务端入口和显式动态导入追踪引用。构建器在内存中比较合包前后的每页静态请求、脚本体积和跨页缓存复用，可能增加构建时间和内存占用。保持组件独立即可，无需手动合成一个入口。索引包含全构建引用，同一物理文件的引用共用一次导入，成功后复用结果，失败后索引允许下次调用重新导入。
+
+同页条件渲染的组件可能一起下载，初始化仍按引用需要执行。按页合包时，已外置的 `react`、`react/jsx-runtime` 和 `react-dom` 可以按需加载。`import * as DOM from 'react-dom'` 保留与 `await import('react-dom')` 相同的命名空间对象。宿主映射须提供所需的具名导出，缺少导出会使依赖它的引用加载失败。合包不改变 `browserSharedModules`，共享 `react-dom/client` 等子路径仍须按原规则配置。
+
+要延迟下载某项功能，使用 `import()`。同一组件也作为 Flight 引用时，会保留可直接导入的入口。默认导入（含混合默认导入）、通配重导出、顶层 `await`、共享服务端文件中无法区分的导出和需要维持初始化顺序的模块可能限制合并。实际请求数取决于依赖图，HTTP 压缩由部署层配置。 [跨构建复用](rsc-host.md#跨构建共享浏览器模块)
+
 示例应用提供 `@ainess/rsc-build`、`@ainess/rsc`、`react`、`react-dom` 和 `react-server-dom-webpack`。在应用目录创建 `listing.jsx`。
 
 ```jsx
@@ -68,7 +76,7 @@ SSR 和浏览器继续使用同一 CSS Modules 局部名称。SSR 默认保留 J
 
 ## 从组件传递 Server Functions
 
-在 `actions.js` 声明模块级 `'use server'`。下面的动作返回表单结果。写入业务数据时，应在 Model 或业务服务中校验字段和用户权限。
+在 `actions.js` 声明模块级 `'use server'`。下面的动作返回表单结果。写入业务数据时，HTTP 宿主在读取参数前通过 `authorize` 认证用户、校验来源或 CSRF 凭据并判断目标访问权限。应用在调用 Model 或服务前校验外部字段，Model 或业务服务按领域规则核验具体写入权限。
 
 ```js
 'use server'
@@ -112,4 +120,4 @@ export default function TitleForm({ submit }) {
 
 将构建选项作为 ESM 配置的默认导出后，可以运行 `ainess-rsc build ./rsc.config.mjs`。CLI 内的 `root` 以配置文件目录为基准，省略时使用配置文件目录。运行 `ainess-rsc verify ./artifacts/first` 检查实际文件。两个命令成功时在标准输出打印清单 JSON，构建和校验接收进程取消信号。
 
-在 Ainess 源码工作区构建后，运行 `node --test 'packages/rsc-build/test/*.test.js'` 验证构建和 CLI。`node --test packages/rsc-build/test/browser.integration.js` 使用已安装的 Chrome 或 Playwright Chromium 验证 SSR 和水合，也可以用 `AINESS_TEST_CHROMIUM_EXECUTABLE` 指定浏览器路径。设置 `NODE_ENV=production` 验证生产 Flight 编解码。
+在 Ainess 源码工作区构建后，运行 `node --test 'packages/rsc-build/test/*.test.js'` 验证构建和 CLI。`pnpm --filter @ainess/rsc-build test:integration` 使用本机 Chrome 或 Playwright Chromium 验证 SSR、水合和各页实际请求，可以用 `AINESS_TEST_CHROMIUM_EXECUTABLE` 指定浏览器路径。设置 `NODE_ENV=production` 验证生产 Flight 编解码。运行 `NODE_ENV=production AINESS_RSC_BUILD_BENCHMARK=1 node --test packages/rsc-build/test/production.integration.js`，记录冷加载 JS 请求数、原始字节和五轮固定延迟下首次点击更新计数的中位耗时。

@@ -1,6 +1,6 @@
 # shadcn/ui Theming & Customization
 
-Theme configuration, CSS variables, dark mode, and component customization.
+The website uses the shared light theme in `packages/ui-shared/src/styles/theme.css`. Use its semantic tokens. The following setup examples cover standalone projects with their own themes, aliases and build configuration.
 
 ## Dark Mode Setup
 
@@ -366,7 +366,7 @@ className="rounded-lg"  /* Uses var(--radius) */
 
 1. **Use CSS Variables**: Enables runtime theme switching
 2. **Consistent Foreground Colors**: Pair each color with appropriate foreground
-3. **Test Both Themes**: Verify components in light and dark modes
+3. **Theme coverage** — Verify the themes supported by the project.
 4. **Semantic Naming**: Use `destructive` not `red`, `muted` not `gray`
 5. **Accessibility**: Maintain sufficient color contrast (WCAG AA minimum)
 6. **Component Overrides**: Use `className` prop for one-off customization

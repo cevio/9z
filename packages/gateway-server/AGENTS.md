@@ -7,3 +7,6 @@
 - Gateway 的 `build` 和 `prepack` 只处理本包的首页 RSC 产物。其他页面服务独立发布其产物。
 - `src/controllers/` 放 HTTP、页面和 Micro 路由定义。首页使用 `index.rsc.ts`，由本地 HTTP Controller 调用。HTTP 适配和 HOM、上传共用的请求处理放在 `src/http/`。Gateway 根据根规则从原始服务名、路径和入口得出精确的 RPC 方法。
 - 生产入口通过 `ainess start` 启动。配置和验收步骤见 [README.md](README.md)。修改装配、路由、上传或 Redis 后从公开入口验证；涉及 Redis 集群的变更用真实 Redis Cluster 验证。
+- Gateway 运行时集成测试依赖本机 `redis-server`，缺少时整组跳过。组内的浏览器导航用例还需要 Google Chrome。
+- 修改 RSC 加载或归属校验时，验证同一 Gateway 进程能接入新服务和新构建。直接请求不存在的构建资源应返回 404。业务页面返回的 Flight 引用了缺失的构建、未登记的入口或不属于最终提供方的模块时，Gateway 关闭该流并返回 502。
+- 修改浏览器入口或 RSC 导航时，用真实浏览器验证普通站内页面链接、后退和前进均收到 Flight 响应，沿用原文档。未登录访问受限页面时，确认浏览器仍能跳转到授权入口并保留 `returnTo`。

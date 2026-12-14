@@ -152,7 +152,7 @@ Style direction: [new style keywords]
 ## Common Pitfalls
 
 1. **Too detailed** - AI generates complexity; request "simple"
-2. **Unclear background** - Specify "plain white background"
+2. **Unclear background** - Specify the intended background or transparency.
 3. **Text issues** - AI struggles with text; generate mark separately
 4. **Wrong aspect** - Specify "1:1 square" or "horizontal"
 5. **Realistic style** - Add "illustration, vector-style, not photorealistic"

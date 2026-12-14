@@ -1,46 +1,42 @@
 # shadcn/ui Component Reference
 
-Complete catalog of shadcn/ui components with usage patterns and installation.
-
-## Installation
-
-**Add specific components:**
-```bash
-npx shadcn@latest add button
-npx shadcn@latest add button card dialog  # Multiple
-npx shadcn@latest add --all              # All components
-```
-
-Components install to `components/ui/` with automatic dependency management.
+Use [the shared UI package](../../../../packages/ui-shared/AGENTS.md) and its public `@9z/ui-shared/*` exports for this website. For missing controls, follow the [registry workflow](../../shadcn/SKILL.md#workflow-for-registry-changes). Examples using `@/components/ui/*` are for standalone projects with those local components. Radix examples use `asChild`, while this project uses Base UI `render`.
 
 ## Form & Input Components
 
 ### Button
 ```tsx
-import { Button } from "@/components/ui/button"
+import { Button } from '@9z/ui-shared/button'
+import type { ReactNode } from 'react'
 
-<Button variant="default">Default</Button>
-<Button variant="destructive">Delete</Button>
-<Button variant="outline" size="sm">Small Outline</Button>
-<Button variant="ghost" size="icon"><Icon /></Button>
-<Button variant="link">Link Style</Button>
+export function ButtonExamples({ settingsIcon }: { settingsIcon: ReactNode }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button>Default</Button>
+      <Button variant="destructive">Delete</Button>
+      <Button variant="outline" size="sm">Small Outline</Button>
+      <Button variant="ghost" size="icon" aria-label="Settings">{settingsIcon}</Button>
+      <Button variant="link">Link Style</Button>
+    </div>
+  )
+}
 ```
 
 Variants: `default | destructive | outline | secondary | ghost | link`
-Sizes: `default | sm | lg | icon`
+Sizes: `default | xs | sm | lg | icon | icon-xs | icon-sm | icon-lg`
 
 ### Input
 ```tsx
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Field, FieldLabel } from '@9z/ui-shared/field'
+import { Input } from '@9z/ui-shared/input'
 
-<div className="space-y-2">
-  <Label htmlFor="email">Email</Label>
+<Field>
+  <FieldLabel htmlFor="email">Email</FieldLabel>
   <Input id="email" type="email" placeholder="you@example.com" />
-</div>
+</Field>
 ```
 
-### Form (with React Hook Form + Zod)
+### Standalone form with React Hook Form and Zod
 ```tsx
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -125,23 +121,27 @@ import { Label } from "@/components/ui/label"
 
 ### Textarea
 ```tsx
-import { Textarea } from "@/components/ui/textarea"
+import { Field, FieldLabel } from '@9z/ui-shared/field'
+import { Textarea } from '@9z/ui-shared/textarea'
 
-<Textarea placeholder="Type your message here." />
+<Field>
+  <FieldLabel htmlFor="message">Message</FieldLabel>
+  <Textarea id="message" name="message" />
+</Field>
 ```
 
 ### Switch
 ```tsx
-import { Switch } from "@/components/ui/switch"
-import { Label } from "@/components/ui/label"
+import { Field, FieldLabel } from '@9z/ui-shared/field'
+import { Switch } from '@9z/ui-shared/switch'
 
-<div className="flex items-center space-x-2">
+<Field orientation="horizontal">
   <Switch id="airplane-mode" />
-  <Label htmlFor="airplane-mode">Airplane Mode</Label>
-</div>
+  <FieldLabel htmlFor="airplane-mode">Airplane Mode</FieldLabel>
+</Field>
 ```
 
-### Date Picker
+### Date Picker (Radix example)
 ```tsx
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -169,7 +169,8 @@ const [date, setDate] = useState<Date>()
 
 ### Card
 ```tsx
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from '@9z/ui-shared/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@9z/ui-shared/card'
 
 <Card>
   <CardHeader>
@@ -238,7 +239,7 @@ import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMe
 
 ## Overlays & Dialogs
 
-### Dialog
+### Dialog (Radix example)
 ```tsx
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
@@ -319,43 +320,59 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 ```
 
 ### Alert Dialog
-```tsx
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 
-<AlertDialog>
-  <AlertDialogTrigger asChild>
-    <Button variant="destructive">Delete</Button>
-  </AlertDialogTrigger>
-  <AlertDialogContent>
-    <AlertDialogHeader>
-      <AlertDialogTitle>Absolutely sure?</AlertDialogTitle>
-      <AlertDialogDescription>
-        This permanently deletes your account and removes data from servers.
-      </AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>Cancel</AlertDialogCancel>
-      <AlertDialogAction>Continue</AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>
+The page owns the action and its outcome. For logout, only the confirm button may start the request. This example runs in a client component inside the site theme.
+
+```tsx
+'use client'
+
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@9z/ui-shared/alert-dialog'
+import { Button } from '@9z/ui-shared/button'
+import { useRef } from 'react'
+
+export function LogoutDialog({ onConfirm }: { onConfirm: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null)
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger render={<Button variant="outline" />}>退出登录</AlertDialogTrigger>
+      <AlertDialogContent data-ui-theme="site" initialFocus={cancel}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>退出登录？</AlertDialogTitle>
+          <AlertDialogDescription>退出后需要重新登录才能访问账户。</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel ref={cancel}>取消</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>退出登录</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
 ```
 
 ## Feedback & Status
 
 ### Alert
 ```tsx
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from '@9z/ui-shared/alert'
 
-<Alert>
-  <AlertTitle>Heads up!</AlertTitle>
-  <AlertDescription>You can add components using CLI.</AlertDescription>
-</Alert>
-
-<Alert variant="destructive">
-  <AlertTitle>Error</AlertTitle>
-  <AlertDescription>Session expired. Please log in.</AlertDescription>
-</Alert>
+export function AlertExamples() {
+  return (
+    <div className="grid gap-4">
+      <Alert>
+        <AlertTitle>Saved</AlertTitle>
+        <AlertDescription>Your profile has been updated.</AlertDescription>
+      </Alert>
+      <Alert variant="destructive">
+        <AlertTitle>Error</AlertTitle>
+        <AlertDescription>Session expired. Please log in.</AlertDescription>
+      </Alert>
+    </div>
+  )
+}
 ```
 
 ### Progress
@@ -382,7 +399,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 ### Table
 ```tsx
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@9z/ui-shared/table'
 
 <Table>
   <TableCaption>Recent invoices</TableCaption>
@@ -405,10 +422,10 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 
 ### Avatar
 ```tsx
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from '@9z/ui-shared/avatar'
 
 <Avatar>
-  <AvatarImage src="https://github.com/shadcn.png" />
+  <AvatarImage src="https://github.com/shadcn.png" alt="shadcn" />
   <AvatarFallback>CN</AvatarFallback>
 </Avatar>
 ```

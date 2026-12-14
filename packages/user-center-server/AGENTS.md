@@ -16,4 +16,7 @@
 - `controllers/users/account.rpc.ts` 承载内部 Micro 方法 `users.account`。Controller 通过授权中心核实调用方转交的浏览器会话，Model 只读取当前会话本人的邮箱、昵称和头像，供后台外壳使用。
 - 登录确认密码记录时在数据库共享锁内读取授权中心的凭据标记。密码重置 Model 持有写锁并在提交密码前撤销旧会话，撤销失败则回滚并释放验证码占用。
 - `controllers/users/forbidden.rpc.ts` 承载后台账号禁用和恢复操作。User Center Model 校验操作者当前的管理员权限并禁止管理员禁用自己。禁用时持有目标账号写锁并通过授权中心撤销会话。登录在验密后检查当前禁用状态，由 `login-forbidden.rsc.ts` 渲染 HTTP 403 错误页。
-- 通过公开 Gateway 页面测试注册、登录、补全资料和密码重置。通过独立 Micro 客户端验证完整资料的缓存命中、保存时刷新和数据源切换。改动 Redis 操作时验证单节点和集群。
+- `test/application.test.ts` 通过 `USER_CENTER_PG_TEST_URL` 连接隔离的 PostgreSQL 测试库，未设置时整组跳过。组内的浏览器导航用例还需要 Google Chrome。
+- 通过公开 Gateway 页面测试注册、登录、补全资料和密码重置。通过独立 Micro 客户端验证完整资料的缓存命中、保存时刷新和数据源切换。
+- 后台功能变更通过 Gateway 验证受影响的行为。管理员权限变化后，再次访问用户列表按最新权限判定。管理员不能禁用自己。禁用账号后旧会话失效，恢复后可重新登录，旧会话仍无效。
+- 改动 Redis 操作时分别验证单节点和实际集群。集成测试默认启动本机 `redis-server`。集群测试按 [README.md](README.md#构建和验证) 设置 `USER_CENTER_TEST_REDIS_NODES`，值为启动节点 JSON 数组。

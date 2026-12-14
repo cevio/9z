@@ -127,6 +127,7 @@ function useAccountRequest(route: UserCenterPage) {
       options: RequestOptions = {},
     ): Promise<AccountSuccess | undefined> => {
       if (busy.current) return
+      const isCurrent = () => form.isConnected && options.isCurrent?.() !== false
       busy.current = true
       setPending(action)
       setError(null)
@@ -140,7 +141,7 @@ function useAccountRequest(route: UserCenterPage) {
           body: JSON.stringify(payload),
         })
         const body = (await response.json().catch(() => null)) as AccountResponse | null
-        if (options.isCurrent?.() === false) return
+        if (!isCurrent()) return
         if (options.onRetryAfter) {
           const retryAfter = Number(response.headers.get('retry-after'))
           if (Number.isSafeInteger(retryAfter) && retryAfter > 0) options.onRetryAfter(retryAfter)
@@ -163,7 +164,7 @@ function useAccountRequest(route: UserCenterPage) {
         )
         options.onError?.(response.status, body?.code)
       } catch {
-        if (options.isCurrent?.() !== false) reject(form, requestError)
+        if (isCurrent()) reject(form, requestError)
       } finally {
         busy.current = false
         setPending(null)
@@ -408,6 +409,7 @@ function ReturnLink({ returnTo, register = false }: AccountViewProps & { registe
         size="xs"
         className={linkLayout}
         href={authStartLocation(AuthorizationScene.Web, returnTo)}
+        target="_self"
       >
         返回登录
       </ButtonLink>
@@ -429,7 +431,12 @@ function Completion({
         {title}
       </PageTitle>
       <p className="m-0 -mt-3 mb-6 text-center text-muted-foreground">{description}</p>
-      <ButtonLink size="lg" className={actionLayout} href={authStartLocation(AuthorizationScene.Web, returnTo)}>
+      <ButtonLink
+        size="lg"
+        className={actionLayout}
+        href={authStartLocation(AuthorizationScene.Web, returnTo)}
+        target="_self"
+      >
         {link}
       </ButtonLink>
     </>
@@ -447,14 +454,7 @@ function Login({ returnTo }: AccountViewProps) {
     const current = form.current
     if (!current) return
     setFlow('checking')
-    const result = await run(
-      current,
-      'check',
-      { scene: AuthorizationScene.Web, params: { returnTo: returnTo || '/' } },
-      {
-        isCurrent: () => current.isConnected,
-      },
-    )
+    const result = await run(current, 'check', { scene: AuthorizationScene.Web, params: { returnTo: returnTo || '/' } })
     if (result?.redirectTo) {
       window.location.replace(result.redirectTo)
       return
@@ -500,11 +500,7 @@ function Login({ returnTo }: AccountViewProps) {
       {
         isCurrent() {
           const current = formValues(currentForm)
-          return (
-            currentForm.isConnected &&
-            normalizeAccountEmail(current('email')) === email &&
-            current('password') === password
-          )
+          return normalizeAccountEmail(current('email')) === email && current('password') === password
         },
         onError(status, code) {
           if (status === 403 && code === userAccountForbiddenCode) {
@@ -803,7 +799,7 @@ function Profile({ returnTo, profile }: AccountViewProps) {
         </FieldGroup>
       </form>
       {editing && request.errorStatus === 409 ? (
-        <ButtonLink variant="link" size="xs" className="mt-[25px] w-full" href={profilePath}>
+        <ButtonLink variant="link" size="xs" className="mt-[25px] w-full" href={profilePath} target="_self">
           重新加载资料
         </ButtonLink>
       ) : (

@@ -19,6 +19,7 @@ import { RegistryClient, type RpcAddress } from '@ainess/registry-client'
 import { RegistryServer } from '@ainess/registry-server'
 import { RpcError } from '@ainess/rpc'
 import pg from 'pg'
+import { chromium } from 'playwright-core'
 import { createUserCenterApp } from '../dist/app.js'
 import { startTestGateway } from './support/gateway.ts'
 import { listenSmtp } from './support/smtp.ts'
@@ -324,6 +325,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       assert.ok(loginHtml.includes(`href="${next}"`), `missing server-rendered link to ${next}`)
       const nextHtml = await (await get(next)).text()
       assert.ok(nextHtml.includes(`href="${authStartWithReturnTo.replace('&', '&amp;')}"`))
+      assert.match(nextHtml, /<a\b(?=[^>]*href="\/auth-center\/start\?)[^>]*target="_self"/u)
     }
   })
 
@@ -372,6 +374,35 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const flow = { loginChallenge, flowCookie: loginFlowCookie(guestStart, loginChallenge) }
   assert.equal(responseCookie(guestStart, sessionCookieName), undefined)
   assert.equal((await get(startLogin.pathname + startLogin.search, flow.flowCookie)).status, 200)
+
+  await t.test('a late registration response does not redirect after going back to login', async probe => {
+    const browser = await chromium.launch({ channel: 'chrome' }).catch(error => {
+      if (!error.message.includes("Chromium distribution 'chrome' is not found")) throw error
+      probe.skip('Google Chrome is required for browser navigation')
+    })
+    if (!browser) return
+    probe.after(() => browser.close())
+    const page = await browser.newPage()
+    const login = page.getByRole('button', { name: '登录', exact: true })
+    await page.goto(origin + loginPath)
+    await login.waitFor()
+    await page.getByRole('link', { name: '注册账号' }).click()
+    await page.locator('#register-email').fill('late@example.com')
+    await page.locator('#register-password').fill('example-password')
+    await page.locator('#register-code').fill('123456')
+
+    const registration = `${origin}/-/user-center/register`
+    await page.route(registration, async route => {
+      await page.goBack()
+      await login.waitFor()
+      await route.fulfill({ json: { ok: true }, headers: { etag: `"${'a'.repeat(64)}"` } })
+    })
+    const response = page.waitForResponse(registration)
+    await page.getByRole('button', { name: '注册并继续' }).click()
+    await (await response).finished()
+    await page.waitForLoadState('networkidle')
+    assert.equal(page.url(), origin + loginPath)
+  })
 
   const fixture = await get(`${authStartPath}?scene=fixture&target=fixture`)
   assert.equal(fixture.status, 302)

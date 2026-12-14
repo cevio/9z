@@ -18,14 +18,14 @@ const clientPath = '/-/rsc/client'
 const assetsPath = '/-/rsc/assets'
 const browserDirectory = new URL('../browser/', import.meta.url)
 export const pageClient = {
-  clientEntry: `${clientPath}/entry.mjs`,
+  clientEntry: `${clientPath}/entry.js`,
   importMap: {
     imports: {
-      react: `${clientPath}/react.mjs`,
-      'react-dom': `${clientPath}/react-dom.mjs`,
-      'react-dom/client': `${clientPath}/react-dom-client.mjs`,
-      'react/jsx-runtime': `${clientPath}/jsx-runtime.mjs`,
-      'react/jsx-dev-runtime': `${clientPath}/jsx-dev-runtime.mjs`,
+      react: `${clientPath}/react.js`,
+      'react-dom': `${clientPath}/react-dom.js`,
+      'react-dom/client': `${clientPath}/react-dom-client.js`,
+      'react/jsx-runtime': `${clientPath}/jsx-runtime.js`,
+      'react/jsx-dev-runtime': `${clientPath}/jsx-dev-runtime.js`,
     },
   },
 } satisfies Pick<RscHostPageOptions, 'clientEntry' | 'importMap'>
@@ -107,7 +107,7 @@ function providerBuilds(micro: Context['micro'], artifactDirectory: string, sign
 async function mountBrowserAssets(ctx: Context, http: Pick<HttpService, 'routeLiteral'>) {
   const files = await readdir(browserDirectory)
   for (const file of files) {
-    const type = file.endsWith('.mjs') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : undefined
+    const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : undefined
     if (type === undefined) continue
     const contents = await readFile(new URL(file, browserDirectory))
     ctx.effect(() =>

@@ -16,6 +16,8 @@
 
 Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `returnTo`。授权中心检查会话，已登录时进入续接页，需要登录时跳到 `/user-center/login` 并携带 `loginChallenge`。授权中心暂不可用或超时时，直接打开用户中心登录页仍可显示表单。
 
+登录页的注册和找回密码链接支持 RSC 导航。离开表单后，原表单的请求结果不会触发页面跳转。返回登录的链接用 `target="_self"` 直接打开授权入口，由浏览器一次完成设置 Cookie 和跟随重定向。资料冲突后的“重新加载资料”也保留整页加载。
+
 登录页使用授权入口提供的 `loginChallenge` 提交邮箱和密码。直接打开未带挑战的登录页时，仍以 `{ "scene": "web", "params": { "returnTo": "/..." } }` 发起原有授权检查。密码错误时可继续当前请求。请求失效时返回 `409` 和 `login_expired`，重试会带着目标地址回到授权入口。完成授权后，浏览器按 `redirectTo` 前往续接页。默认目标为首页。 [授权中心](../auth-center-server/README.md)
 
 密码正确时，User Center 在提交身份或发放资料补全凭证前检查 `forbidden`。已禁用账号的登录请求返回 HTTP 403 和 `ACCOUNT_FORBIDDEN`，浏览器进入返回 HTTP 403 的「账号已禁用」页面。密码错误继续使用原有错误。
@@ -93,4 +95,4 @@ smtp:
 
 从工作区根目录执行 `pnpm build` 后，使用各服务自己的 `dist/rsc-publication.json` 按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
-`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。本机安装 Google Chrome 时，还会验证注册请求未完成时后退到登录页的行为。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。

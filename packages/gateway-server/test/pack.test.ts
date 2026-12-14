@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { readRscPublication } from '@9z/rsc-shared'
+
+test('Gateway React entry points reuse the shared browser runtime', async () => {
+  const browser = new URL('../dist/browser/', import.meta.url)
+  const runtime = await import(new URL('runtime.js', browser).href)
+  for (const [file, shared] of [
+    ['react.js', runtime.React],
+    ['react-dom.js', runtime.ReactDOM],
+    ['react-dom-client.js', runtime.ReactDOMClient],
+  ]) {
+    const entry = await import(new URL(file, browser).href)
+    assert.equal(entry.default, shared)
+    for (const name of Object.keys(entry)) {
+      if (name !== 'default') assert.equal(entry[name], shared[name])
+    }
+  }
+})
+
+test('Gateway browser bundles eliminate the React DOM development branch', () => {
+  const browser = new URL('../dist/browser/', import.meta.url)
+  for (const file of readdirSync(browser)) {
+    if (!file.endsWith('.js')) continue
+    const script = readFileSync(new URL(file, browser), 'utf8')
+    // React DevTools checks for this marker in React DOM's dead code probe.
+    assert.ok(!/throw new Error\(["']\^_\^["']\)/u.test(script), `${file} failed React DOM's dead code check`)
+  }
+})
 
 test('Gateway tarball contains only its published RSC home build', async t => {
   const packageRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -43,7 +69,8 @@ test('Gateway tarball contains only its published RSC home build', async t => {
   assert.ok(files.includes('package/dist/controllers/index.rsc.js'))
   assert.ok(files.includes('package/dist/views/home-publication.js'))
   assert.ok(!files.includes('package/dist/views/site-layouts.js'))
-  assert.ok(files.includes('package/dist/browser/entry.mjs'))
+  assert.ok(files.includes('package/dist/browser/entry.js'))
+  assert.ok(files.includes('package/dist/browser/runtime.js'))
   assert.ok(files.includes('package/dist/browser/home.css'))
   assert.ok(files.includes('package/dist/home-publication.json'))
   assert.ok(!files.includes('package/dist/rsc-mounts.json'))

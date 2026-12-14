@@ -11,7 +11,7 @@
     "dist/{controllers,http,models}/**/*.js",
     "dist/views/{home-publication,layout,rsc-host}.js",
     "dist/app.d.ts",
-    "dist/browser/*.mjs",
+    "dist/browser/*.js",
     "dist/browser/home.css",
     "dist/rsc",
     "dist/home-publication.json"
@@ -47,7 +47,7 @@
     "@ainess/registry-client": "4.0.0",
     "@ainess/rpc": "4.0.0",
     "@ainess/rsc": "4.0.0",
-    "@ainess/rsc-host": "4.1.0",
+    "@ainess/rsc-host": "4.1.1",
     "@ainess/runtime": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
     "@fastify/busboy": "3.2.7",
@@ -63,13 +63,14 @@
     "@9z/admin-shared": "workspace:*",
     "@ainess/config-center-server": "4.0.0",
     "@ainess/registry-server": "4.0.0",
-    "@ainess/rsc-build": "4.0.0",
+    "@ainess/rsc-build": "4.0.3",
     "@tailwindcss/cli": "4.3.5",
     "@types/koa": "3.0.4",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
     "tailwindcss": "4.3.5"
   }
 }

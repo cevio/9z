@@ -36,6 +36,7 @@ import { openRscArtifact } from '@ainess/rsc/artifact'
 import { createRscRpcMethod } from '@ainess/rsc/micro'
 import { startRscArtifactWorker } from '@ainess/rsc/worker'
 import { buildRscModule } from '@ainess/rsc-build'
+import { chromium } from 'playwright-core'
 import { createElement } from 'react'
 import { createGatewayApp } from '../dist/app.js'
 import type {} from '../dist/views/rsc-host.js'
@@ -269,6 +270,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   await t.test('serves a new page provider and an upgraded build without restarting Gateway', async probe => {
     const moduleId = 'release-pages'
     const pagePath = `/${moduleId}/overview`
+    const assets = `/-/rsc/assets/${moduleId}`
     const firstOrigin = `http://${host}:${first.ctx.http.address()?.port}`
     const source = join(directory, 'release-page-source')
     await mkdir(source)
@@ -298,9 +300,11 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
       const target = { moduleId, buildId, entryId: 'overview' }
       const style = manifest.styles?.[0]
       assert.ok(style)
-      const path = `/-/rsc/assets/${moduleId}/${buildId}`
+      const { browser, server } = manifest.targets
+      assert.ok(browser)
+      const path = `${assets}/${buildId}`
       const css = await readFile(join(outputDir, style), 'utf8')
-      return { worker, target, css, cssPath: `${path}/${style}`, serverPath: `${path}/${manifest.targets.server}` }
+      return { worker, target, css, cssPath: `${path}/${style}`, browser, serverPath: `${path}/${server}` }
     }
 
     async function listen(build: Awaited<ReturnType<typeof publish>>) {
@@ -386,8 +390,12 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
     const previousAsset = await fetch(origin + oldBuild.cssPath)
     assert.equal(previousAsset.status, 200)
     assert.equal(await previousAsset.text(), oldBuild.css)
+    const script = await fetch(`${origin}${assets}/${newBuild.target.buildId}/${newBuild.browser}`)
+    assert.equal(script.status, 200)
+    assert.match(script.headers.get('content-type') ?? '', /javascript/u)
+    assert.ok((await script.text()).length > 0)
     await expectNativeError(await fetch(origin + newBuild.serverPath), 404)
-    await expectNativeError(await fetch(`${origin}/-/rsc/assets/${moduleId}/missing/browser/index.mjs`), 404)
+    await expectNativeError(await fetch(`${origin}${assets}/missing/${newBuild.browser}`), 404)
     await expectNativeError(await fetch(`${origin}${pagePath}?build=missing`), 502)
     await expectNativeError(await fetch(`${origin}${pagePath}?entry=missing`), 502)
     await expectNativeError(await fetch(`${origin}/foreign-release-pages/overview`), 502)
@@ -500,7 +508,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.equal(received?.namespace, 'http')
   assert.equal(received?.path, 'posts')
 
-  const entryScript = await fetch(`${origin}/-/rsc/client/entry.mjs`)
+  const entryScript = await fetch(`${origin}/-/rsc/client/entry.js`)
   assert.equal(entryScript.status, 200)
   await entryScript.arrayBuffer()
 
@@ -907,7 +915,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.match(overviewHtml, /<main\b[^>]*data-slot="sidebar-inset"/u)
   assert.match(overviewHtml, /<div\b[^>]*id="control-content"[^>]*><\/div>/u)
   assert.match(overviewHtml, /<link\b[^>]*\bdata-ainess-rsc-style\b[^>]*\bhref="\/-\/rsc\/assets\/control\//u)
-  const clientEntry = '/-/rsc/client/entry.mjs'
+  const clientEntry = '/-/rsc/client/entry.js'
   assert.ok(overviewHtml.includes(`<script type="module" src="${clientEntry}"`))
 
   const navigationMediaType = 'application/vnd.ainess.rsc-navigation.v1'
@@ -919,6 +927,52 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   assert.ok(navigation.includes(`"clientEntry":"${clientEntry}"`))
   assert.match(navigation, /"ControlLayout"/u)
   assert.match(navigation, /"overview":"\/control\/overview"/u)
+
+  await t.test('click, back and forward use Flight in the original document', async probe => {
+    const browser = await chromium.launch({ channel: 'chrome' }).catch(error => {
+      if (!error.message.includes("Chromium distribution 'chrome' is not found")) throw error
+      probe.skip('Google Chrome is required for browser navigation')
+    })
+    if (!browser) return
+    probe.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.context().addCookies([{ name: 'test', value: 'session', url: origin }])
+    const scripts: string[] = []
+    page.on('request', request => {
+      if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname)
+    })
+    await page.goto(origin, { waitUntil: 'networkidle' })
+    const gatewayScripts = () => scripts.filter(path => path.startsWith('/-/rsc/client/')).sort()
+    const homeScripts = [clientEntry, '/-/rsc/client/jsx-runtime.js', '/-/rsc/client/runtime.js']
+    assert.deepEqual(gatewayScripts(), homeScripts)
+    const documents: string[] = []
+    const flights: string[] = []
+    page.on('response', response => {
+      if (response.request().isNavigationRequest()) documents.push(response.url())
+      if (response.headers()['content-type']?.startsWith(navigationMediaType)) flights.push(response.url())
+    })
+
+    const overviewLink = page.locator(`#home-navigation a[href="${overviewPath}"]`)
+    const consolePage = page.locator('[data-site-layout="control"]')
+    await overviewLink.click()
+    await consolePage.waitFor()
+    assert.equal(page.url(), origin + overviewPath)
+    await page.goBack()
+    await overviewLink.waitFor()
+    await page.goForward()
+    await consolePage.waitFor()
+    assert.deepEqual(documents, [])
+    assert.deepEqual(flights, [origin + overviewPath, `${origin}/`, origin + overviewPath])
+    assert.deepEqual(gatewayScripts(), [...homeScripts, '/-/rsc/client/react.js', '/-/rsc/client/react-dom.js'].sort())
+    for (const path of scripts) assert.match(path, /\.js$/u)
+
+    await page.goBack()
+    await overviewLink.waitFor()
+    await page.context().clearCookies()
+    await overviewLink.click()
+    await page.waitForURL('**/auth-center/start?*')
+    assert.equal(new URL(page.url()).searchParams.get('returnTo'), overviewPath)
+  })
 
   await t.test('renders published Admin links and explicit groups in order', async () => {
     const path = 'moderation/queue'
@@ -988,7 +1042,7 @@ test('Gateway shares navigation, preserves View targets, and serves the built Co
   })
 
   await t.test('pairs a named View route with its configured browser layout entry', async () => {
-    const clientEntry = '/custom-client.mjs'
+    const clientEntry = '/custom-client.js'
     const configured = await createGatewayApp(registry.address, {
       views: [
         {

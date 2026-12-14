@@ -16,6 +16,10 @@ Gateway 根据入口选择 View 或 HOM 编码，RPC 请求用 `kind: 'view'` �
 
 页面服务可在原命名方法上返回错误状态和错误页 Flight 流。Gateway 用原始状态输出 HTML，并保留 Flight 请求的错误状态。页面方法未发布或服务无法连接时，Gateway 直接返回路由或传输状态。
 
+首访和刷新时浏览器加载 HTML。水合完成后，默认浏览器入口通过 `root.navigate()` 加载普通站内页面链接，成功后写入浏览器历史。前进和后退按当前地址请求 Flight，不新增历史记录。连续切换时取消上一次尚未完成的请求。需要 HTTP 重定向或显示错误页时，由浏览器直接打开目标地址。
+
+带 `target` 的链接（包括 `target="_self"`）、下载、外链、带片段的链接和修饰键点击保留浏览器行为。业务代码通过 `location.assign()`、`location.replace()` 发起的跳转不经过链接处理。
+
 页面沿用 Ainess 的 `HEAD` 回退，复用 `GET` 路由并只返回响应头。Gateway 继续传递原始 HTTP 方法，由目标 RPC 决定具体处理行为。
 
 HTTP、页面与 Micro Controller 共用 `src/controllers/`。HTTP Controller 从原始请求目标读取服务名和路径。本站首页的页面入口是 `index.rsc.ts`，由本地 HTTP Controller 装配。
@@ -72,7 +76,11 @@ pnpm --filter @9z/gateway-server start
 
 ### RSC 发布
 
-Gateway 的常规 `build` 先删除本包的 `dist/`，再生成代码、浏览器资源和本地首页 RSC 产物。构建完成后运行 `pnpm --filter @9z/gateway-server pack`，`prepack` 只收录 `dist/home-publication.json` 指定的首页构建。浏览器入口位于 `/-/rsc/client/`，构建资源位于 `/-/rsc/assets/<moduleId>/<buildId>/`。
+Gateway 的常规 `build` 先删除本包的 `dist/`，再生成代码、浏览器资源和本地首页 RSC 产物。构建完成后运行 `pnpm --filter @9z/gateway-server pack`，`prepack` 只收录 `dist/home-publication.json` 指定的首页构建。
+
+Gateway 用 esbuild 压缩 `/-/rsc/client/` 下的浏览器脚本。`runtime.js` 集中打包 React、React DOM 和 React DOM Client，宿主入口 `entry.js` 和页面通过 import map 加载的 React 模块复用同一份实例。两个 JSX 运行时按需独立加载。
+
+页面构建资源位于 `/-/rsc/assets/<moduleId>/<buildId>/`。首屏和站内导航加载的脚本统一使用 `.js` ESM。服务端和私有 SSR 入口保留 `.mjs`，不向浏览器公开。
 
 业务服务先构建，在其新实例接收流量前，把同一次构建的产物发布到 Gateway 配置的绝对路径。已有依赖产物时，只需运行目标服务的 `build`。从干净工作区构建用户中心时，先构建它使用的 Admin 外壳和共享依赖。
 
@@ -90,4 +98,4 @@ pnpm publish:rsc packages/user-center-server/dist/rsc-publication.json /absolute
 
 ## 验证
 
-运行根目录的 `pnpm test`。Gateway 测试覆盖真实 HTTP/Micro 路由、文件上传、配置中心启动和 Redis 共享导航。运行 Redis 集成测试需要本机可执行的 `redis-server`。
+运行根目录的 `pnpm test`。Gateway 测试覆盖真实 HTTP/Micro 路由、文件上传、配置中心启动和 Redis 共享导航。运行 Redis 集成测试需要本机可执行的 `redis-server`。本机安装 Google Chrome 时，浏览器测试还会点击首页链接，验证 Flight 导航、前进后退和未登录跳转。

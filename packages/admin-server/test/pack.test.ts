@@ -46,6 +46,7 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   assert.deepEqual(files.filter(file => file.endsWith('.d.ts')).sort(), [
     'package/dist/app.d.ts',
     'package/dist/index.d.ts',
+    'package/dist/views/admin-pagination.d.ts',
     'package/dist/views/control-shell.d.ts',
   ])
   assert.ok(files.includes('package/dist/views/navigation-links.js'))
@@ -58,7 +59,13 @@ test('Admin packs only the RSC build referenced by its publication', async t => 
   assert.ok(files.includes('package/dist/controllers/navigation/publish.rpc.js'))
   assert.ok(!files.some(file => file.startsWith('package/dist/controllers/~/')))
   assert.ok(!files.includes('package/dist/controllers/view/resolve.rpc.js'))
-  for (const file of ['control-layout.js', 'control-shell.js', 'control-navigation.js', 'control-navigation.css']) {
+  for (const file of [
+    'admin-pagination.js',
+    'control-layout.js',
+    'control-shell.js',
+    'control-navigation.js',
+    'control-navigation.css',
+  ]) {
     assert.ok(files.includes(`package/dist/views/${file}`), file)
   }
   const packedMetadata = await run('tar', ['-xOf', archive, 'package/package.json'])

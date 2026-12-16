@@ -1,9 +1,13 @@
-import { definePageController, type PageCall, type PageErrorRenderer } from '@9z/gateway-shared'
-import { resolveHome } from '@9z/home-shared'
+import { pageTitle } from '@9z/home-shared/site'
+import { articlePageSize, reading, friendLinks } from '../protocol/configs.js'
+import type { ConfigValues } from '@9z/configs-shared'
+import { definePageController, joinCookieHeaders, type PageCall, type PageErrorRenderer } from '@9z/gateway-shared'
+import { resolveHome, resolveHomeAccount, type HomeAccount } from '@9z/home-shared'
+import { authStartLocation, AuthorizationScene } from '@9z/auth-center-shared/scene'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelCall } from '@ainess/model'
 import { termSlug, entrySlug } from '../protocol/inputs.js'
-import { blog, blogHome } from '../protocol/routes.js'
+import { blog, blogHome, destination } from '../protocol/routes.js'
 import { authors, viewer } from './viewer.js'
 import { type Viewer, existing, BlogError } from '../models/operations.js'
 import { latestPostLimit } from '../models/post-queries.js'
@@ -11,6 +15,8 @@ import type {} from '../services/blog-view.service.js'
 import type { Home, Archives, Friends, LinesData, LinesInput } from '../protocol/views.js'
 
 export interface LinesRequest {
+  reading: ConfigValues<typeof reading>
+  friendLinks: ConfigValues<typeof friendLinks>
   read: Context['models']['blogPublic']
   call: ModelCall<Viewer>
   data: PageCall['data']
@@ -28,12 +34,11 @@ function parseRoute(path: string) {
 }
 type Route = NonNullable<ReturnType<typeof parseRoute>>
 
-async function scopedContent({ kind, slug }: Route, { read, call, data }: LinesRequest) {
+async function scopedContent({ kind, slug }: Route, { read, call, data, reading: options }: LinesRequest) {
   if (kind === 'pages') {
     const item = existing(await read.readPage({ slug }, call))
     return { kind: 'pages', title: item.title, item } as const
   }
-  const categories = await read.listCategories({}, call)
   if (kind === 'posts') {
     const target = { slug }
     const preview =
@@ -54,16 +59,13 @@ async function scopedContent({ kind, slug }: Route, { read, call, data }: LinesR
       ...opened,
       comments,
       connections: existing(connections),
-      categories,
     } as const
   }
   const page = listPageNumber(data.rawQuery.page) || 1
-  const listed = kind === 'categories' ? categories.find(c => c.slug === slug) : undefined
-  const term = listed ?? existing(await (kind === 'categories' ? read.readCategory : read.readTag)({ slug }, call))
-  const limit = 9
+  const term = existing(await (kind === 'categories' ? read.readCategory : read.readTag)({ slug }, call))
+  const limit = articlePageSize(options.pageSize, kind)
   const filter = kind === 'categories' ? { categorySlug: slug } : { tagSlug: slug }
   const result = await read.listPosts({ page, limit, ...filter }, call)
-  if (!listed && 'description' in term) categories.push({ ...term, postCount: result.total })
   return {
     kind: 'list',
     title: kind === 'tags' ? `#${term.name}` : term.name,
@@ -71,7 +73,6 @@ async function scopedContent({ kind, slug }: Route, { read, call, data }: LinesR
     term,
     limit,
     page,
-    categories,
     ...result,
   } as const
 }
@@ -79,23 +80,49 @@ async function scopedContent({ kind, slug }: Route, { read, call, data }: LinesR
 type Main = Home | Archives | Friends | Awaited<ReturnType<typeof scopedContent>>
 type Load = (request: LinesRequest) => Promise<Main>
 
+async function blogAccount(ctx: Context, { data, signal }: PageCall, caller: Viewer): Promise<HomeAccount> {
+  if (caller?.unavailable) return { kind: 'unavailable' }
+  const returnTo = data.requestTarget
+  if (caller?.userId) {
+    const account = await resolveHomeAccount(ctx.micro, joinCookieHeaders(data.headers.cookie), { signal })
+    if (account.kind === 'member') return { ...account, logoutHref: destination(account.logoutHref, { returnTo }) }
+    return { kind: 'unavailable' }
+  }
+  return { kind: 'guest', loginHref: authStartLocation(AuthorizationScene.Web, returnTo) }
+}
+
 async function loadLines(ctx: Context, load: Load, request: PageCall): Promise<LinesData> {
   const { data, signal } = request
   const caller = await viewer(ctx, data, signal)
   const call = { caller, signal }
   const read = ctx.models.blogPublic
-  const body = await load({ read, data, call })
-  const discovery = body.kind === 'list' || body.kind === 'posts'
-  const [site, pages, recent, latest] = await Promise.all([
+  const preferences = ctx.businessConfigs.read(reading)
+  const body = await load({
+    read,
+    data,
+    call,
+    reading: preferences,
+    friendLinks: ctx.businessConfigs.read(friendLinks),
+  })
+  const [site, account, pages, categories, tags, months, recent, latest] = await Promise.all([
     resolveHome(ctx.micro, { signal }),
+    blogAccount(ctx, request, caller),
     read.listPages({}, call),
-    discovery ? read.recentComments({ limit: 5 }, call) : [],
+    read.listCategories({}, call),
+    read.listTags({}, call),
+    body.kind === 'archives' ? body.months : read.archiveMonths({}, call),
+    read.recentComments({ limit: preferences.recentCount }, call),
     body.kind === 'list' && body.section === blogHome && body.page === 1
       ? body.items.slice(0, latestPostLimit)
-      : discovery
-        ? read.latestPosts({}, call)
-        : [],
+      : read.latestPosts({}, call),
   ])
+  if (
+    body.kind === 'list' &&
+    body.section === 'categories' &&
+    'description' in body.term &&
+    !categories.some(item => item.id === body.term.id)
+  )
+    categories.push({ ...body.term, postCount: body.total })
   const project = await authors(
     ctx,
     [...recent.map(row => row.comment), ...(body.kind === 'posts' ? body.comments.items : [])],
@@ -103,12 +130,16 @@ async function loadLines(ctx: Context, load: Load, request: PageCall): Promise<L
   )
   const main =
     body.kind === 'posts' ? { ...body, comments: { ...body.comments, items: body.comments.items.map(project) } } : body
-  const name = site.title
-  const title = [body.title, ...('page' in body && body.page > 1 ? [`第 ${body.page} 页`] : []), name].join(' · ')
+  const title = pageTitle(site.site, body.title, ...('page' in body && body.page > 1 ? [`第 ${body.page} 页`] : []))
   return {
     main,
     title,
-    site: { name, footer: site.footer, links: site.links },
+    site: { ...site.site, links: site.links },
+    preferences,
+    account,
+    categories,
+    tags,
+    months,
     path: data.requestTarget,
     access: caller?.userId ? ('user' as const) : caller?.unavailable ? ('unavailable' as const) : ('guest' as const),
     navigation: pages.filter(item => item.position === 'navigation' || item.position === 'both'),

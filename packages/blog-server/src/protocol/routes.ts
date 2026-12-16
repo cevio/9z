@@ -1,4 +1,4 @@
-import { gatewayHomPath, gatewayViewPath } from '@9z/gateway-shared/paths'
+import { gatewayHomPath, gatewayViewPath, splitRequestTarget } from '@9z/gateway-shared/paths'
 
 export const blog = 'blog'
 export const blogTitle = '博客'
@@ -19,8 +19,7 @@ export const postPath = ({ slug }: { slug: string }) => blogPath(`posts/${slug}`
 export const blogApi = (path: string) => gatewayHomPath(blog, path)
 
 export function destination(target: string, changes: Record<string, string | undefined>) {
-  const [path, query] = target.split('?')
-  const params = new URLSearchParams(query)
+  const { path, params } = splitRequestTarget(target)
   for (const [key, value] of Object.entries(changes)) {
     if (value) params.set(key, value)
     else params.delete(key)

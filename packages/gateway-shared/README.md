@@ -10,6 +10,9 @@
 
 HOM 默认沿用 `RpcMode.Unary`。可能返回长 JSON 的公开 API 在 `definePublicHOMController` 中指定 `mode: RpcMode.ServerStream`，处理函数仍返回 `encodeHomResponse` 的结果。`publicHOMControllers` 在内部 `hom.list` 中保留页面和普通 API 的名称字符串，用 `{ name, mode: RpcMode.ServerStream }` 标明分帧 API。`listPublicHOMMethods` 返回值仍为方法名数组。`findPublicHOMRpc` 根据清单选择 `request` 或 `stream`，单次请求只执行一次，取消信号沿用调用方传入的 `signal`。只有收齐字节并解码后才发送 HTTP 响应。升级时先更新读取清单的 Gateway 和页面转发方，再上线分帧 API。
 
+浏览器安全入口 `@9z/gateway-shared/paths` 导出 `gatewayNamespacePattern`，供页面字段和服务端 `namespaceSchema` 共用服务名规则。
+`splitRequestTarget(target)` 按首个问号拆分原始路径与查询参数，返回 `{ path, params }`。Gateway 和页面使用同一规则，保留查询值内的问号及重复参数。
+
 Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'` 和 `kind: 'hom'`。Controller 从 `call.data` 取得已校验的请求及原始请求地址 `requestTarget`。浏览器和服务通过 `@9z/gateway-shared/paths` 生成页面地址 `/{namespace}/{...paths}` 和 API 地址 `/-/{namespace}/{...paths}`。
 
 `path` 是 namespace 分隔符之后的原始字符串，保留重复斜杠及转义。完整的 `requestTarget` 保留查询串，`rawQuery` 与 `headers` 以数组保留重复值。上传请求使用 `upload`，普通 JSON 请求可以携带 `body`。

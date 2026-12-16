@@ -7,8 +7,6 @@ import { visit } from 'unist-util-visit'
 
 export interface ArticleHeading {
   readonly id: string
-  readonly title: string
-  readonly level: 2 | 3
   readonly offset: number
 }
 
@@ -23,8 +21,6 @@ export function readingInfo(markdown: string) {
     if (!title || offset === undefined) return
     headings.push({
       id: `lines-heading-${slugger.slug(title)}`,
-      title,
-      level: node.depth === 3 ? 3 : 2,
       offset,
     })
   })

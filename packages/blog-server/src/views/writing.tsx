@@ -38,7 +38,6 @@ const issues: Record<string, string> = {
   slug: 'Slug 请用小写字母、数字和分隔用的连字符。',
   categoryId: '请选择分类。',
   summary: '请检查摘要，单页必须填写摘要。',
-  coverUrl: '封面地址应为站内路径或完整网址。',
   sortOrder: '请填写有效的排序数字。',
 }
 type Props = { data: DocumentData; manager: Management; close: () => void; categoryPath: string }
@@ -74,7 +73,7 @@ export function Writing({ data, manager, close, categoryPath }: Props) {
       requestAnimationFrame(() => document.getElementById('tag-name')?.focus())
       return
     }
-    const { title, slug, summary, sortOrder, position, categoryId, coverUrl } = fields
+    const { title, slug, summary, sortOrder, position, categoryId } = fields
     const common = { title, content: text }
     const post = { ...common, categoryId, summary: summary.trim() || null, tagIds: fields.tags.map(tag => tag.id) }
     const result =
@@ -88,7 +87,7 @@ export function Writing({ data, manager, close, categoryPath }: Props) {
           })
         : audit
           ? auditInput.safeParse(post)
-          : postInput.safeParse({ ...post, slug, coverUrl: coverUrl.trim() || null })
+          : postInput.safeParse({ ...post, slug })
     if (!result.success) {
       const field = String(result.error.issues[0].path[0])
       fail(issues[field] ?? '请核对输入内容。')

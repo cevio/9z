@@ -1,17 +1,14 @@
+import { adminPagination, adminPageSize } from '@9z/admin-shared/pagination'
 import { type UserAccount, userLookupSchema } from '@9z/user-center-shared/users'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type { Repository } from 'typeorm'
-import { z } from 'zod'
 import { type User, userEntity } from '../entities/user.js'
+import { users as userSettings } from '../protocol/configs.js'
 import type {} from '../services/user-profile-cache.service.js'
 
-const adminUserPageSize = 20
-
 export const adminUserListSchema = userLookupSchema.extend({
-  page: z
-    .int()
-    .min(1)
-    .max(Math.floor(Number.MAX_SAFE_INTEGER / adminUserPageSize)),
+  page: adminPagination.shape.page,
+  limit: adminPageSize.optional(),
 })
 
 async function findAccount(
@@ -51,8 +48,10 @@ const model = defineModel('userProfile', {
   }),
   listForAdmin: defineModelOperation({
     schema: adminUserListSchema,
-    inject: ['typeorm'],
-    execute({ userId, page }, { signal }, { typeorm }) {
+    inject: ['typeorm', 'businessConfigs'],
+    execute({ userId, page, limit }, { signal }, { typeorm, businessConfigs }) {
+      const { pageSize: configuredSize, order } = businessConfigs.read(userSettings)
+      const pageSize = limit ?? configuredSize
       signal?.throwIfAborted()
       return typeorm.transaction('REPEATABLE READ', async transaction => {
         const users = transaction.getRepository(userEntity)
@@ -69,9 +68,12 @@ const model = defineModel('userProfile', {
             forbidden: true,
             created_at: true,
           },
-          order: { created_at: 'DESC', id: 'ASC' },
-          skip: (page - 1) * adminUserPageSize,
-          take: adminUserPageSize,
+          order:
+            order === '昵称升序'
+              ? { nick_name: 'ASC', id: 'ASC' }
+              : { created_at: order === '最早注册' ? 'ASC' : 'DESC', id: 'ASC' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
         })
         return {
           account,
@@ -85,7 +87,7 @@ const model = defineModel('userProfile', {
             created_at: created_at.toISOString(),
           })),
           page,
-          pageSize: adminUserPageSize,
+          pageSize,
           total,
         }
       })

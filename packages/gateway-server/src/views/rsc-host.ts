@@ -99,12 +99,11 @@ async function providerBuilds(ctx: Context) {
 async function mountBrowserAssets(ctx: Context, http: Pick<HttpService, 'routeLiteral'>) {
   const files = await readdir(browserDirectory)
   for (const file of files) {
-    const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : undefined
-    if (type === undefined) continue
+    if (!file.endsWith('.js')) continue
     const contents = await readFile(new URL(file, browserDirectory))
     ctx.effect(() =>
       http.routeLiteral('GET', `${clientPath}/${file}`, request => {
-        request.type = type
+        request.type = 'text/javascript'
         request.set('Cache-Control', 'no-cache')
         request.body = contents
       }),

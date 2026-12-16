@@ -1,7 +1,7 @@
 import type { PageErrorRenderer } from '@9z/gateway-shared'
 
 export const adminPageError: PageErrorRenderer =
-  ({ controlShell, logger }) =>
+  ({ controlShell, logger, siteBrand }) =>
   ({ status, cause }, { signal }) => {
     if (status >= 500 && cause !== undefined) logger.error(cause)
 
@@ -10,7 +10,13 @@ export const adminPageError: PageErrorRenderer =
       status,
       target,
       openStream() {
-        return render({ target, identifierPrefix: '0', input: { status }, context: null, signal })
+        return render({
+          target,
+          identifierPrefix: '0',
+          input: { status, brand: siteBrand.current },
+          context: null,
+          signal,
+        })
       },
     }
   }

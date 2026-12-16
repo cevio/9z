@@ -1,35 +1,32 @@
 @import "@9z/ui-shared/tailwind.css";
 
 @source "./";
+@source "../../node_modules/@9z/home-shared/dist";
 
 @layer base {
   body:has([data-lines]) {
     margin: 0;
   }
 
-  :where([data-lines], [data-blog-editor], [data-ui-theme="site"]) :where(*) {
+  :where([data-lines], [data-lines] *, [data-blog-editor] *) {
     box-sizing: border-box;
+    border: 0 solid var(--border);
   }
 
-  :where([data-lines], [data-blog-editor], [data-ui-theme="site"])
-    :where(button, input, select, textarea, [data-slot]) {
-    border-style: solid;
-    border-width: 0;
-    color: inherit;
-    font: inherit;
+  :where([data-lines]) :where(h1, h2, h3, p, figure, blockquote) {
+    margin: 0;
   }
 
-  :where([data-lines], [data-blog-editor], [data-ui-theme="site"]) :where(button, a[href]) {
+  :where([data-lines]) :where(a, button:not(:disabled)) {
     cursor: pointer;
   }
 
-  [data-lines] a {
+  :where([data-lines]) a {
     color: inherit;
     text-decoration: none;
   }
 
-  .lines-markdown a,
-  [data-lines] a:where(:not([data-slot])):hover {
+  .lines-markdown a {
     text-decoration: underline;
     text-underline-offset: 0.22em;
   }
@@ -38,19 +35,26 @@
     outline: 2px solid var(--ring);
     outline-offset: 3px;
   }
-}
 
-/* A folded edge on the featured story when the author provided no cover. */
-.lines-fold::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 40%;
-  background:
-    linear-gradient(150deg, transparent 49.7%, var(--surface) 50%, transparent 50.4%),
-    linear-gradient(30deg, transparent 50%, var(--border) 50%, var(--muted) 78%),
-    linear-gradient(150deg, transparent 50%, var(--border) 50%, var(--surface) 80%);
-  mask-image: linear-gradient(to right, transparent, black);
+  [data-lines] :where(svg, img) {
+    display: block;
+  }
+
+  [data-lines] .lines-markdown :is(p, pre, ol, ul, table, blockquote) {
+    margin-block: 1.15em;
+  }
+
+  [data-lines] .lines-markdown :is(h2, h3) {
+    margin: 1.6em 0 0.5em;
+    letter-spacing: -0.025em;
+  }
+
+  [data-lines] .lines-markdown > :first-child {
+    margin-top: 0;
+  }
+  [data-lines] .lines-markdown > :last-child {
+    margin-bottom: 0;
+  }
 }
 
 /* The Markdown renderer emits semantic HTML and highlight.js classes. */

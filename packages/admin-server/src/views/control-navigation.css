@@ -1,6 +1,7 @@
 @import "@9z/ui-shared/tailwind.css";
 
 @source "./";
+@source "../../node_modules/@9z/home-shared/dist";
 
 body:has([data-site-layout="control"], [data-page-error]) {
   margin: 0;

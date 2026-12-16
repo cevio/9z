@@ -89,10 +89,27 @@ export function manage<S extends z.ZodType, R>(
   })
 }
 
+type SortField = 'sortOrder' | 'name' | 'createdAt' | 'publishedAt' | 'updatedAt'
+
+export async function managementRows<T extends { id: string }>(
+  query: SelectQueryBuilder<T>,
+  { page, limit }: { page: number; limit: number },
+  field: SortField,
+  direction: 'ASC' | 'DESC',
+) {
+  const [items, total] = await query
+    .orderBy(`${query.alias}.${field}`, direction)
+    .addOrderBy(`${query.alias}.id`, direction)
+    .skip((page - 1) * limit)
+    .take(limit)
+    .getManyAndCount()
+  return { items, total, page, pageSize: limit }
+}
+
 export async function paginate<T extends { id: string }>(
   query: SelectQueryBuilder<T>,
   { limit, cursor, page }: { limit: number; cursor?: string; page?: number },
-  field: 'sortOrder' | 'name' | 'createdAt' | 'publishedAt',
+  field: SortField,
   direction: 'ASC' | 'DESC',
 ) {
   const column = `${query.alias}.${field}`

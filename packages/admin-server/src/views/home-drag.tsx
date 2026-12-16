@@ -147,7 +147,7 @@ export function DragCanvas({ children }: { children: ReactNode }) {
             <GripVertical />
             {dragged.kind === 'columns'
               ? '整行分栏'
-              : dragged.kind === 'rsc'
+              : !isContent(dragged)
                 ? `${nameOf(dragged)} · 整行`
                 : hint?.edge === 'left'
                   ? '向左分栏'

@@ -1,227 +1,253 @@
+import { SiteMetadata } from '@9z/home-shared/site-metadata'
+import { Avatar, AvatarFallback, AvatarImage } from '@9z/ui-shared/avatar'
+import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
-import { Empty, EmptyDescription } from '@9z/ui-shared/empty'
-import type { LinesData, LinesInput } from '../protocol/views.js'
-import { blogHome, blogPath, postPath } from '../protocol/routes.js'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@9z/ui-shared/collapsible'
+import { Empty, EmptyDescription, EmptyTitle } from '@9z/ui-shared/empty'
+import { SiteAvatar } from '@9z/ui-shared/site-header'
+import { cn } from 'cn'
+import ArrowLeft from 'lucide-react/icons/arrow-left'
+import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
+import ChevronDown from 'lucide-react/icons/chevron-down'
+import Compass from 'lucide-react/icons/compass'
+import Globe from 'lucide-react/icons/globe'
+import { commentAuthorName, type Friends, type LinesData, type LinesInput } from '../protocol/views.js'
+import { blogPath, destination, postPath } from '../protocol/routes.js'
 import { Article } from './article.js'
 import { Frame } from './frame.js'
-import { Comments, Likes } from './interactions.js'
 import { MarkdownContent } from './markdown.js'
-import { columns, Months, PostList, PostMeta, section } from './post-list.js'
-import { readingInfo } from './reading.js'
+import { archiveHref, BlogDate, link, muted, PageHeading, PostList, Tags } from './post-list.js'
 
-function Intro({ site, sidebar }: LinesData) {
-  const [intro] = sidebar
+function SideTitle({ children, href }: { children: string; href?: string }) {
   return (
-    <section className={section}>
-      <h2>{intro?.title ?? site.name}</h2>
-      {intro && <p className="m-0 text-muted-foreground">{intro.summary}</p>}
-      <a href={intro ? blogPath(`pages/${intro.slug}`) : '/'}>{intro ? '了解更多' : '站点首页'} →</a>
-    </section>
+    <h2 className="text-[15px] font-semibold tracking-tight">
+      {href ? (
+        <a href={href} className={`${link} flex items-center justify-between gap-2`}>
+          {children}
+          <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
+        </a>
+      ) : (
+        children
+      )}
+    </h2>
+  )
+}
+
+function Months({ months, main }: Pick<LinesData, 'months' | 'main'>) {
+  const selected = main.kind === 'archives' ? main.selection : undefined
+  const years = new Map<number, typeof months>()
+  for (const row of months) {
+    if (!years.has(row.year)) years.set(row.year, [])
+    years.get(row.year)?.push(row)
+  }
+  return (
+    <nav aria-label="按月归档" className="flex flex-col gap-4">
+      <SideTitle href={blogPath('archives')}>文章归档</SideTitle>
+      {Array.from(years, ([year, rows]) => (
+        <div key={year} className="flex flex-col gap-2.5">
+          <a className={`${link} text-sm font-medium tabular-nums`} href={archiveHref(year)}>
+            {year}
+          </a>
+          <div className="flex flex-wrap gap-1.5">
+            {rows.map(({ month, count }) => {
+              const active = year === selected?.year && month === selected.month
+              const label = `${year} 年 ${month} 月`
+              return (
+                <ButtonLink
+                  key={month}
+                  aria-label={label}
+                  title={`${label} · ${count} 篇`}
+                  href={archiveHref(year, month)}
+                  size="icon-sm"
+                  variant={active ? 'default' : 'outline'}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'text-xs tabular-nums shadow-none',
+                    !active && 'text-muted-foreground hover:border-foreground hover:bg-transparent',
+                  )}
+                >
+                  {String(month).padStart(2, '0')}
+                </ButtonLink>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
   )
 }
 
 function Discovery({ data }: { data: LinesData }) {
-  const { main, sidebar, latest, recent } = data
-  if (main.kind !== 'list' && main.kind !== 'posts') return null
-  const home = main.kind === 'list' && main.section === blogHome
+  const { main, sidebar, categories, tags, recent, latest, months } = data
+  const category = main.kind === 'list' && main.section === 'categories' ? main.term.id : null
   return (
-    <div className="flex flex-col gap-8">
-      <Intro {...data} />
-      {sidebar.slice(1).map(page => (
-        <section className={section} key={page.id}>
-          <h2>{page.title}</h2>
-          <p className="m-0 text-muted-foreground">{page.summary}</p>
-          <a href={blogPath(`pages/${page.slug}`)}>了解更多 →</a>
+    <div className="flex min-w-0 flex-col divide-y [&>*]:py-7 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+      {sidebar.map(item => (
+        <section key={item.id} className="flex flex-col gap-2.5">
+          <SideTitle href={blogPath(`pages/${item.slug}`)}>{item.title}</SideTitle>
+          <p className="text-sm/7 text-foreground/70">{item.summary}</p>
         </section>
       ))}
-      {!!main.categories.length && (
-        <section className={section}>
-          <h2>分类</h2>
-          {main.categories.map(category => (
-            <a key={category.id} href={blogPath(`categories/${category.slug}`)} className="flex justify-between gap-2">
-              {category.name}
-              <span className="text-muted-foreground">{category.postCount}</span>
+      {categories.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <SideTitle>分类</SideTitle>
+          {categories.map(c => (
+            <a
+              key={c.id}
+              className={
+                link +
+                ' flex items-center justify-between gap-2 text-sm text-foreground/75 aria-[current=page]:font-semibold aria-[current=page]:text-foreground'
+              }
+              aria-current={category === c.id ? 'page' : undefined}
+              href={blogPath(`categories/${c.slug}`)}
+            >
+              {c.name}
+              <span className="text-xs text-muted-foreground tabular-nums">{c.postCount}</span>
             </a>
           ))}
         </section>
       )}
-      {!!latest.length && (
-        <section className={section}>
-          <h2>最新文章</h2>
+      {tags.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <SideTitle>标签</SideTitle>
+          <Tags tags={tags} />
+        </section>
+      )}
+      {recent.length > 0 && (
+        <section className="flex flex-col gap-4">
+          <SideTitle>最新评论</SideTitle>
+          {recent.map(({ comment, post }) => (
+            <a key={comment.id} href={`${postPath(post)}#comments`} className="group flex min-w-0 flex-col gap-1.5">
+              <span className="flex items-center gap-2 text-[13px] font-medium">
+                <SiteAvatar src={comment.user.avatar} size="sm" className="size-5" />
+                {commentAuthorName(comment.user)}
+              </span>
+              <span className="line-clamp-2 text-[13px]/6 text-foreground/75 group-hover:text-foreground">
+                {comment.content.slice(0, 120)}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">{post.title}</span>
+            </a>
+          ))}
+        </section>
+      )}
+      {latest.length > 0 && (
+        <section className="flex flex-col gap-3.5">
+          <SideTitle>最新文章</SideTitle>
           {latest.map(post => (
-            <a key={post.id} href={postPath(post)}>
+            <a key={post.id} href={postPath(post)} className={`${link} text-sm/6 text-foreground/75`}>
               {post.title}
             </a>
           ))}
         </section>
       )}
-      {!!recent.length && (
-        <section className={section}>
-          <h2>最新评论</h2>
-          {recent.map(({ comment, post }) => (
-            <a key={comment.id} href={`${postPath(post)}#comments`}>
-              <strong>{comment.user.displayName || '读者'}</strong>
-              <span className="line-clamp-2">{comment.content.slice(0, 120)}</span>
-              <span className="line-clamp-1 text-xs text-muted-foreground">{post.title}</span>
-            </a>
-          ))}
-        </section>
-      )}
-      {home && !!main.tags.length && (
-        <section className={section}>
-          <h2>标签</h2>
-          <div className="flex flex-wrap gap-3">
-            {main.tags.map(tag => (
-              <a key={tag.id} href={blogPath(`tags/${tag.slug}`)}>
-                #{tag.name}
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
-      {home && !!main.months.length && <Months months={main.months} />}
+      {months.length > 0 && <Months months={months} main={main} />}
     </div>
   )
 }
 
+function FriendList({ items, settings }: Friends) {
+  const groups = new Map<string, typeof items>()
+  for (const item of items) {
+    const name = settings.sections ? Array.from(item.name)[0].toLocaleUpperCase() : ''
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name)?.push(item)
+  }
+  return (
+    <>
+      <PageHeading title="友链" count={`共 ${items.length} 个站点`} />
+      {!items.length && (
+        <Empty>
+          <EmptyDescription>暂无友链。</EmptyDescription>
+        </Empty>
+      )}
+      {Array.from(groups, ([name, links]) => (
+        <section key={name} className="mb-7">
+          {name && <h2 className="mb-1 text-xl font-semibold">{name}</h2>}
+          <div className="grid gap-x-10 sm:grid-cols-2">
+            {links.map(item => (
+              <a
+                key={item.id}
+                href={item.url}
+                rel="noopener noreferrer"
+                target="_blank"
+                className="group flex min-w-0 items-start gap-3.5 border-t py-5"
+              >
+                {settings.icon && (
+                  <Avatar className="size-10 rounded-xl border after:rounded-xl">
+                    {item.logoUrl && (
+                      <AvatarImage
+                        className="rounded-xl object-cover"
+                        src={item.logoUrl}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        alt=""
+                      />
+                    )}
+                    <AvatarFallback className="rounded-xl bg-muted/40 text-foreground">
+                      <Globe className="size-5" strokeWidth={1.6} />
+                    </AvatarFallback>
+                  </Avatar>
+                )}
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <h3 className="text-base font-semibold underline-offset-4 group-hover:underline">{item.name}</h3>
+                  <span className={muted}>{new URL(item.url).hostname}</span>
+                  {item.description && <p className="text-sm/6 text-foreground/70">{item.description}</p>}
+                </div>
+                <ArrowUpRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+              </a>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}
+
 function Content({ data }: { data: LinesData }) {
-  const { main, access } = data
-  const path = data.path.split('?')[0]
+  const { main, access, account, preferences } = data
   switch (main.kind) {
     case 'archives':
     case 'list':
-      return (
-        <div className={columns}>
-          <PostList list={main} path={path} />
-          {main.kind === 'archives' ? (
-            <Months months={main.months} selection={main.selection} />
-          ) : (
-            <aside className={main.section === blogHome ? 'max-lg:hidden' : undefined}>
-              <Discovery data={data} />
-            </aside>
-          )}
-        </div>
-      )
+      return <PostList list={main} path={data.path.split('?')[0]} categories={data.categories} />
     case 'friends':
-      return (
-        <>
-          <h1 className="mt-0 text-3xl">友链</h1>
-          <p className="text-muted-foreground">共 {main.items.length} 个站点</p>
-          {!main.items.length && (
-            <Empty>
-              <EmptyDescription>暂无友链。</EmptyDescription>
-            </Empty>
-          )}
-          <div className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
-            {main.items.map(link => (
-              <a
-                key={link.id}
-                className="flex gap-4 border-0 border-b border-solid border-border py-5"
-                href={link.url}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                {link.logoUrl ? (
-                  <img alt="" loading="lazy" src={link.logoUrl} className="size-12 rounded-lg object-cover" />
-                ) : (
-                  <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-muted text-xl">
-                    {Array.from(link.name)[0]}
-                  </span>
-                )}
-                <div className="flex flex-col gap-1">
-                  <strong>{link.name}</strong>
-                  <span className="text-sm text-muted-foreground">{new URL(link.url).hostname}</span>
-                  {link.description && <span className="text-sm/relaxed">{link.description}</span>}
-                </div>
-              </a>
-            ))}
-          </div>
-        </>
-      )
+      return <FriendList {...main} />
     case 'pages':
       return (
-        <div className={columns}>
-          <article className="min-w-0">
-            <h1 className="mt-0 text-3xl">{main.title}</h1>
-            <p className="text-lg/relaxed text-muted-foreground">{main.item.summary}</p>
-            <time className="text-sm text-muted-foreground" dateTime={main.item.updatedAt.toISOString()}>
-              更新于 {main.item.updatedAt.toLocaleDateString('zh-CN')}
-            </time>
-            <div className="lines-markdown my-8">
-              <MarkdownContent>{main.item.content}</MarkdownContent>
-            </div>
-            <ButtonLink variant="outline" href={blogPath()}>
-              返回博客首页
-            </ButtonLink>
-          </article>
-          <Intro {...data} />
-        </div>
-      )
-    case 'posts': {
-      const { post, engagement, connections, comments } = main
-      const { previousPost, nextPost, relatedPosts } = connections
-      const { headings, minutes } = readingInfo(post.content)
-      const header = (
-        <header className="flex flex-col gap-4 border-0 border-b border-solid border-border pb-6">
-          <h1 className="m-0 text-3xl/snug tracking-tight text-balance md:text-4xl/snug">{post.title}</h1>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-            <PostMeta post={post} />
-            <span>约 {minutes} 分钟读完</span>
-            {engagement && <Likes key={post.id} initial={engagement} slug={post.slug} />}
+        <article className="max-w-[44rem]">
+          <PageHeading title={main.title} note={main.item.summary} />
+          <span className={muted}>
+            更新于 <BlogDate date={main.item.updatedAt} />
+          </span>
+          <div className="lines-markdown mt-8 mb-12 text-[17px]">
+            <MarkdownContent>{main.item.content}</MarkdownContent>
           </div>
-        </header>
+          <ButtonLink size="sm" variant="outline" href={blogPath()}>
+            <ArrowLeft data-icon="inline-start" />
+            返回博客首页
+          </ButtonLink>
+        </article>
       )
+    case 'posts':
       return (
         <Article
-          key={`${post.id}-${access}`}
-          headings={headings}
-          header={header}
-          comments={<Comments slug={post.slug} initial={comments} access={access} />}
-          discovery={<Discovery data={data} />}
-        >
-          <div className="lines-markdown my-8 text-[1.06rem]">
-            <MarkdownContent headings={headings}>{post.content}</MarkdownContent>
-          </div>
-          <div className="mb-7 flex flex-wrap gap-4 text-sm">
-            {post.tags.map(tag => (
-              <a key={tag.id} href={blogPath(`tags/${tag.slug}`)}>
-                #{tag.name}
-              </a>
-            ))}
-          </div>
-          {(previousPost || nextPost) && (
-            <nav
-              className="flex justify-between gap-6 border-0 border-y border-solid border-border py-6"
-              aria-label="相邻文章"
-            >
-              {previousPost && <a href={postPath(previousPost)}>← 上一篇 · {previousPost.title}</a>}
-              {nextPost && (
-                <a className="ml-auto text-right" href={postPath(nextPost)}>
-                  下一篇 · {nextPost.title} →
-                </a>
-              )}
-            </nav>
-          )}
-          {!!relatedPosts.length && (
-            <section className={`mt-6 ${section}`}>
-              <h2>相关文章</h2>
-              {relatedPosts.map(item => (
-                <a key={item.id} href={postPath(item)}>
-                  {item.title}
-                </a>
-              ))}
-            </section>
-          )}
-        </Article>
+          key={main.post.id + access}
+          main={main}
+          preferences={preferences}
+          access={access}
+          loginHref={account.kind === 'guest' ? account.loginHref : undefined}
+        />
       )
-    }
   }
 }
 
-function Metadata({ main, title }: LinesData) {
+function Metadata({ main, title, site, path }: LinesData) {
+  const query: Record<string, string> = {}
+  if (main.kind === 'archives') {
+    for (const [key, value] of Object.entries(main.selection)) query[key] = String(value)
+  }
+  if ('page' in main && main.page > 1) query.page = String(main.page)
   const post = main.kind === 'posts' ? main.post : null
-  const description = (main.kind === 'pages' ? main.item.summary : post?.summary) || title
-  const image = post?.coverUrl
+  const description = (main.kind === 'pages' ? main.item.summary : post?.summary) || site.description || title
   const schema = post && {
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
@@ -229,19 +255,17 @@ function Metadata({ main, title }: LinesData) {
     description,
     datePublished: post.publishedAt,
     dateModified: post.updatedAt,
-    image: image || undefined,
   }
   return (
     <>
-      <meta name="description" content={description} />
-      <meta property="og:title" content={title} />
-      <meta property="og:description" content={description} />
-      <meta property="og:type" content={post ? 'article' : 'website'} />
-      <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
-      <meta name="twitter:title" content={title} />
-      <meta name="twitter:description" content={description} />
-      {image && <meta property="og:image" content={image} />}
-      {image && <meta name="twitter:image" content={image} />}
+      <SiteMetadata
+        site={site}
+        title={title}
+        path={destination(path.split('?', 1)[0], query)}
+        article={!!post}
+        detail={!!post || main.kind === 'pages'}
+        summary={main.kind === 'pages' ? main.item.summary : post?.summary}
+      />
       {post && <meta property="article:published_time" content={post.publishedAt.toISOString()} />}
       {post && <meta property="article:modified_time" content={post.updatedAt.toISOString()} />}
       {schema && <script type="application/ld+json">{JSON.stringify(schema).replaceAll('<', '\\u003c')}</script>}
@@ -252,19 +276,62 @@ function Metadata({ main, title }: LinesData) {
 export default function Lines({ input }: { input: LinesInput }) {
   if ('error' in input)
     return (
-      <main data-ui-theme="site" className="mx-auto max-w-xl px-5 py-24 text-center font-home">
+      <main data-lines="" data-ui-theme="site" className="mx-auto max-w-xl px-5 py-24 text-center font-home">
         <meta name="robots" content="noindex, nofollow" />
-        <h1>
-          {input.error} · {input.title}
-        </h1>
-        <ButtonLink href={blogPath()}>返回博客首页</ButtonLink>
+        <Empty>
+          <EmptyTitle>
+            <h1 className="text-2xl font-semibold">
+              {input.error} · {input.title}
+            </h1>
+          </EmptyTitle>
+          <ButtonLink variant="outline" size="sm" href={blogPath()}>
+            <ArrowLeft />
+            返回博客首页
+          </ButtonLink>
+        </Empty>
       </main>
     )
-  const { site, navigation, path, access } = input
+  const { site, navigation, path, account } = input
+  const side = <Discovery data={input} />
+  const visible = [input.sidebar, input.categories, input.tags, input.latest, input.recent, input.months].some(
+    items => items.length > 0,
+  )
   return (
-    <Frame site={site} navigation={navigation} path={path} access={access}>
+    <Frame site={site} navigation={navigation} path={path} account={account}>
       <Metadata {...input} />
-      <Content data={input} />
+      <div
+        className={cn(
+          'grid min-w-0 items-start',
+          visible && 'lg:grid-cols-[minmax(0,1fr)_15rem] lg:gap-x-16 xl:gap-x-20',
+        )}
+      >
+        <div className="min-w-0">
+          <Content data={input} />
+          {visible && (
+            <Collapsible key={path} className="mt-8 lg:hidden">
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" size="sm" className="group min-h-10 w-full justify-between">
+                  <Compass data-icon="inline-start" />
+                  内容发现
+                  <ChevronDown className="group-data-[state=open]:rotate-180" />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="pt-6">{side}</CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+        {visible && (
+          <aside
+            className={cn(
+              'min-w-0 max-lg:hidden',
+              input.main.kind === 'posts' &&
+                'sticky top-6 max-h-[calc(100dvh-6rem)] overflow-y-auto pr-1 [scrollbar-width:thin]',
+            )}
+          >
+            {side}
+          </aside>
+        )}
+      </div>
     </Frame>
   )
 }

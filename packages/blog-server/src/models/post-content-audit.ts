@@ -145,33 +145,16 @@ function auditTitle(title: string): ContentAuditFinding[] {
 function auditSummary(summary: string | null, title: string): ContentAuditFinding[] {
   const value = summary?.trim() ?? ''
   if (!value) return [finding('SUMMARY_MISSING', 'warning', 'summary', '文章没有独立摘要', '用一句话概括正文核心内容')]
-  const length = [...value].length
-  const findings: ContentAuditFinding[] = []
-  if (length < 30)
-    findings.push(
-      finding('SUMMARY_TOO_SHORT', 'warning', 'summary', '摘要可能不足以概括正文', '补充文章解决的问题和主要内容'),
-    )
-  if (length > 80)
-    findings.push(
-      finding(
-        'SUMMARY_TOO_LONG',
-        'warning',
-        'summary',
-        '摘要过长，可能在搜索结果中被截断',
-        '将摘要压缩到约 40 至 60 个中文字符',
-      ),
-    )
-  if (normalizeText(value) === normalizeText(title))
-    findings.push(
-      finding(
-        'SUMMARY_DUPLICATES_TITLE',
-        'warning',
-        'summary',
-        '摘要与标题相同，没有提供额外信息',
-        '补充正文的核心结论或适用场景',
-      ),
-    )
-  return findings
+  if (normalizeText(value) !== normalizeText(title)) return []
+  return [
+    finding(
+      'SUMMARY_DUPLICATES_TITLE',
+      'warning',
+      'summary',
+      '摘要与标题相同，没有提供额外信息',
+      '补充正文的核心结论或适用场景',
+    ),
+  ]
 }
 
 function auditMarkdown(tree: Root): ContentAuditFinding[] {

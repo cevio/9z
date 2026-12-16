@@ -79,9 +79,12 @@ test('authorization pages stream directly and keep their ingress separate from l
   })
     .mount(context)
     .await()
+  context.provide('siteBrand', { current: { name: '测试站点', titleSeparator: '·' } })
   await continuationView.mount(context).await()
   await context
-    .plugin(publicHOMControllers({ directory, inject: ['authorizationStarts', 'continuationView', 'models'] }))
+    .plugin(
+      publicHOMControllers({ directory, inject: ['siteBrand', 'authorizationStarts', 'continuationView', 'models'] }),
+    )
     .await()
   const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: context.microControllers })
   const client = await RpcPeer.connect(server.address)

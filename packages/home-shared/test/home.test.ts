@@ -1,5 +1,7 @@
+import { introduction, onSiteSaved, notifySiteSaved, siteDefaults } from '@9z/home-shared/site'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { RpcError } from '@ainess/rpc'
 import { decodeJson, encodeJson } from '@9z/gateway-shared'
 import { homeSections } from '@9z/home-shared/home-layout'
 import {
@@ -11,11 +13,16 @@ import {
   homePageSchema,
   homeContributions,
   listFrontNavigation,
+  optionalFrontNavigation,
   registerFrontNavigation,
   resolveHomeAccount,
   type FrontNavigation,
 } from '../dist/index.js'
 const target = { moduleId: 'blog', buildId: 'build-1', entryId: 'page' }
+
+test('site settings publish text-only sharing metadata', () => {
+  assert.equal('shareImage' in siteDefaults, false)
+})
 
 test('the Home service owns publication', () => assert.equal(homeService, 'home'))
 test('sections keep text, column rows and independent service slots in authored order', () => {
@@ -27,6 +34,99 @@ test('sections keep text, column rows and independent service slots in authored 
   const rows = [heading, line, link, columns, service, line, heading, link]
   assert.deepEqual(homeSections(rows), [[heading, line, link], [columns], [service], [line], [heading, link]])
   assert.deepEqual(homeSections([]), [])
+})
+test('没有展示内容时省略整行，联系方式可以独立显示', () => {
+  assert.equal(introduction(siteDefaults), undefined)
+  assert.equal(introduction({ ...siteDefaults, slogan: '  ', description: '\n' }), undefined)
+  assert.deepEqual(introduction({ ...siteDefaults, contactEmail: 'guest@example.org' }), {
+    slogan: '',
+    description: '',
+    contactEmail: 'guest@example.org',
+    socialLinks: [],
+  })
+})
+test('同源编辑器只接收新版站点资料，忽略乱序、重放和无效数据', { timeout: 3000 }, async t => {
+  const names: string[] = []
+  await new Promise<void>(resolve => {
+    const close = onSiteSaved(info => {
+      names.push(info.name)
+      if (info.name === '最后') resolve()
+    })
+    assert.ok(close)
+    t.after(close)
+    notifySiteSaved({ ...siteDefaults, name: '当前' }, 2)
+    notifySiteSaved({ ...siteDefaults, name: '迟到' }, 1)
+    notifySiteSaved({ ...siteDefaults, name: '重复' }, 2)
+    notifySiteSaved({ ...siteDefaults, name: '无效', privacyUrl: 'javascript:alert(1)' }, 3)
+    notifySiteSaved({ ...siteDefaults, name: '最后' }, 3)
+  })
+  assert.deepEqual(names, ['当前', '最后'])
+})
+test('站点介绍只能单独占一行，布局只存唯一引用，不能复制设置或嵌到栏里', () => {
+  const intro = { kind: 'site-intro' } as const
+  const text = { kind: 'paragraph', text: '手写内容' } as const
+  const rows = [text, intro, text]
+  const valid = (blocks: unknown[]) => homeLayoutSchema.safeParse({ revision: 0, blocks }).success
+  assert.equal(valid(rows), true)
+  assert.deepEqual(homeSections(rows), [[text], [intro], [text]])
+  assert.equal(valid([intro, text, intro]), false)
+  assert.equal(valid([{ ...intro, slogan: '标语' }]), false)
+  assert.equal(
+    valid([
+      {
+        kind: 'columns',
+        columns: [
+          { width: 50, blocks: [intro] },
+          { width: 50, blocks: [] },
+        ],
+      },
+    ]),
+    false,
+  )
+})
+test('服务预览只接收已发布目标的只读列表，失败时可独立降级且取消会向上传递', async () => {
+  const { getHomePreview } = await import('@9z/home-shared')
+  const ref = { namespace: 'blog', id: 'latest-posts', rsc: target }
+  const signal = new AbortController().signal
+  const list = { kind: 'list', more: { title: '全部', href: '/blog/home' }, empty: '暂无日志。', items: [] }
+  const good = {
+    async request(service: string, method: string, data?: Uint8Array, options?: { signal?: AbortSignal }) {
+      assert.equal(service, 'blog')
+      assert.equal(method, 'navigation.home.preview')
+      assert.equal(options?.signal, signal)
+      assert.deepEqual(data && decodeJson(data), { id: ref.id, target })
+      return encodeJson(list)
+    },
+  }
+  assert.deepEqual(await getHomePreview(good, ref, { signal }), list)
+  for (const value of [
+    { ...list, more: { title: '无效地址', href: 'javascript:void(0)' } },
+    { ...list, html: '<b>' },
+  ]) {
+    await assert.rejects(
+      getHomePreview(
+        {
+          async request() {
+            return encodeJson(value)
+          },
+        },
+        ref,
+      ),
+    )
+  }
+  const cancelled = AbortSignal.abort()
+  await assert.rejects(
+    getHomePreview(
+      {
+        async request() {
+          throw cancelled.reason
+        },
+      },
+      ref,
+      { signal: cancelled },
+    ),
+    { name: 'AbortError' },
+  )
 })
 test('a known account can be previewed without a second lookup or a logout action', async () => {
   const { homeMemberProfile } = await import('@9z/home-shared')
@@ -84,7 +184,8 @@ test('homepage account is resolved for one request independently of the public l
 })
 test('home content is plain data and service references never carry rendering instructions', () => {
   const ref = { kind: 'rsc', namespace: 'blog', id: 'current' }
-  const sample = { revision: 0, title: '站点', footer: '', blocks: [ref] }
+  const sample = { revision: 0, blocks: [ref] }
+  assert.equal(homeLayoutSchema.safeParse({ ...sample, title: '旧站名', footer: '' }).success, false)
   assert.deepEqual(homeLayoutSchema.parse(sample), sample)
   for (const block of [
     { ...ref, buildId: 'injected' },
@@ -137,11 +238,11 @@ test('column rows share the same content contract in drafts and resolved pages',
   const link = { kind: 'link', text: '文章', href: '/blog' }
   const col = { width: 50, blocks: [paragraph, link] }
   const row = { kind: 'columns', columns: [col, { width: 50, blocks: [] }] }
-  const layout = { title: '站点', footer: '' }
+  const layout = {}
   const check = (block: unknown, valid: boolean) => {
     const page = { ...layout, blocks: [block] }
     assert.equal(homeLayoutSchema.safeParse({ ...page, revision: 1 }).success, valid)
-    assert.equal(homePageSchema.safeParse({ ...page, links: [] }).success, valid)
+    assert.equal(homePageSchema.safeParse({ ...page, site: siteDefaults, links: [] }).success, valid)
   }
   check(row, true)
   for (const count of [3, 4]) check({ ...row, columns: Array(count).fill({ ...col, width: 100 / count }) }, true)
@@ -164,4 +265,21 @@ test('column rows share the same content contract in drafts and resolved pages',
     { ...paragraph, text: '' },
   ])
     check({ ...row, columns: [col, { ...col, blocks: [block] }] }, false)
+})
+
+test('optional navigation tolerates an unavailable Home but honors cancellation and invalid replies', async () => {
+  const missing = {
+    async request(): Promise<Uint8Array> {
+      throw new RpcError('UNAVAILABLE', 'Home offline')
+    },
+  }
+  const controller = new AbortController()
+  const { signal } = controller
+  assert.deepEqual(await optionalFrontNavigation(missing, { signal }), [])
+  await assert.rejects(listFrontNavigation(missing, { signal }), { code: 'UNAVAILABLE' })
+  await assert.rejects(optionalFrontNavigation({ request: async () => encodeJson({}) }, { signal }), {
+    name: 'ZodError',
+  })
+  controller.abort()
+  await assert.rejects(optionalFrontNavigation(missing, { signal }), { name: 'AbortError' })
 })

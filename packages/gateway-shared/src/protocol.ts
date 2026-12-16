@@ -1,3 +1,4 @@
+import { gatewayNamespacePattern } from './paths.js'
 import { isRscIdentifier } from '@ainess/rsc/manifest'
 import { z } from 'zod'
 
@@ -61,7 +62,7 @@ export function allowsSameOriginRequest({ origin, 'sec-fetch-site': site }: Fiel
 
 // Returning the input preserves literal JSON keys such as "__proto__".
 const jsonValue = z.custom<JsonValue>(value => json.safeParse(value).success)
-export const namespaceSchema = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/u)
+export const namespaceSchema = z.string().regex(gatewayNamespacePattern)
 export const httpMethodSchema = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u, 'Expected an HTTP method token')
 
 function fieldMap(name: z.ZodString, value: z.ZodString) {

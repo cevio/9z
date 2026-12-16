@@ -1,0 +1,36 @@
+{
+  "name": "@9z/configs-shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./definition": {
+      "types": "./dist/definition.d.ts",
+      "default": "./dist/definition.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts",
+    "prepack": "node -e \"for (const entry of Object.values(require('./package.json').exports)) for (const target of Object.values(entry)) require('node:fs').accessSync(target)\""
+  },
+  "dependencies": {
+    "@9z/gateway-shared": "workspace:*",
+    "@ainess/rpc": "4.0.0",
+    "zod": "4.6.7",
+    "@ainess/config-center-shared": "4.0.0",
+    "@ainess/micro": "4.0.0",
+    "@deepseek-ai/cordis": "4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11"
+  }
+}

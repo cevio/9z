@@ -216,7 +216,8 @@ function Completion({
   )
 }
 
-function Login({ returnTo, passkeysEnabled }: AccountFormData) {
+type NamedForm = AccountFormData & { siteName: string }
+function Login({ returnTo, passkeysEnabled, siteName }: NamedForm) {
   const passkey = usePasskeyTask()
   const supported = usePasskeySupport()
   const form = useRef<HTMLFormElement>(null)
@@ -327,7 +328,7 @@ function Login({ returnTo, passkeysEnabled }: AccountFormData) {
       onSubmit={submit}
     >
       <FieldGroup>
-        <FormPageHeader id="account-title" title="登录账号">
+        <FormPageHeader siteName={siteName} id="account-title" title="登录账号">
           还没有账号？{' '}
           <ButtonLink variant="link" size="sm" className="px-0" href={accountLink(registerPath, returnTo)}>
             注册账号
@@ -387,7 +388,7 @@ function Login({ returnTo, passkeysEnabled }: AccountFormData) {
   )
 }
 
-function Register({ returnTo }: AccountFormData) {
+function Register({ returnTo, siteName }: NamedForm) {
   const form = useRef<HTMLFormElement>(null)
   const code = useRef<HTMLInputElement>(null)
   const request = useAccountRequest('register')
@@ -449,7 +450,7 @@ function Register({ returnTo }: AccountFormData) {
       onSubmit={submit}
     >
       <FieldGroup>
-        <FormPageHeader id="account-title" title="注册账号">
+        <FormPageHeader siteName={siteName} id="account-title" title="注册账号">
           已有账号？ <ReturnLink returnTo={returnTo} />
         </FormPageHeader>
         <InputField
@@ -510,7 +511,7 @@ function Register({ returnTo }: AccountFormData) {
   )
 }
 
-function ForgotPassword({ returnTo }: AccountFormData) {
+function ForgotPassword({ returnTo, siteName }: NamedForm) {
   const request = useAccountRequest('forgot-password')
   const cooldown = useResendCooldown()
   const emailInput = useRef<HTMLInputElement>(null)
@@ -628,7 +629,7 @@ function ForgotPassword({ returnTo }: AccountFormData) {
         onSubmit={send}
       >
         <FieldGroup>
-          <FormPageHeader id="account-title" title="找回密码">
+          <FormPageHeader siteName={siteName} id="account-title" title="找回密码">
             输入注册邮箱，获取重置密码的验证码。
           </FormPageHeader>
           <EmailField
@@ -676,7 +677,7 @@ function ForgotPassword({ returnTo }: AccountFormData) {
       onSubmit={reset}
     >
       <FieldGroup>
-        <FormPageHeader id="account-title" title="设置新密码">
+        <FormPageHeader siteName={siteName} id="account-title" title="设置新密码">
           {email}{' '}
           <Button
             variant="link"
@@ -759,16 +760,12 @@ const views = {
   'forgot-password': ForgotPassword,
 }
 
-export default function AccountPage({
-  input,
-}: {
-  input: AccountFormData & { page: Exclude<AccountPageView, 'profile'> }
-}) {
+export default function AccountPage({ input }: { input: NamedForm & { page: Exclude<AccountPageView, 'profile'> } }) {
   const { page, returnTo } = input
   const View = views[page]
   return (
     <FormPage>
-      <View returnTo={returnTo} passkeysEnabled={input.passkeysEnabled} />
+      <View siteName={input.siteName} returnTo={returnTo} passkeysEnabled={input.passkeysEnabled} />
     </FormPage>
   )
 }

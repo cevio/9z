@@ -11,6 +11,9 @@ import {
   auditInput,
   byId,
   managedPostList,
+  managedPostPage,
+  managementList,
+  postOptions,
   updatePost,
   postInput,
   search,
@@ -18,7 +21,7 @@ import {
 } from '../protocol/inputs.js'
 import { BlogError, existing, manage } from './operations.js'
 import { auditPostContent, type PostContentAuditInput } from './post-content-audit.js'
-import { adminPosts, archiveRows, searchRows, withTags } from './post-queries.js'
+import { adminPosts, adminPostPage, adminArchivePage, optionsByTitle, withTags } from './post-queries.js'
 
 async function taxonomy(
   db: EntityManager,
@@ -74,13 +77,10 @@ function changeStatus(operation: 'publish' | 'archive') {
 }
 const model = defineModel('blogPosts', {
   list: manage(managedPostList, adminPosts, postOperationScopes.list),
-  search: manage(search.extend({ status: status.optional() }), async (db, input) => ({
-    items: await withTags(db, await searchRows(db, input)),
-  })),
-  archiveList: manage(adminArchive, async (db, input) => {
-    const result = await archiveRows(db, input)
-    return { ...result, items: await withTags(db, result.items) }
-  }),
+  listPage: manage(managedPostPage, adminPostPage),
+  search: manage(managementList.extend({ query: search.shape.query, status: status.optional() }), adminPostPage),
+  archiveList: manage(adminArchive, adminArchivePage),
+  options: manage(postOptions, optionsByTitle),
   read: manage(byId, async (db, { id }) => detail(db, await find(db, id)), postOperationScopes.read),
   audit: manage(
     auditInput,

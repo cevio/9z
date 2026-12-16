@@ -14,13 +14,13 @@ const homePageCache = defineService('homePageCache', {
     const { host, port, url } = typeorm.options as Extract<DataSourceOptions, { type: 'postgres' }>
     const address = url ? new URL(url) : undefined
     const namespace = JSON.stringify([
-      '9z-home-page',
+      '9z-home-blocks',
       address?.searchParams.get('host') || address?.hostname || host || 'localhost',
       address?.searchParams.get('port') || address?.port || String(port ?? 5432),
       typeorm.driver.database,
       typeorm.driver.schema,
     ])
-    const cache = createRedisCache<null, HomePageData>(ioredis, {
+    const cache = createRedisCache<null, Omit<HomePageData, 'site'>>(ioredis, {
       namespace,
       key: () => 'home',
       ttlMs: 60_000,

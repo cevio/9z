@@ -25,6 +25,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from '@9z/ui-shared/input-otp'
 import { Separator } from '@9z/ui-shared/separator'
 import { Sidebar, SidebarMenuButton, SidebarMenuSubButton, SidebarProvider } from '@9z/ui-shared/sidebar'
+import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
 import { Switch } from '@9z/ui-shared/switch'
 import { Textarea } from '@9z/ui-shared/textarea'
 import { createElement, Fragment } from 'react'
@@ -35,13 +36,14 @@ test('FormPage shares the site layout and accepts header content and the consume
     createElement(
       FormPage,
       { className: 'max-w-md' },
-      createElement(FormPageHeader, { id: 'title', title: '标题' }, '说明'),
+      createElement(FormPageHeader, { id: 'title', siteName: '测试站点', title: '标题' }, '说明'),
     ),
   )
   assert.match(html, /<main\b[^>]*data-ui-theme="site"/u)
   assert.match(html, /\bmax-w-md\b/u)
   assert.doesNotMatch(html, /\bmax-w-sm\b/u)
   assert.match(html, /lucide-gallery-vertical-end/u)
+  assert.match(html, />测试站点</u)
   assert.match(html, /<h1\b[^>]*id="title"[^>]*>标题<\/h1>/u)
   assert.match(html, /data-slot="field-description"[^>]*>说明<\/p>/u)
 })
@@ -326,6 +328,14 @@ test('shared feedback uses the shadcn alert slots and role', () => {
   assert.match(html, /data-slot="alert-description"/u)
 })
 
+test('only a collapsed shadcn preference closes the desktop sidebar', () => {
+  assert.equal(readSidebarOpen(''), true)
+  assert.equal(readSidebarOpen('sidebar_state=true'), true)
+  assert.equal(readSidebarOpen('sidebar_state=0'), true)
+  assert.equal(readSidebarOpen('other_sidebar_state=false'), true)
+  assert.equal(readSidebarOpen('other=value; sidebar_state=false; another=value'), false)
+})
+
 test('sidebar separates the desktop gap from the fixed navigation panel', () => {
   const html = renderToStaticMarkup(
     createElement(SidebarProvider, { defaultOpen: false }, createElement(Sidebar, { collapsible: 'icon' })),
@@ -376,6 +386,13 @@ test('Select renders an accessible trigger, the selected label and the form valu
   assert.match(select, /最早/u)
   assert.match(select, /<select[^>]*name="order"/u)
   assert.match(select, /data-state="closed"/u)
+})
+
+test('popover provides an accessible trigger for article selection', async () => {
+  const { Popover, PopoverTrigger } = await import('@9z/ui-shared/popover')
+  const html = renderToStaticMarkup(createElement(Popover, null, createElement(PopoverTrigger, null, '选择文章')))
+  assert.match(html, /aria-haspopup="dialog"/u)
+  assert.match(html, /aria-expanded="false"/u)
 })
 
 test('public search and reading components keep accessible semantics', async () => {

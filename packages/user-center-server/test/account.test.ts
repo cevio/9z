@@ -1,3 +1,5 @@
+import { configProvider } from '@9z/configs-shared'
+import { users } from '../dist/protocol/configs.js'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -179,6 +181,7 @@ test('only a current administrator can read their account summary with a page of
     .mount(context)
     .await()
   await context.plugin(models).await()
+  await context.plugin(configProvider([users])).await()
   await context.models.register(userProfileModel).fiber.await()
 
   const list = context.models.userProfile.listForAdmin

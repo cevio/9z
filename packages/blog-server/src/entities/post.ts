@@ -10,7 +10,6 @@ export interface BlogPostRow {
   title: string
   slug: string
   summary: string | null
-  coverUrl: string | null
   content: string
   status: BlogPostStatus
   publishedAt: Date | null
@@ -30,7 +29,6 @@ export const BlogPostEntity = new EntitySchema<BlogPostRow>({
     title: { type: 'varchar', length: 200 },
     slug: { type: 'varchar', length: 200, unique: true },
     summary: { type: 'varchar', length: 500, nullable: true },
-    coverUrl: { name: 'cover_url', type: 'varchar', length: 2048, nullable: true },
     content: { type: 'text' },
     status: { type: 'varchar', length: 16, default: 'draft' },
     publishedAt: { name: 'published_at', type: 'timestamptz', nullable: true },

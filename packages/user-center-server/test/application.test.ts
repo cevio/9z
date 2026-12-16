@@ -262,7 +262,10 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     const response = await fetch(url, { headers: { accept: navigationType } })
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('content-type')?.split(';')[0], navigationType)
-    assert.match(await response.text(), /"page":"login","returnTo":"\/favorites"/u)
+    const stream = await response.text()
+    assert.match(stream, /"page":"login"/u)
+    assert.match(stream, /"siteName":"个人网站"/u)
+    assert.match(stream, /"returnTo":"\/favorites"/u)
   })
 
   await t.test('login renders the passkey and email choices only on the configured host', async () => {
@@ -812,6 +815,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal(permissions.status, 200)
     assert.deepEqual(await permissions.json(), { version: 0, scopes: [], catalogs: [] })
     assert.doesNotMatch(listHtml, /password_hash/u)
+    for (const bad of ['limit=0', 'limit=101', 'limit=1&limit=2', 'page=1&page=2']) {
+      assert.equal((await get(`${usersListPath}?${bad}`, session)).status, 400)
+    }
     const emptyPage = await get(`${usersListPath}?page=2`, session)
     assert.equal(emptyPage.status, 200)
     assert.match(await emptyPage.text(), /data-slot="empty"/u)
@@ -1229,6 +1235,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         await manage(otherEmail).click()
         await dialog.getByText('暂无可分配的权限。').waitFor()
+        await dialog.evaluate(async element => {
+          await Promise.all(element.getAnimations().map(animation => animation.finished))
+        })
         const restoreButton = dialog.getByRole('button', { name: '恢复账号' })
         const saveButton = dialog.getByRole('button', { name: '保存权限' })
         assert.equal(
@@ -1323,7 +1332,32 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       assert.equal(await nickname.inputValue(), 'Evio')
       assert.equal(await website.inputValue(), 'https://www.zlooks.cn')
       assert.match(await bio.inputValue(), /杭州/u)
+      const profileLayout = () =>
+        preview.evaluate(section => ({
+          columns:
+            section.parentElement && getComputedStyle(section.parentElement).gridTemplateColumns.split(' ').length,
+          avatar: section.querySelector('[data-slot="avatar"]')?.getBoundingClientRect().width,
+        }))
+      const desktop = await profileLayout()
+      assert.deepEqual(desktop, { columns: 2, avatar: 96 })
+      await page.goto(origin, { waitUntil: 'networkidle' })
+      const documents: string[] = []
+      page.on('request', request => {
+        if (request.isNavigationRequest()) documents.push(request.url())
+      })
+      await account.click()
+      await page.getByRole('menuitem', { name: '修改个人信息' }).click()
+      await preview.waitFor()
+      assert.equal(page.url(), profileUrl)
+      assert.deepEqual(await profileLayout(), desktop)
+      await page.goBack()
+      await page.locator('#home-navigation a[aria-current="page"][href="/"]').waitFor()
+      await page.goForward()
+      await preview.waitFor()
+      assert.deepEqual(await profileLayout(), desktop)
+      assert.deepEqual(documents, [])
       await page.setViewportSize({ width: 375, height: 812 })
+      assert.deepEqual(await profileLayout(), { columns: 1, avatar: 64 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       await page.getByRole('button', { name: '导航菜单' }).click()
       await page.getByRole('menuitem', { name: '首页' }).waitFor()

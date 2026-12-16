@@ -27,8 +27,6 @@ type Control = HTMLInputElement | HTMLTextAreaElement
 const caption = {
   heading: '标题文本',
   paragraph: '段落文本',
-  title: '站点名称',
-  footer: '页脚文案',
   link: '链接文字',
   image: '图片地址',
 }
@@ -38,7 +36,7 @@ export function InlineFields({ block, compact = false }: { block: Editable; comp
   const [showError, show] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const { kind } = block
-  const long = kind === 'paragraph' || kind === 'footer'
+  const long = kind === 'paragraph'
   const fields: [Name, string, string][] =
     kind === 'image'
       ? [

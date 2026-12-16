@@ -153,11 +153,39 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   const result = await json('categories/create', { name: '开发', slug: 'dev', description: null, sortOrder: 0 })
   assert.equal(result.status, 201)
   const categoryId = (await result.json()).id
-  const fields = { categoryId, title: '测试文章标题', slug: 'list', summary: '摘要', coverUrl: null, tagIds: [] }
+  await t.test('public shell uses the site header, keeps the shared footer and drops the theme control', async () => {
+    const html = (await (await request('/blog/home')).text()).replace(/<script\b[^>]*>.*?<\/script>/gsu, '')
+    assert.match(html, /id="home-navigation"/u)
+    assert.match(html, /aria-label="博客导航"/u)
+    assert.match(html, /返回顶部/u)
+    assert.doesNotMatch(html, /切换主题|更多文章|全部归档|返回博客首页|<footer[^>]*>.*?<nav/su)
+  })
+  const fields = { categoryId, title: '测试文章标题', slug: 'list', summary: '摘要', tagIds: [] }
   const body = `## 示例\n\n内容\n\n## 示例\n\n<script>alert(1)</script>\n\n${'文'.repeat(27000)}`
   const created = await write('posts/create', fields, body)
   assert.equal(created.status, 201)
   const { id } = await created.json()
+  await t.test('paging keeps question marks inside an article search and subsequent filters', async () => {
+    const path = '/control/blog/manage/posts?mode=search&q=has?mark&status=published&page=2&limit=10'
+    const result = await request(path, { headers })
+    assert.equal(result.status, 302)
+    const location = new URL(result.headers.get('location') ?? '', origin)
+    const expected = new URL(path, origin)
+    expected.searchParams.set('page', '1')
+    assert.equal(location.href, expected.href)
+  })
+  await t.test('the post picker is admin only and never returns the draft body', async () => {
+    assert.equal((await request('/-/blog/manage/posts/options', { method: 'POST' })).status, 401)
+    assert.equal((await json('posts/options', { page: 0 })).status, 400)
+    const options = await json('posts/options', { query: '测试' })
+    assert.equal(options.status, 200)
+    assert.deepEqual(await options.json(), {
+      items: [{ id, title: fields.title, slug: fields.slug, status: 'draft' }],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    })
+  })
   const caller = {
     userId,
     clientId: 'fixture',
@@ -207,7 +235,7 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
       assert.match((await account.textContent()) ?? '', /作者/u)
       assert.deepEqual(await links(), published)
       await account.click()
-      await visitor.getByRole('menuitem', { name: '个人资料' }).click()
+      await visitor.getByRole('menuitem', { name: '修改个人信息' }).click()
       await visitor.getByRole('heading', { name: '个人信息', exact: true }).waitFor()
       assert.deepEqual(await links(), published)
       assert.equal(await visitor.locator('#home-navigation [aria-current="page"]').count(), 0)
@@ -258,6 +286,16 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     assert.equal(block.rsc.moduleId, 'blog')
     assert.equal(block.rsc.entryId, 'latest-posts')
     assert.equal((await request('/-/blog/rsc/render')).status, 404)
+    assert.equal((await request('/-/blog/navigation/home/preview')).status, 404)
+    const { getHomePreview } = await import('@9z/home-shared')
+    await assert.rejects(micro.request('blog', 'navigation.home.preview', new Uint8Array()), {
+      code: 'INVALID_ARGUMENT',
+    })
+    assert.deepEqual((await getHomePreview(micro, block)).items, [])
+    await assert.rejects(getHomePreview(micro, { ...block, id: 'unknown' }), { code: 'NOT_FOUND' })
+    await assert.rejects(getHomePreview(micro, { ...block, rsc: { ...block.rsc, buildId: 'obsolete' } }), {
+      code: 'NOT_FOUND',
+    })
     const renderer = createMicroRscRenderer(micro, { service: 'blog' })
     for (const change of [{ entryId: 'manage' }, { entryId: 'lines' }, { buildId: 'obsolete' }]) {
       const target = { ...block.rsc, ...change }
@@ -275,16 +313,32 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     await page.goto(`${origin}/control/overview`, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: '添加内容' }).click()
     await page.getByRole('button', { name: '最新日志', exact: true }).click()
+    await page.getByText('暂无日志。', { exact: true }).waitFor()
+    assert.equal(await page.getByText('测试文章标题').count(), 0)
     const saved = page.waitForResponse(`${origin}/-/control/overview`)
     await page.getByRole('button', { name: '保存更改' }).click()
     assert.equal((await saved).status(), 200)
     assert.deepEqual((await getHomeLayout(micro)).blocks, [{ kind: 'rsc', namespace: block.namespace, id: block.id }])
     const empty = await (await request('/')).text()
     assert.match(empty, /暂无日志/u)
-    assert.doesNotMatch(empty, /测试文章标题/u)
+    assert.doesNotMatch(empty, /测试文章标题|最新发布|阅读全文/u)
   })
   await page.setExtraHTTPHeaders({})
   assert.equal((await json('posts/publish', { id })).status, 200)
+  await page.setExtraHTTPHeaders(headers)
+  await page.goto(`${origin}/control/overview`, { waitUntil: 'networkidle' })
+  const latestLink = page.getByRole('link', { name: '测试文章标题', exact: true })
+  await latestLink.waitFor()
+  assert.equal(await latestLink.getAttribute('href'), '/blog/posts/list')
+  assert.equal(await latestLink.getAttribute('target'), '_blank')
+  assert.equal(await latestLink.getByText('最新发布').count(), 1)
+  assert.ok(await latestLink.evaluate(link => link.clientWidth === link.closest('ol')?.clientWidth))
+  await page.getByRole('button', { name: '预览', exact: true }).click()
+  const previewLink = page.getByRole('dialog').getByRole('link', { name: '测试文章标题', exact: true })
+  await previewLink.getByText('阅读全文').waitFor()
+  assert.equal(await previewLink.getAttribute('target'), '_blank')
+  await page.keyboard.press('Escape')
+  await page.setExtraHTTPHeaders({})
   for (const path of ['/blog/home', '/blog/categories/dev', '/blog/archives', '/blog/friends', '/blog/posts/list']) {
     const response = await request(path)
     assert.equal(response.status, 200, path)
@@ -477,6 +531,9 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   await page.getByRole('button', { name: '取消点赞' }).click()
   await page.getByRole('button', { name: '点赞', exact: true }).waitFor()
   await page.getByLabel('评论内容').fill('浏览器发表的评论')
+  await page.getByRole('button', { name: '预览评论' }).click()
+  await page.locator('#comments .lines-markdown').getByText('浏览器发表的评论').waitFor()
+  await page.getByRole('button', { name: '编辑评论' }).click()
   await page.getByRole('button', { name: '发表评论' }).click()
   await page.getByText('浏览器发表的评论').waitFor()
   await select('评论排序', '最早在前')
@@ -485,9 +542,61 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   assert.deepEqual((await visible.json()).items, [])
   const pending = await request('/-/blog/comments?slug=list', { headers })
   assert.equal((await pending.json()).items.length, 2)
-  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
   await page.getByRole('button', { name: '取消', exact: true }).click()
   assert.deepEqual(errors, [])
+  await t.test('comment filtering uses titles and keeps ordering when selecting and clearing a post', async () => {
+    const path = `${origin}/control/blog/manage/comments?order=asc&limit=1`
+    await page.goto(path, { waitUntil: 'networkidle' })
+    const rows = page.locator('tbody tr')
+    assert.equal(await rows.count(), 1)
+    const first = (await rows.first().textContent()) ?? ''
+    const article = rows.first().getByRole('link', { name: fields.title, exact: true })
+    for (const width of [1357, 320, 1024]) {
+      await page.setViewportSize({ width, height: 900 })
+      assert.equal(await article.count(), 1)
+      assert.equal(await article.getAttribute('href'), '/blog/posts/list')
+      assert.equal(await article.getAttribute('target'), '_blank')
+    }
+    assert.match(first, /作者/u)
+    assert.ok(!first.includes(`用户 ${userId.slice(0, 6)}`))
+    assert.ok(await rows.first().locator('[data-slot="avatar-fallback"] svg').isVisible())
+    assert.ok(await page.getByRole('link', { name: '下一页' }).isVisible())
+    await page.getByRole('link', { name: '第 2 页', exact: true }).click()
+    await page.waitForURL(`${path}&page=2`, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: '按文章筛选' }).click()
+    const search = page.getByRole('searchbox', { name: '搜索文章标题' })
+    await search.fill('没有这篇文章')
+    await page.getByText('没有匹配的文章').waitFor()
+    await search.fill('测试')
+    await page.getByRole('button', { name: /测试文章标题.*\/list/u }).click()
+    await page.waitForURL(`${path}&postId=${id}`, { waitUntil: 'networkidle' })
+    assert.equal(await rows.count(), 1)
+    await page.getByRole('button', { name: '清除文章筛选' }).click()
+    await page.waitForURL(path, { waitUntil: 'networkidle' })
+  })
+  await t.test('the article picker can go back when the last page empties during a search', async t => {
+    await db.query(
+      `INSERT INTO blog_posts(category_id, title, slug, content, status)
+       SELECT $1, '翻页测试' || i, 'picker-' || i, '正文', 'draft' FROM generate_series(1,21) AS i`,
+      [categoryId],
+    )
+    t.after(async () => {
+      await db.query("DELETE FROM blog_posts WHERE slug LIKE 'picker-%'")
+    })
+    await page.goto(`${origin}/control/blog/manage/comments`, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: '按文章筛选' }).click()
+    const picker = page.getByRole('dialog', { name: '选择文章' })
+    await picker.getByRole('searchbox').fill('翻页测试')
+    await picker.getByText('共 21 条').waitFor()
+    await db.query("DELETE FROM blog_posts WHERE slug='picker-21'")
+    await picker.getByRole('button', { name: '下一页' }).click()
+    await picker.getByText('共 20 条').waitFor()
+    await picker.getByRole('button', { name: '上一页' }).click()
+    await picker.getByText('翻页测试1', { exact: true }).waitFor()
+    assert.equal(await picker.getByRole('searchbox').inputValue(), '翻页测试')
+  })
   await t.test('selects submit the chosen filters and clear empty values and stale errors', async () => {
     const path = `${origin}/control/blog/manage/posts`
     await page.goto(path, { waitUntil: 'networkidle' })
@@ -518,8 +627,37 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     await error.waitFor()
     await select('月份', '全年')
     assert.equal(await error.count(), 0)
-    await select('时间范围', '起止月份')
-    assert.ok(await page.getByLabel('开始月份').isVisible())
+    const row = page.getByRole('form', { name: '归档筛选' })
+    for (const width of [1357, 1024, 390, 376, 320]) {
+      await page.setViewportSize({ width, height: 840 })
+      for (const name of ['按年月', '时间段']) {
+        await row.getByRole('tab', { name }).click()
+        const positions = await row.locator('[role=tablist], [role=combobox], [type=submit], a').evaluateAll(elements =>
+          elements.map(element => {
+            const { y, height } = element.getBoundingClientRect()
+            return y + height / 2
+          }),
+        )
+        assert.equal(positions.length, 5)
+        assert.ok(Math.max(...positions) - Math.min(...positions) < 1, String(width))
+        assert.ok(await row.evaluate(element => element.scrollWidth <= element.clientWidth))
+      }
+    }
+    const year = new Date().getUTCFullYear()
+    await select('起始月份', `${year} 年 12 月`)
+    await row.getByRole('tab', { name: '按年月' }).click()
+    await row.getByRole('tab', { name: '时间段' }).click()
+    assert.match((await row.getByRole('combobox', { name: '起始月份' }).textContent()) ?? '', /12 月/u)
+    await select('结束月份', `${year} 年 1 月`)
+    await row.getByRole('button', { name: '筛选' }).click()
+    await page.getByText('结束月份不能早于开始月份。').waitFor()
+    await select('起始月份', `${year} 年 1 月`)
+    await select('结束月份', `${year} 年 12 月`)
+    await row.getByRole('button', { name: '筛选' }).click()
+    await page.waitForURL(`**/blog/archives?startYear=${year}&startMonth=1&endYear=${year}&endMonth=12`)
+    await page.getByRole('link', { name: '重置', exact: true }).click()
+    await page.waitForURL('**/blog/archives')
+    await page.setViewportSize({ width: 1440, height: 950 })
     assert.deepEqual(errors, [])
   })
   await t.test('management tables collapse on mobile and table layout does not edit the saved source', async () => {
@@ -608,8 +746,16 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     await go('comments')
     await page.getByRole('link', { name: '本人评论', exact: true }).click()
     assert.equal(await dialog.getAttribute('data-slot'), 'sheet-content')
+    const article = dialog.getByRole('link', { name: fields.title, exact: true })
+    assert.equal(await article.getAttribute('href'), '/blog/posts/list')
+    assert.equal(await article.getAttribute('target'), '_blank')
     await button('提交详情').click()
     await dialog.getByText('User-Agent').waitFor()
+    assert.ok(await dialog.getByText('作者', { exact: true }).isVisible())
+    assert.ok(await dialog.locator('[data-slot="avatar-fallback"] svg').isVisible())
+    const detail = (await dialog.textContent()) ?? ''
+    assert.ok(!detail.includes(userId) && !detail.includes(id.slice(0, 8)))
+    assert.doesNotMatch(detail, /文章 ID/u)
     await button('提交详情').click()
     await dialog.getByText('User-Agent').waitFor({ state: 'hidden' })
     await dialog.getByLabel('站长回复').fill('后台回复')
@@ -762,6 +908,14 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
        WHERE post.category_id=$1 AND tag.slug='tests' AND post.slug <> 'series-1'`,
       [series],
     )
+    const search = await request('/control/blog/manage/posts?mode=search&q=专题文章&status=published&page=2&limit=6', {
+      headers,
+    })
+    assert.equal(search.status, 200)
+    const results = (await search.text()).replace(/<script\b[^>]*>.*?<\/script>/gsu, '')
+    assert.match(results, /aria-label="共 10 条"/u)
+    assert.equal(results.match(/<tbody\b.*?<\/tbody>/su)?.[0].match(/<tr\b/gu)?.length, 4)
+    assert.match(results, /href="[^"]*mode=search[^"]*q=[^"]*status=published[^"]*page=1[^"]*limit=6"/u)
     const hidden = await write('posts/create', { ...fields, slug: 'hidden', title: '不可见草稿' }, '不公开')
     assert.equal(hidden.status, 201)
     for (const [path, count] of [
@@ -770,7 +924,7 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
       ['tags/tests', 9],
     ] as const) {
       await page.goto(`${origin}/blog/${path}`, { waitUntil: 'networkidle' })
-      const rows = page.locator('main article h2 a')
+      const rows = page.locator('main article :is(h1, h2) a')
       const titles = await rows.allTextContents()
       assert.equal(titles.length, count)
       assert.equal(new Set(titles).size, count)
@@ -784,18 +938,51 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
       assert.ok(!titles.includes((await rows.allTextContents())[0]))
       assert.equal(await latest.count(), 1)
     }
+    await page.emulateMedia({ colorScheme: 'dark' })
+    for (const path of [
+      'home',
+      'posts/list',
+      'categories/series',
+      'tags/tests',
+      'archives',
+      'pages/about',
+      'friends',
+    ]) {
+      await page.goto(`${origin}/blog/${path}`)
+      assert.equal(
+        await page.locator('footer nav, [aria-label="切换主题"], [aria-label="文章目录"], [data-lines].dark').count(),
+        0,
+      )
+      assert.equal(await page.getByText('文章目录', { exact: true }).count(), 0)
+      assert.deepEqual(
+        await page.locator('main aside h2').allTextContents(),
+        ['关于本站', '分类', '标签', '最新评论', '最新文章', '文章归档'],
+        path,
+      )
+      assert.equal(await page.locator('#home-navigation [aria-current=page]').getAttribute('href'), '/blog/home')
+      const current = page.getByRole('navigation', { name: '博客导航' }).locator('[aria-current=page]')
+      assert.equal(await current.evaluate(el => getComputedStyle(el, '::after').height), '2px', path)
+      assert.equal(await page.locator('main aside').getByText('不可见草稿').count(), 0)
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.setViewportSize({ width: 375, height: 780 })
     await page.goto(`${origin}/blog/home`, { waitUntil: 'networkidle' })
     assert.equal(await page.locator('aside').isVisible(), false)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await page.getByRole('button', { name: '内容发现' }).click()
+    await page.getByRole('heading', { name: '文章归档' }).waitFor()
     await page.getByRole('button', { name: '展开导航' }).click()
-    await page.getByRole('navigation', { name: '博客导航' }).getByRole('link', { name: '归档' }).click()
+    await page.getByRole('menuitem', { name: '归档' }).click()
     await page.waitForURL('**/blog/archives')
     assert.deepEqual(errors, [])
   })
-  await t.test('the selected block follows publication order and links to the five latest public posts', async () => {
+  await t.test('the homepage features the newest public post beside four links and stacks them on mobile', async () => {
     await page.setExtraHTTPHeaders({})
-    await page.goto(origin, { waitUntil: 'networkidle' })
+    const response = await page.goto(origin, { waitUntil: 'networkidle' })
+    assert.ok(response)
+    const html = (await response.text()).replace(/<script\b[^>]*>.*?<\/script>/gsu, '')
+    assert.match(html, /最新发布.*测试文章标题.*阅读全文/su)
+    assert.doesNotMatch(html, /不可见草稿/u)
     const block = page.getByRole('region', { name: '最新日志' })
     const posts = block.getByRole('listitem')
     assert.equal(await block.locator('[data-slot=item-group]').count(), 1)
@@ -808,7 +995,18 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     ])
     assert.equal(await posts.locator('time[datetime]').count(), 5)
     assert.match((await posts.first().locator('time').textContent()) ?? '', /^\d{4}\.\d{2}\.\d{2}$/u)
+    assert.equal(await block.getByText('最新发布').count(), 1)
+    assert.equal(await posts.first().getByRole('link').getByText('阅读全文').count(), 1)
+    assert.equal(await posts.first().getByRole('link').getAttribute('target'), null)
     assert.equal(await block.getByRole('link', { name: '全部日志' }).getAttribute('href'), '/blog/home')
+    await page.setViewportSize({ width: 1280, height: 900 })
+    const [lead, ...others] = await posts.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()))
+    assert.ok(lead.right < others[0].left)
+    assert.equal(lead.top, others[0].top)
+    assert.equal(lead.bottom, others.at(-1).bottom)
+    await page.setViewportSize({ width: 375, height: 780 })
+    const stacked = await posts.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()))
+    assert.ok(stacked.every((row, i) => row.left === stacked[0].left && (!i || row.top >= stacked[i - 1].bottom)))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await posts.last().getByRole('link').click()
     await page.waitForURL('**/blog/posts/series-7')
@@ -832,6 +1030,7 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     await page.goto(`${origin}/control/blog/manage/posts?id=${id}`, { waitUntil: 'networkidle', timeout: 20000 })
     await page.getByRole('button', { name: '文章设置' }).click()
     const drawer = page.getByRole('dialog', { name: '文章设置' })
+    assert.equal(await drawer.getByText(/封面/u).count(), 0)
     assert.equal(await drawer.locator('#category [data-slot=select-value]').textContent(), '开发')
     await drawer.getByRole('button', { name: '移除标签 测试标签' }).waitFor()
     assert.deepEqual(status, [200, 200])
@@ -842,8 +1041,43 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
       { tag_id: tagId },
     ])
   })
+  await t.test('comment rows show reader profiles and omit author IDs from the page', async t => {
+    const reader = randomUUID()
+    const missing = randomUUID()
+    const avatar = `${origin}/reader.svg`
+    await db.query(
+      "INSERT INTO users(id,email,password_hash,nick_name,avatar_url) VALUES($1,'guest@example.org','fixture','小船',$2)",
+      [reader, avatar],
+    )
+    await db.query(
+      `INSERT INTO blog_comments(post_id,user_id,content,status) VALUES
+       ($1,$2,'来自小岛','rejected'), ($1,$3,'旧留言','rejected')`,
+      [id, reader, missing],
+    )
+    await page.route(avatar, route =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
+      }),
+    )
+    t.after(() => page.unroute(avatar))
+    const response = await page.goto(`${origin}/control/blog/manage/comments?status=rejected`, {
+      waitUntil: 'networkidle',
+    })
+    const html = await response?.text()
+    assert.ok(html?.includes('小船') && !html.includes(reader) && !html.includes(missing))
+    const rows = page.locator('tbody tr')
+    const guest = rows.filter({ hasText: '来自小岛' })
+    assert.ok(await guest.getByText('小船', { exact: true }).isVisible())
+    assert.equal(await guest.locator('[data-slot="avatar-image"]').getAttribute('src'), avatar)
+    const unknown = rows.filter({ hasText: '旧留言' })
+    assert.ok(await unknown.getByText('读者', { exact: true }).isVisible())
+    assert.ok(await unknown.locator('[data-slot="avatar-fallback"] svg').isVisible())
+    assert.deepEqual(errors, [])
+  })
   await db.query('UPDATE users SET is_admin=false WHERE id=$1', [userId])
   assert.equal((await request('/control/blog/manage/posts', { headers })).status, 403)
+  assert.equal((await json('posts/options', {})).status, 403)
   assert.equal((await json('posts/archive', { id })).status, 200)
   const { getUserScopes } = await import('@9z/user-center-shared/scopes')
   const check = async () => getUserScopes(users.ctx.micro, userId, ['blog:posts:read'])

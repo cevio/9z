@@ -35,6 +35,7 @@ import CircleCheck from 'lucide-react/icons/circle-check'
 import Copy from 'lucide-react/icons/copy'
 import Ellipsis from 'lucide-react/icons/ellipsis'
 import Eye from 'lucide-react/icons/eye'
+import FileText from 'lucide-react/icons/file-text'
 import Link2 from 'lucide-react/icons/link-2'
 import Reply from 'lucide-react/icons/reply'
 import Send from 'lucide-react/icons/send'
@@ -46,7 +47,7 @@ import type { LucideIcon } from 'lucide-react/types'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import type { PostContentAuditReport } from '../models/post-content-audit.js'
 import { blogApi, blogPath, destination, managePath, type ManagementTarget, type Resource } from '../protocol/routes.js'
-import type { ManagementData } from '../protocol/views.js'
+import type { ManagedComment, ManagementData } from '../protocol/views.js'
 
 const deletion = {
   posts: '标签关联、评论、点赞和阅读标记将一起删除。',
@@ -86,6 +87,24 @@ export const dateOf = (date: Date, time = false) =>
 export const publication = { draft: '草稿', published: '已发布', archived: '已归档' }
 export const moderation = { pending: '待审核', approved: '已通过', rejected: '已拒绝' }
 const states = { ...publication, ...moderation, enabled: '已启用', disabled: '已停用' }
+
+export function CommentPostLink({ post }: { post: ManagedComment['post'] }) {
+  return (
+    <ButtonLink
+      variant="link"
+      size="xs"
+      href={post.href}
+      title={post.title}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="h-auto max-w-full justify-start gap-1 text-left leading-5 whitespace-normal has-[>svg]:px-0"
+    >
+      <FileText className="size-3.5" />
+      <span className="line-clamp-2 min-w-0 wrap-anywhere">{post.title}</span>
+      <ArrowUpRight className="size-3.5" />
+    </ButtonLink>
+  )
+}
 
 export function Status({ row, plain = false }: { row: Row; plain?: boolean }) {
   const value = 'status' in row ? row.status : 'enabled' in row ? (row.enabled ? 'enabled' : 'disabled') : null
@@ -203,7 +222,7 @@ export function useManagement(resource: Resource, target: string, editing: boole
       if (action === 'audit') return inspect(result)
       if (kind === 'tags') return result.id as string
       const id = editing && action !== 'delete' ? result.id : undefined
-      window.location.assign(destination(target, { id, cursor: undefined }))
+      window.location.assign(destination(target, { id }))
       navigating = true
     } catch {
       if (!signal.aborted) reject('网络异常，操作结果未确认。请先核对当前记录再重试。')

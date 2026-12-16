@@ -1,3 +1,4 @@
+import { pageTitle } from '@9z/home-shared/site'
 import { definePageController, type DeniedPageResponse, joinCookieHeaders, type ViewRequest } from '@9z/gateway-shared'
 import type { homeMemberAccount, HomePageData } from '@9z/home-shared'
 import { userCenter, type UserCenterPage } from '@9z/user-center-shared'
@@ -13,7 +14,7 @@ export type AccountPageView = UserCenterPage | 'login-forbidden'
 
 export type AccountFormData = { returnTo: string; passkeysEnabled?: boolean }
 
-export type ProfilePageData = Pick<HomePageData, 'title' | 'links'> & {
+export type ProfilePageData = Pick<HomePageData, 'links'> & { title: string } & {
   account: ReturnType<typeof homeMemberAccount>
   profile: EditableProfile
   passkeys?: PasskeySummary[]
@@ -51,10 +52,14 @@ export function accountPage(
     if (details && 'status' in details) return details
 
     const { target, render } = ctx.userCenterView.account
-    const input = { page, ...(details ?? { returnTo }) }
+    const brand = ctx.siteBrand.current
+    const input =
+      details && 'profile' in details
+        ? { page, ...details }
+        : { page, siteName: brand.name, ...(details ?? { returnTo }) }
     return {
       status,
-      title: `${title} · 个人网站`,
+      title: pageTitle(brand, title),
       target,
       openStream: () => render({ target, input, context: null, identifierPrefix: '0', signal }),
     }

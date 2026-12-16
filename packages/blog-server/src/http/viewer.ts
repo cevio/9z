@@ -2,7 +2,6 @@ import { requestAuthorization } from '@9z/auth-center-shared'
 import { joinCookieHeaders, type GatewayRequest } from '@9z/gateway-shared'
 import { getUserAdminStatus, getUserProfile } from '@9z/user-center-shared/users'
 import type { Context } from '@deepseek-ai/cordis'
-import type { CommentSnapshot } from '../models/interactions.js'
 import { BlogError, existing, type Viewer } from '../models/operations.js'
 
 export async function viewer(
@@ -27,7 +26,7 @@ export async function viewer(
   }
 }
 
-export async function authors(ctx: Context, rows: readonly { userId: string }[], signal: AbortSignal) {
+export async function authors<T extends { userId: string }>(ctx: Context, rows: readonly T[], signal: AbortSignal) {
   const profiles = await Promise.all(
     [...new Set(rows.map(row => row.userId))].map(async id => {
       const profile = await getUserProfile(ctx.micro, { userId: id }, { signal }).catch(() => {
@@ -48,5 +47,5 @@ export async function authors(ctx: Context, rows: readonly { userId: string }[],
     }),
   )
   const byId = new Map(profiles)
-  return ({ userId, ...comment }: CommentSnapshot) => ({ ...comment, user: existing(byId.get(userId)) })
+  return ({ userId, ...comment }: T) => ({ ...comment, user: existing(byId.get(userId)) })
 }

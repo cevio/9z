@@ -1,3 +1,4 @@
+import { reading } from '../protocol/configs.js'
 import { createHash } from 'node:crypto'
 import { defineModelOperation, type ModelCall } from '@ainess/model'
 import type {} from '@ainess/ioredis'
@@ -9,7 +10,7 @@ import { BlogPostViewMarkEntity } from '../entities/post-view-mark.js'
 import { BlogPostLikeEntity } from '../entities/post-like.js'
 import { BlogCommentEntity, type BlogCommentRow } from '../entities/comment.js'
 import { bySlug, commentText, entrySlug, visibleComments } from '../protocol/inputs.js'
-import { operation, paginate, existing, requireUser, type Viewer } from './operations.js'
+import { operation, paginate, existing, requireUser, BlogError, type Viewer } from './operations.js'
 import { publishedPosts, publicSummaries } from './post-queries.js'
 import { summarizeUserAgent } from './user-agent.js'
 
@@ -157,15 +158,22 @@ function commentSnapshot({
 }
 export type CommentSnapshot = ReturnType<typeof commentSnapshot>
 
-export const createComment = operation(
-  z.strictObject({ postSlug: entrySlug, content: commentText }),
-  async (db, { postSlug, content }, { caller, signal }) => {
+export const createComment = defineModelOperation({
+  schema: z.strictObject({ postSlug: entrySlug, content: commentText }),
+  inject: ['typeorm', 'businessConfigs'],
+  async execute({ postSlug, content }, { caller, signal }: ModelCall<Viewer>, { typeorm: db, businessConfigs }) {
     const userId = requireUser(caller)
+    const { comments, review } = businessConfigs.read(reading)
+    if (!comments) throw new BlogError('forbidden')
     const userAgent = caller?.userAgent ?? null
     return db.transaction(async tx => {
       const { id: postId } = await lockedPost(tx, postSlug)
       signal?.throwIfAborted()
-      const row = await tx.getRepository(BlogCommentEntity).save({
+      const repository = tx.getRepository(BlogCommentEntity)
+      const approved =
+        review === '直接显示' ||
+        (review === '首次评论需审核' && (await repository.existsBy({ userId, status: 'approved' })))
+      const row = await repository.save({
         postId,
         userId,
         content,
@@ -173,7 +181,7 @@ export const createComment = operation(
         ipAddress: caller?.ipAddress ?? null,
         ipLocation: null,
         clientLabel: summarizeUserAgent(userAgent),
-        status: 'pending' as const,
+        status: approved ? 'approved' : 'pending',
         replyContent: null,
         repliedAt: null,
       })
@@ -181,7 +189,7 @@ export const createComment = operation(
       return commentSnapshot(row)
     })
   },
-)
+})
 
 export const listComments = operation(visibleComments, async (db, { postSlug, order, ...input }, { caller }) => {
   const { id: postId } = existing(await publishedPosts(db).select('post.id').andWhere({ slug: postSlug }).getOne())
@@ -195,7 +203,8 @@ export const listComments = operation(visibleComments, async (db, { postSlug, or
     })
   else query.andWhere({ status: 'approved' })
   const { items, nextCursor } = await paginate(query, input, 'createdAt', order === 'asc' ? 'ASC' : 'DESC')
-  return { items: items.map(commentSnapshot), nextCursor }
+  const total = input.cursor ? undefined : nextCursor ? await query.getCount() : items.length
+  return { items: items.map(commentSnapshot), nextCursor, total }
 })
 
 export const recentComments = operation(

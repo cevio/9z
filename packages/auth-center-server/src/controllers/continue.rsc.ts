@@ -1,3 +1,4 @@
+import { pageTitle } from '@9z/home-shared/site'
 import { definePageController } from '@9z/gateway-shared'
 import { webAuthorizationInput, mcpPageInput } from '../http/authorization-start.js'
 import type {} from '../models/web-authorization.model.js'
@@ -22,7 +23,7 @@ export default definePageController(ctx => async ({ data: request, signal }) => 
       const { target, render } = ctx.continuationView
       return {
         status: 200,
-        title: '确认授权 · 个人网站',
+        title: pageTitle(ctx.siteBrand.current, '确认授权'),
         target,
         openStream: () => render({ target, input: { consent: view }, context: null, identifierPrefix: '0', signal }),
       }
@@ -39,9 +40,16 @@ export default definePageController(ctx => async ({ data: request, signal }) => 
     const { target, render } = ctx.continuationView
     return {
       status: 200,
-      title: '已登录 · 个人网站',
+      title: pageTitle(ctx.siteBrand.current, '已登录'),
       target,
-      openStream: () => render({ target, input: result.view, context: null, identifierPrefix: '0', signal }),
+      openStream: () =>
+        render({
+          target,
+          input: { ...result.view, siteName: ctx.siteBrand.current.name },
+          context: null,
+          identifierPrefix: '0',
+          signal,
+        }),
     }
   } catch (error) {
     if (error instanceof AuthorizationError && error.status === 400) return { status: 404 }

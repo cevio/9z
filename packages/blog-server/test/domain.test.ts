@@ -48,7 +48,7 @@ test('Blog runs its own schema and operations through Ainess', { skip: !database
       blog_categories: 'id,name,slug,description,sort_order,created_at,updated_at',
       blog_tags: 'id,name,slug,created_at,updated_at',
       blog_posts:
-        'id,category_id,title,slug,summary,cover_url,content,status,published_at,view_count,version,created_at,updated_at',
+        'id,category_id,title,slug,summary,content,status,published_at,view_count,version,created_at,updated_at',
       blog_post_tags: 'post_id,tag_id',
       blog_post_view_marks: 'post_id,subject_hash,counted_at,updated_at',
       blog_post_likes: 'post_id,user_id,created_at',
@@ -98,7 +98,6 @@ test('Blog runs its own schema and operations through Ainess', { skip: !database
     title: '文章标题',
     slug: 'list',
     content: '## 测试\n\n内容',
-    coverUrl: null,
     summary: null,
     tagIds: [tag.id, tag2.id],
   }
@@ -123,7 +122,7 @@ test('Blog runs its own schema and operations through Ainess', { skip: !database
         { tagIds: Array.from({ length: 21 }, () => randomUUID()) },
         { userId: reader.caller.userId },
         { status: 'published' },
-        { coverUrl: '//other.site' },
+        { coverUrl: 'https://example.org/image.jpg' },
         { slug: 'bad--slug' },
         { content: '文'.repeat(1000001) },
       ]) {
@@ -138,6 +137,18 @@ test('Blog runs its own schema and operations through Ainess', { skip: !database
       await assert.rejects(posts.read({ id }, reader), { code: 'forbidden' })
     },
   )
+  await t.test('audit checks missing and duplicate summaries without imposing a length', async () => {
+    const { categoryId, tagIds, title, content } = input
+    async function summaryFindings(summary: string | null) {
+      const result = await posts.audit({ categoryId, tagIds, title, summary, content }, admin)
+      return result.findings.filter(item => item.field === 'summary').map(item => item.ruleId)
+    }
+    assert.deepEqual(await summaryFindings('短'), [])
+    assert.deepEqual(await summaryFindings('一段介绍。'.repeat(100)), [])
+    assert.equal(posts.create.inputSchema.safeParse({ ...input, summary: '字'.repeat(501) }).success, false)
+    assert.deepEqual(await summaryFindings(null), ['SUMMARY_MISSING'])
+    assert.deepEqual(await summaryFindings(title), ['SUMMARY_DUPLICATES_TITLE'])
+  })
   await t.test('audit uses real taxonomy, draft may be blocked, publishing and live edits must pass', async () => {
     const { categoryId, tagIds, title, summary } = input
     const invalid = { categoryId, tagIds, title, summary, content: '# 一级\n\n[链接](javascript:bad)' }

@@ -1,6 +1,5 @@
 'use client'
 
-import { Avatar, AvatarFallback } from '@9z/ui-shared/avatar'
 import { Button } from '@9z/ui-shared/button'
 import { Card } from '@9z/ui-shared/card'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@9z/ui-shared/collapsible'
@@ -9,26 +8,31 @@ import { Field, FieldSet, FieldLabel, FieldError, FieldGroup } from '@9z/ui-shar
 import { Input } from '@9z/ui-shared/input'
 import { Separator } from '@9z/ui-shared/separator'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@9z/ui-shared/sheet'
+import { SiteAvatar } from '@9z/ui-shared/site-header'
 import { Spinner } from '@9z/ui-shared/spinner'
 import { Switch } from '@9z/ui-shared/switch'
 import { Textarea } from '@9z/ui-shared/textarea'
 import Check from 'lucide-react/icons/check'
 import ChevronDown from 'lucide-react/icons/chevron-down'
-import FileText from 'lucide-react/icons/file-text'
 import Laptop from 'lucide-react/icons/laptop'
 import MapPin from 'lucide-react/icons/map-pin'
 import Reply from 'lucide-react/icons/reply'
-import UserRound from 'lucide-react/icons/user-round'
 import X from 'lucide-react/icons/x'
 import { useState, type FormEvent } from 'react'
 import { categoryInput, commentText, friendInput } from '../protocol/inputs.js'
 import { resources } from '../protocol/routes.js'
-import type { ManagementData } from '../protocol/views.js'
-import { ActionFeedback, dateOf, RecordActions, Status, type Management } from './management-actions.js'
+import type { ManagedComment, ManagementData } from '../protocol/views.js'
+import {
+  ActionFeedback,
+  CommentPostLink,
+  dateOf,
+  RecordActions,
+  Status,
+  type Management,
+} from './management-actions.js'
 import { MarkdownContent } from './markdown.js'
 import { Writing } from './writing.js'
 
-type Comment = NonNullable<Extract<ManagementData, { resource: 'comments' }>['item']>
 type Catalog = Extract<ManagementData, { resource: 'categories' | 'friend-links' }>
 type Props = { manager: Management; close: () => void }
 
@@ -193,7 +197,7 @@ function RecordForm({ data, manager, close }: Props & { data: Catalog }) {
   )
 }
 
-function CommentForm({ item, manager }: { item: Comment; manager: Management }) {
+function CommentForm({ item, manager }: { item: ManagedComment; manager: Management }) {
   const { run, busy, error, fail } = manager
   const [text, setText] = useState(item.replyContent ?? '')
   const dirty = text !== (item.replyContent ?? '')
@@ -212,13 +216,11 @@ function CommentForm({ item, manager }: { item: Comment; manager: Management }) 
       </SheetHeader>
       <Separator />
       <div className="flex flex-wrap items-center gap-2">
-        <Avatar size="lg">
-          <AvatarFallback>
-            <UserRound className="size-5" />
-          </AvatarFallback>
-        </Avatar>
-        <div className="mr-auto flex flex-col gap-1">
-          <strong className="text-sm">用户 {item.userId.slice(0, 6)}</strong>
+        <SiteAvatar src={item.author.avatar} size="lg" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <strong className="truncate text-sm" title={item.author.name}>
+            {item.author.name}
+          </strong>
           <span className="text-xs text-muted-foreground">{dateOf(item.createdAt, true)}</span>
         </div>
         <Status row={item} />
@@ -228,10 +230,7 @@ function CommentForm({ item, manager }: { item: Comment; manager: Management }) 
         <MarkdownContent>{item.content}</MarkdownContent>
       </div>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1 [&_svg]:size-3.5">
-        <span>
-          <FileText />
-          文章 {item.postId.slice(0, 8)}
-        </span>
+        <CommentPostLink post={item.post} />
         {item.ipLocation && (
           <span>
             <MapPin />
@@ -277,10 +276,6 @@ function CommentForm({ item, manager }: { item: Comment; manager: Management }) 
             <div className="grid grid-cols-[auto_1fr] gap-2 text-xs wrap-anywhere">
               <span>评论 ID</span>
               <span>{item.id}</span>
-              <span>文章 ID</span>
-              <span>{item.postId}</span>
-              <span>作者 ID</span>
-              <span>{item.userId}</span>
               <span>IP</span>
               <span>{item.ipAddress ?? '—'}</span>
               <span>User-Agent</span>

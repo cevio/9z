@@ -1,3 +1,4 @@
+import { siteInfoSchema } from './site.js'
 import { authCenter, authLogoutOperation, authStartLocation, AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { decodeJson, encodeJson, namespaceSchema, viewTargetSchema, gatewayService } from '@9z/gateway-shared'
 import { gatewayHomPath } from '@9z/gateway-shared/paths'
@@ -10,6 +11,7 @@ import {
   type HomeLayout,
   homeLayoutSchema,
   homeLocalBlockSchema,
+  homePreviewSchema,
   homeSaveResultSchema,
 } from './home-layout.js'
 export {
@@ -24,6 +26,8 @@ export {
 } from './home-layout.js'
 
 export const homeService = 'home'
+export const homePreviewMethod = 'navigation.home.preview'
+export const homePreviewRequest = z.strictObject({ id: z.string().min(1), target: viewTargetSchema })
 export const homeResolveMethod = 'navigation.home.resolve'
 export const frontNavigationPublishMethod = 'navigation.home.publish'
 export const frontNavigationListMethod = 'navigation.home.list'
@@ -67,6 +71,15 @@ interface MicroRequest {
   request(service: string, method: string, data?: Uint8Array, options?: CallOptions): Promise<Uint8Array>
 }
 
+export async function getHomePreview(
+  micro: MicroRequest,
+  { namespace, id, rsc: target }: Pick<ReturnType<typeof homeContributions>[number], 'namespace' | 'id' | 'rsc'>,
+  options?: CallOptions,
+) {
+  const reply = await micro.request(namespace, homePreviewMethod, encodeJson({ id, target }), options)
+  return homePreviewSchema.parse(decodeJson(reply))
+}
+
 export async function registerFrontNavigation(
   micro: MicroRequest,
   contribution: FrontNavigation,
@@ -81,8 +94,19 @@ export async function listFrontNavigation(micro: MicroRequest, options?: CallOpt
   )
 }
 
+export async function optionalFrontNavigation(micro: MicroRequest, options?: CallOptions): Promise<FrontNavigation[]> {
+  try {
+    return await listFrontNavigation(micro, options)
+  } catch (error) {
+    options?.signal?.throwIfAborted()
+    if (!(error instanceof RpcError)) throw error
+    return []
+  }
+}
+
+const homeEditorSchema = homeLayoutSchema.extend({ site: siteInfoSchema })
 export async function getHomeLayout(micro: MicroRequest, options?: CallOptions) {
-  return homeLayoutSchema.parse(decodeJson(await micro.request(homeService, homeLayoutReadMethod, undefined, options)))
+  return homeEditorSchema.parse(decodeJson(await micro.request(homeService, homeLayoutReadMethod, undefined, options)))
 }
 
 export async function saveHomeLayout(micro: MicroRequest, layout: HomeLayout, options?: CallOptions) {
@@ -127,8 +151,7 @@ export function homeContributions(navigation: readonly FrontNavigation[]) {
 }
 
 export const homePageSchema = z.strictObject({
-  title: homeLayoutSchema.shape.title,
-  footer: homeLayoutSchema.shape.footer,
+  site: siteInfoSchema,
   links: z.array(z.strictObject({ key: z.string(), title: z.string(), href: z.string() })),
   blocks: z.array(
     z.discriminatedUnion('kind', [

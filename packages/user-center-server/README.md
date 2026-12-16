@@ -14,6 +14,8 @@
 
 注册和找回密码的发码操作在响应头 `Retry-After` 中返回等待秒数。注册发码成功和触发频率限制时，返回 Redis 记录的剩余时间。找回密码发码成功时，已注册和未注册的邮箱返回相同的响应和等待秒数。
 
+页面服务通过 `@9z/home-shared/site-brand` 订阅站名和标题分隔符。登录、注册和找回密码复用共享表头，用户列表将站名传给后台外壳。表单和身份验证不依赖站点配置服务在线。
+
 Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `returnTo`。授权中心检查会话，已登录时进入续接页，需要登录时跳到 `/user-center/login` 并携带 `loginChallenge`。授权中心暂不可用或超时时，直接打开用户中心登录页仍可显示表单。
 
 登录页的注册和找回密码链接支持 RSC 导航。离开表单后，原表单的请求结果不会触发页面跳转。返回登录的链接用 `target="_self"` 直接打开授权入口，由浏览器一次完成设置 Cookie 和跟随重定向。资料冲突后的“重新加载资料”也保留整页加载。
@@ -68,7 +70,7 @@ Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本
 
 ## 后台用户列表
 
-User Center 在 Micro 就绪后向 Admin 发布一级「用户」链接，使用 `users` 图标，直接打开用户列表。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。页面按注册时间倒序展示用户名片，每页 20 人。名片显示头像、昵称、邮箱、角色、账号状态和注册时间，当前账号标记为「我」。名片和账号管理弹窗中的头像缺失或加载失败时，统一显示默认用户图标。
+User Center 在 Micro 就绪后向 Admin 发布一级「用户」链接，使用 `users` 图标，直接打开用户列表。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。用户中心通过[设置服务](../configs-server/README.md)发布并订阅 `user-center.users`。列表默认按注册时间倒序，每页 20 人。可在设置中修改默认人数或改为最早注册、昵称升序，下一次查询生效。列表复用 `@9z/admin-server/pagination`，`page` 从 1 开始，`limit` 可临时指定每页 1 至 100 人，省略时读取用户中心设置。名片显示头像、昵称、邮箱、角色、账号状态和注册时间，当前账号标记为「我」。名片和账号管理弹窗中的头像缺失或加载失败时，统一显示默认用户图标。
 
 User Center Controller 校验后台入口地址和当前 Web 会话，将验证后的身份交给 Model。Model 在查询用户数据前校验当前 `is_admin`。页面在构建时复用 `@9z/admin-server/layout`，由 User Center 返回自己的 Flight。未登录时跳转授权中心，已登录的普通用户收到 403。
 

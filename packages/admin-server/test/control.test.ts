@@ -1,3 +1,4 @@
+import { siteDefaults } from '@9z/home-shared/site'
 import {
   decodeFrontNavigation,
   frontNavigationPublishMethod,
@@ -105,8 +106,7 @@ test('control streams the authorized overview through its page method and shares
         handle: () =>
           encodeJson({
             revision: 4,
-            title: '测试站点',
-            footer: '',
+            site: { ...siteDefaults, name: '测试站点' },
             blocks: [{ kind: 'paragraph', text: '已保存的文案' }],
           }),
       },

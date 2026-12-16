@@ -10,10 +10,10 @@ import { Button } from './button.js'
 import { Input } from './input.js'
 import { Separator } from './separator.js'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet.js'
+import { SIDEBAR_COOKIE_NAME } from './sidebar-cookie.js'
 import { Skeleton } from './skeleton.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip.js'
 
-const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = '16rem'
 const SIDEBAR_WIDTH_MOBILE = '18rem'

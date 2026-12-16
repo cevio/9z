@@ -23,7 +23,6 @@ test('public reads, search, interaction and moderation use the same visible set'
     title: 'Hello World',
     slug,
     content: '测试一篇文章 %_\\',
-    coverUrl: null,
     summary: null,
     tagIds: [tag.id],
   }
@@ -70,7 +69,61 @@ test('public reads, search, interaction and moderation use the same visible set'
     assert.equal(read.archive.inputSchema.safeParse({ year: 2021, startMonth: 3 }).success, false)
     assert.equal((await read.search({ query: '%_\\', limit: 10 }, guest)).items.length, 1)
     assert.equal((await read.search({ query: 'hello world', limit: 10 }, guest)).items.length, 2)
-    assert.equal((await posts.search({ query: 'hello world', limit: 10 }, admin)).items.length, 3)
+    assert.equal((await posts.search({ query: 'hello world', page: 1, limit: 10 }, admin)).items.length, 3)
+  })
+  await t.test('management pages count the filtered set and paginate search, lists and UTC archives', async () => {
+    const input = posts.search.inputSchema.parse({ query: 'hello world', status: 'published', limit: 1 })
+    const hits = await posts.search(input, admin)
+    assert.equal(hits.total, 2)
+    assert.equal(hits.page, 1)
+    const next = await posts.search({ ...input, page: 2 }, admin)
+    assert.equal(next.pageSize, 1)
+    assert.deepEqual([hits.items[0].id, next.items[0].id].sort(), [first.id, second.id].sort())
+    assert.deepEqual(
+      next.items[0].tags.map(row => row.id),
+      [tag.id],
+    )
+    const empty = await posts.search({ ...input, page: 3 }, admin)
+    assert.deepEqual(empty.items, [])
+    assert.equal(empty.total, 2)
+    assert.equal((await posts.search(posts.search.inputSchema.parse({ query: '%_\\' }), admin)).total, 2)
+    assert.equal((await posts.search(posts.search.inputSchema.parse({ query: 'hello world' }), admin)).pageSize, 20)
+    assert.equal(
+      (await posts.listPage({ categoryId: category.id, status: 'draft', page: 1, limit: 20 }, admin)).total,
+      1,
+    )
+    const filtered = await posts.archiveList({ year: 2026, month: 1, page: 2, limit: 1, monthLimit: 12 }, admin)
+    assert.equal(filtered.total, 2)
+    assert.deepEqual(
+      filtered.items.map(post => post.id),
+      [first.id],
+    )
+    assert.equal((await categories.list(categories.list.inputSchema.parse({}), admin)).pageSize, 20)
+    for (const filter of [{ page: 0 }, { limit: 101 }, { page: Number.MAX_SAFE_INTEGER }])
+      assert.equal(posts.search.inputSchema.safeParse({ ...input, ...filter }).success, false)
+  })
+  await t.test(
+    'only administrators can pick posts by their title, including drafts, with a small projection',
+    async () => {
+      const input = posts.options.inputSchema.parse({ query: 'HELLO', limit: 2 })
+      await assert.rejects(posts.options(input, reader), { code: 'forbidden' })
+      const start = await posts.options(input, admin)
+      const end = await posts.options({ ...input, page: 2 }, admin)
+      assert.equal(start.total, 3)
+      assert.equal(end.items.length, 1)
+      const options = [...start.items, ...end.items]
+      assert.deepEqual(options.map(item => item.id).sort(), [first.id, second.id, draft.id].sort())
+      assert.deepEqual(Object.keys(options[0]).sort(), ['id', 'slug', 'status', 'title'])
+      for (const query of ['Another', '%', '_'])
+        assert.equal((await posts.options({ ...input, query }, admin)).total, 0)
+    },
+  )
+  await t.test('archive filters keep earlier years beyond the sidebar month limit', async () => {
+    await db.query("UPDATE blog_posts SET published_at='2024-12-31 23:59:59Z' WHERE id=$1", [first.id])
+    const filtered = await read.archive({ year: 2024, limit: 10, monthLimit: 1 }, guest)
+    assert.deepEqual(filtered.months, [{ year: 2026, month: 1, count: 1 }])
+    assert.equal(filtered.total, 1)
+    assert.deepEqual(filtered.years, [2026, 2024])
   })
   await t.test('views are unique under contention and do not edit content, cold Redis respects old marks', async () => {
     const key = { id: first.id }
@@ -119,10 +172,22 @@ test('public reads, search, interaction and moderation use the same visible set'
       const comment = await read.createComment(input, reader)
       const key = { id: comment.id }
       assert.equal('userAgent' in comment, false)
+      assert.equal((await read.listComments(page, reader)).total, 1)
+      assert.equal((await read.listComments(page, guest)).total, 0)
       assert.equal((await read.listComments(page, reader)).items[0].pendingReview, true)
       assert.equal((await read.listComments(page, admin)).items.length, 0)
       assert.equal((await read.listComments(page, guest)).items.length, 0)
-      assert.equal((await moderation.read(key, admin)).userAgent, 'Chrome/126 Linux')
+      const filter = moderation.list.inputSchema.parse({ postId: first.id })
+      const comments = await moderation.list(filter, admin)
+      assert.equal(comments.total, 1)
+      assert.deepEqual(comments.items[0].post, { title: fields.title, slug, status: 'published' })
+      assert.equal(comments.postTitle, fields.title)
+      const none = await moderation.list({ ...filter, status: 'approved' }, admin)
+      assert.equal(none.total, 0)
+      assert.equal(none.postTitle, fields.title)
+      const detail = await moderation.read(key, admin)
+      assert.equal(detail.userAgent, 'Chrome/126 Linux')
+      assert.deepEqual(detail.post, comments.items[0].post)
       await assert.rejects(read.listComments({ ...page, cursor: key.id }, guest), { code: 'cursor' })
       const reply = await moderation.reply({ ...key, replyContent: '收到' }, admin)
       assert.equal(reply.status, 'pending')
@@ -180,6 +245,10 @@ test('public reads, search, interaction and moderation use the same visible set'
     const comment = await read.createComment({ postSlug: slug, content: '收藏' }, reader)
     await moderation.approve({ id: comment.id }, admin)
     await posts.archive({ id: first.id }, admin)
+    const detail = await moderation.read({ id: comment.id }, admin)
+    const archived = await moderation.list(moderation.list.inputSchema.parse({ postId: first.id }), admin)
+    assert.equal(detail.post.status, 'archived')
+    assert.deepEqual(archived.items[0].post, detail.post)
     assert.equal((await read.recentComments({ limit: 5 }, guest)).length, 0)
     await assert.rejects(read.setLiked(like, reader), { code: 'missing' })
     await assert.rejects(read.createComment({ postSlug: slug, content: 'no' }, reader), { code: 'missing' })

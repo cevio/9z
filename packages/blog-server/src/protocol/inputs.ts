@@ -1,3 +1,4 @@
+import { adminPagination } from '@9z/admin-shared/pagination'
 import { z } from 'zod'
 
 export const blogPagePositionSchema = z.enum(['navigation', 'sidebar', 'both'])
@@ -40,7 +41,6 @@ export const postInput = z.strictObject({
   title: text(200),
   slug: entrySlug,
   summary: description,
-  coverUrl: asset,
   content,
   tagIds: z
     .array(id)
@@ -60,8 +60,11 @@ export const commentText = text(2000)
 export const status = z.enum(['draft', 'published', 'archived'])
 export const order = z.enum(['desc', 'asc']).default('desc')
 const limit = z.int().min(1).max(100)
-export const managementList = z.strictObject({ cursor: id.optional(), limit: limit.default(50) })
-export const managedPostList = managementList.extend({ status: status.optional(), categoryId: id.optional() })
+export { adminPagination as managementList }
+const postFilters = { status: status.optional(), categoryId: id.optional() }
+export const managedPostList = z.strictObject({ cursor: id.optional(), limit: limit.default(50), ...postFilters })
+export const managedPostPage = adminPagination.extend(postFilters)
+export const postOptions = adminPagination.extend({ query: text(200).optional() })
 export const updatePost = postInput.extend(byId.shape)
 const page = z.int().min(1).max(10000).optional()
 const eitherPageOrCursor = (input: { page?: number; cursor?: string }) => !(input.page && input.cursor)
@@ -92,11 +95,12 @@ function validMonths({ year, month, startYear, startMonth, endYear, endMonth }: 
   )
 }
 export const archiveFilter = months.refine(validMonths)
-export const adminArchive = managementList
-  .extend({ ...months.shape, monthLimit: z.int().min(1).max(120).default(12) })
+export const archiveMonthLimit = 120
+const archiveFields = months.extend({ monthLimit: z.int().min(1).max(archiveMonthLimit).default(12) })
+export const adminArchive = adminPagination.extend(archiveFields.shape).refine(validMonths)
+export const archive = archiveFields
+  .extend({ page, cursor: id.optional(), limit: z.int().min(0).max(100).default(10) })
   .refine(validMonths)
-export const archive = adminArchive
-  .safeExtend({ page, limit: z.int().min(0).max(100).default(10) })
   .refine(eitherPageOrCursor)
 export const pagePosition = z.strictObject({ position: blogPagePositionSchema.nullable().optional() })
 export const visibleComments = z.strictObject({

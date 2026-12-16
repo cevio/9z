@@ -45,7 +45,8 @@
     "typeorm": "1.1.4",
     "zod": "4.6.7",
     "@9z/home-shared": "workspace:*",
-    "@ainess/runtime": "4.0.0"
+    "@ainess/runtime": "4.0.0",
+    "@9z/configs-shared": "workspace:*"
   },
   "devDependencies": {
     "@ainess/config-center-server": "4.0.0",

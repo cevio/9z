@@ -1,3 +1,5 @@
+import { configProvider, publishBusinessConfigs } from '@9z/configs-shared'
+import { site } from '@9z/home-shared/site'
 import { homeService } from '@9z/home-shared'
 import { redisSubscription, typeormSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
@@ -15,12 +17,14 @@ export function createHomeApp(address: RpcAddress) {
     plugins: [
       use(registry, { address }),
       use(configCenter()),
+      use(configProvider([site])),
       use(
         microWithRegistry({
           services: [homeService],
           controllers: {
             directory: new URL('./controllers/', import.meta.url),
             inject: [
+              'businessConfigs',
               'models',
               'models.frontNavigation',
               'models.homeLayout',
@@ -41,6 +45,6 @@ export function createHomeApp(address: RpcAddress) {
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
-    entries: [use(microListener)],
+    entries: [use(microListener), use(publishBusinessConfigs)],
   })
 }

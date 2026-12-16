@@ -1,5 +1,7 @@
 # `@9z/admin-shared`
 
+`@9z/admin-shared/pagination` 提供后台列表输入校验。服务使用 `adminPagination` 组合业务筛选，`page` 从 1 开始，`limit` 范围 1 至 100，默认每页 20 条。已有每页条数配置的服务可以用 `adminPageSize.optional()` 覆盖 `limit`，省略时从所属领域读取配置。
+
 微服务使用本包向 `control` 发布后台导航。发布方提供已装配的 Ainess `ctx.micro`。
 
 ```ts

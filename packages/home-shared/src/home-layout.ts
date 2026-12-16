@@ -17,6 +17,7 @@ export const homeContentSchema = z.discriminatedUnion('kind', [
 
 export const homeLocalBlockSchema = z.discriminatedUnion('kind', [
   ...homeContentSchema.options,
+  z.strictObject({ kind: z.literal('site-intro') }),
   z.strictObject({
     kind: z.literal('columns'),
     columns: z
@@ -43,15 +44,22 @@ export const homeBlockSchema = z.discriminatedUnion('kind', [
 ])
 
 export type HomeBlock = z.infer<typeof homeBlockSchema>
-export type HomeContribution = { namespace: string; id: string; title: string }
+const previewLink = z.strictObject({ title: text, href: address })
+export const homePreviewSchema = z.strictObject({
+  kind: z.literal('list'),
+  more: previewLink,
+  empty: text,
+  items: z.array(previewLink.extend({ publishedAt: z.iso.datetime() })),
+})
+export type HomePreview = z.infer<typeof homePreviewSchema>
+export type HomeContribution = { namespace: string; id: string; title: string; preview?: HomePreview }
 export type HomeContent = z.infer<typeof homeContentSchema>
 
-// Headings start a section. Column rows and service slots stand on their own.
 export function homeSections<T extends Pick<HomeBlock, 'kind'>>(blocks: readonly T[]): T[][] {
   const sections: T[][] = []
   let current: T[] | undefined
   for (const block of blocks) {
-    if (block.kind === 'columns' || block.kind === 'rsc') {
+    if (block.kind === 'columns' || block.kind === 'rsc' || block.kind === 'site-intro') {
       sections.push([block])
       current = undefined
     } else {
@@ -71,12 +79,13 @@ export function contributionKey({ namespace, id }: Pick<HomeContribution, 'names
 
 export const homeLayoutSchema = z.strictObject({
   revision: z.int().nonnegative(),
-  title: text,
-  footer: z.string(),
-  blocks: z.array(homeBlockSchema).refine(blocks => {
-    const refs = blocks.filter(block => block.kind === 'rsc').map(contributionKey)
-    return refs.length === new Set(refs).size
-  }, '同一个服务区块只能添加一次。'),
+  blocks: z
+    .array(homeBlockSchema)
+    .refine(blocks => {
+      const refs = blocks.filter(block => block.kind === 'rsc').map(contributionKey)
+      return refs.length === new Set(refs).size
+    }, '同一个服务区块只能添加一次。')
+    .refine(blocks => blocks.filter(block => block.kind === 'site-intro').length <= 1, '站点介绍只能添加一次。'),
 })
 
 export type HomeLayout = z.infer<typeof homeLayoutSchema>

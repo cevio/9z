@@ -1,3 +1,4 @@
+import { friendLinks } from '../protocol/configs.js'
 import { openPost, setLiked, listComments, createComment, recentComments } from './interactions.js'
 import { defineModel, type InferModel } from '@ainess/model'
 import { z } from 'zod'
@@ -6,10 +7,20 @@ import { BlogPostEntity } from '../entities/post.js'
 import { BlogTagEntity } from '../entities/tag.js'
 import { BlogFriendLinkEntity } from '../entities/friend-link.js'
 import { BlogPageEntity } from '../entities/page.js'
-import { archive, bySlug, empty, pagePosition, postList, search, termSlug } from '../protocol/inputs.js'
+import {
+  archive,
+  archiveMonthLimit,
+  bySlug,
+  empty,
+  pagePosition,
+  postList,
+  search,
+  termSlug,
+} from '../protocol/inputs.js'
 import { operation, existing } from './operations.js'
 import { pageFilter } from './page.model.js'
 import {
+  archiveMonths,
   archiveRows,
   connections,
   latestPosts,
@@ -60,13 +71,20 @@ const model = defineModel('blogPublic', {
   listTags: operation(empty, db =>
     db.getRepository(BlogTagEntity).find({ select: tagFields, order: { name: 'ASC', id: 'ASC' }, take: 1000 }),
   ),
-  listFriends: operation(empty, db =>
-    db.getRepository(BlogFriendLinkEntity).find({
-      where: { enabled: true },
-      select: { id: true, name: true, url: true, description: true, logoUrl: true, sortOrder: true },
-      order: { sortOrder: 'ASC', id: 'ASC' },
-      take: 500,
-    }),
+  listFriends: operation(
+    z.strictObject({ order: z.enum(friendLinks.fields.order.options).optional() }),
+    (db, { order }) =>
+      db.getRepository(BlogFriendLinkEntity).find({
+        where: { enabled: true },
+        select: { id: true, name: true, url: true, description: true, logoUrl: true, sortOrder: true },
+        order:
+          order === '网站名称'
+            ? { name: 'ASC', id: 'ASC' }
+            : order === '最近添加'
+              ? { createdAt: 'DESC', id: 'ASC' }
+              : { sortOrder: 'ASC', id: 'ASC' },
+        take: 500,
+      }),
   ),
   listPages: operation(pagePosition, (db, { position }) =>
     db.getRepository(BlogPageEntity).find({
@@ -91,9 +109,16 @@ const model = defineModel('blogPublic', {
   search: operation(search, async (db, input) => ({
     items: await publicSummaries(db, await searchRows(db, { ...input, status: 'published' })),
   })),
+  archiveMonths: operation(empty, db => archiveMonths(db, archiveMonthLimit)),
   archive: operation(archive, async (db, input) => {
     const result = await archiveRows(db, input)
-    return { ...result, items: await publicSummaries(db, result.items) }
+    const months = await archiveMonths(db)
+    return {
+      ...result,
+      months: months.slice(0, input.monthLimit),
+      years: [...new Set(months.map(row => row.year))],
+      items: await publicSummaries(db, result.items),
+    }
   }),
   connections: operation(
     bySlug.extend({ relatedLimit: z.int().min(1).max(20).default(6) }),

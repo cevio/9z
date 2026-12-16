@@ -1,3 +1,4 @@
+import { siteDefaults } from '@9z/home-shared/site'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -91,9 +92,9 @@ test('Home persists publications and layouts independently of the Redis page cac
   const second = await start()
   const a = first.ctx.micro,
     b = second.ctx.micro
-  const blank = { title: '个人网站', footer: '', blocks: [], revision: 0 }
-  assert.deepEqual(await getHomeLayout(a), blank)
-  assert.deepEqual(await resolveHome(b), { title: blank.title, footer: '', links: [], blocks: [] })
+  const blank = { blocks: [], revision: 0 }
+  assert.deepEqual(await getHomeLayout(a), { ...blank, site: siteDefaults })
+  assert.deepEqual(await resolveHome(b), { site: siteDefaults, links: [], blocks: [] })
   const rsc = { moduleId: 'example', buildId: 'v1', entryId: 'featured' }
   const item = { id: 'one', title: '发布的区块', path: 'page', rsc }
   const source = { namespace: 'example', revision: 7, entries: [item] }
@@ -108,7 +109,7 @@ test('Home persists publications and layouts independently of the Redis page cac
       { width: 36.5, blocks: [{ kind: 'heading' as const, text: '第二栏' }] },
     ],
   }
-  const draft = { ...blank, title: '持久标题', blocks: [ref, row] }
+  const draft = { ...blank, blocks: [ref, row] }
   await assert.rejects(
     a.request(homeService, homeLayoutSaveMethod, encodeJson({ ...draft, blocks: [{ ...ref, input: {} }] })),
     { code: 'INVALID_ARGUMENT' },
@@ -144,7 +145,7 @@ test('Home persists publications and layouts independently of the Redis page cac
       throw error
     }
     assert.deepEqual(await saving, { error: 'unavailable' })
-    assert.deepEqual(await getHomeLayout(b), blank)
+    assert.deepEqual(await getHomeLayout(b), { ...blank, site: siteDefaults })
   })
   const writes = await Promise.all([saveHomeLayout(a, draft), saveHomeLayout(b, draft)])
   assert.deepEqual(
@@ -156,7 +157,7 @@ test('Home persists publications and layouts independently of the Redis page cac
     [{ error: 'conflict' }],
   )
   const expected = await resolveHome(a)
-  assert.equal(expected.title, draft.title)
+  assert.equal(expected.site.name, siteDefaults.name)
   assert.equal(expected.links[0].href, '/example/page')
   assert.deepEqual(expected.blocks, [{ kind: 'rsc', namespace: source.namespace, target: rsc }, row])
   await db.query('BEGIN')
@@ -172,7 +173,7 @@ test('Home persists publications and layouts independently of the Redis page cac
   const restarted = await start()
   const { micro } = restarted.ctx
   assert.deepEqual(await resolveHome(micro), expected)
-  assert.deepEqual(await getHomeLayout(micro), { ...draft, revision: 1 })
+  assert.deepEqual(await getHomeLayout(micro), { ...draft, revision: 1, site: siteDefaults })
   assert.deepEqual(await listFrontNavigation(micro), [source, { namespace: 'pending', revision: 2, entries: [] }])
   const next = { ...rsc, buildId: 'v2' }
   await registerFrontNavigation(micro, { ...source, revision: 8, entries: [{ ...item, rsc: next }] })
@@ -181,7 +182,7 @@ test('Home persists publications and layouts independently of the Redis page cac
   await assert.rejects(registerFrontNavigation(micro, source), { code: 'INVALID_ARGUMENT' })
   assert.deepEqual((await resolveHome(micro)).blocks, [row])
   assert.deepEqual((await resolveHome(micro)).links, [])
-  assert.deepEqual(await saveHomeLayout(micro, { ...draft, revision: 1, footer: '新页脚' }), { revision: 2 })
+  assert.deepEqual(await saveHomeLayout(micro, { ...draft, revision: 1, blocks: [row] }), { revision: 2 })
 
   await t.test('a JSON-valid title can be followed by a navigation withdrawal', async () => {
     const snapshot = {

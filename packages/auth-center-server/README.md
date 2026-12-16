@@ -11,6 +11,8 @@
 | `buildResponse(result)` | `responseReturn` | 把结果转换成 HTTP 状态、响应头及响应体。Web 会把新会话写入 HttpOnly Cookie。 |
 | `logout(request)` | Web 适配器实现 | 撤销请求 Cookie 对应的会话，生成清除 Cookie 和站内跳转的响应。 |
 
+继续页和授权页读取 `@9z/home-shared/site-brand` 的站名与标题分隔符，使用本机订阅快照生成页面标题。站点地址不参与授权来源校验。
+
 Web 授权从 `GET /auth-center/start?scene=web&returnTo=%2Ffavorites` 开始。`scene` 指定应用已装配的场景，默认应用提供 `web` 和 `mcp`。`returnTo` 可省略，默认回首页。已停用的 `/~` 页面地址也会回到首页。授权中心读取当前请求的 Cookie。有效会话直接进入 `/auth-center/continue`，显示「已登录」。访客收到绑定浏览器的登录 Cookie，并带着本次挑战进入用户中心。邮箱密码验证通过后，用户中心提交本次已验证的身份，授权中心消费挑战并签发会话。直接访问继续页时，过期会话会回到授权入口。
 
 用户点击「继续」后才去已校验的站内目标。可选的页面说明与按钮文案由场景适配器提供。

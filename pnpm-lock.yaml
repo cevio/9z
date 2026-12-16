@@ -200,6 +200,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -325,6 +328,9 @@ importers:
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
+      '@9z/home-shared':
+        specifier: workspace:*
+        version: link:../home-shared
       '@9z/mcp-shared':
         specifier: workspace:*
         version: link:../mcp-shared
@@ -432,6 +438,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -638,6 +647,170 @@ importers:
         specifier: 4.3.5
         version: 4.3.5
 
+  packages/configs-server:
+    dependencies:
+      '@9z/admin-shared':
+        specifier: workspace:*
+        version: link:../admin-shared
+      '@9z/auth-center-shared':
+        specifier: workspace:*
+        version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
+      '@9z/gateway-shared':
+        specifier: workspace:*
+        version: link:../gateway-shared
+      '@9z/home-shared':
+        specifier: workspace:*
+        version: link:../home-shared
+      '@9z/rsc-shared':
+        specifier: workspace:*
+        version: link:../rsc-shared
+      '@9z/service-start-shared':
+        specifier: workspace:*
+        version: link:../service-start-shared
+      '@9z/ui-shared':
+        specifier: workspace:*
+        version: link:../ui-shared
+      '@9z/user-center-shared':
+        specifier: workspace:*
+        version: link:../user-center-shared
+      '@ainess/cli':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/config-center-client':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/config-center-shared':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/framework':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/micro':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/model':
+        specifier: 4.0.2
+        version: 4.0.2(@deepseek-ai/cordis@4.1.0)
+      '@ainess/registry-client':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rpc':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rsc':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)))(react@19.3.1)
+      '@ainess/runtime':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/typeorm':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(typeorm@1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1))
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0
+      cn:
+        specifier: 0.5.2
+        version: 0.5.2
+      lucide-react:
+        specifier: 1.89.0
+        version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-server-dom-webpack:
+        specifier: 19.3.1
+        version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0))
+      typeorm:
+        specifier: 1.1.4
+        version: 1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1)
+      webpack:
+        specifier: 5.113.0
+        version: 5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@9z/admin-server':
+        specifier: workspace:*
+        version: link:../admin-server
+      '@9z/auth-center-server':
+        specifier: workspace:*
+        version: link:../auth-center-server
+      '@9z/blog-server':
+        specifier: workspace:*
+        version: link:../blog-server
+      '@9z/gateway-server':
+        specifier: workspace:*
+        version: link:../gateway-server
+      '@9z/home-server':
+        specifier: workspace:*
+        version: link:../home-server
+      '@9z/user-center-server':
+        specifier: workspace:*
+        version: link:../user-center-server
+      '@ainess/config-center-server':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/registry-server':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rsc-build':
+        specifier: 4.0.3
+        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)))(react@19.3.1)
+      '@tailwindcss/cli':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+
+  packages/configs-shared:
+    dependencies:
+      '@9z/gateway-shared':
+        specifier: workspace:*
+        version: link:../gateway-shared
+      '@ainess/config-center-shared':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/micro':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rpc':
+        specifier: 4.0.0
+        version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+
   packages/gateway-server:
     dependencies:
       '@9z/gateway-shared':
@@ -792,6 +965,9 @@ importers:
 
   packages/home-server:
     dependencies:
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -865,6 +1041,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -877,6 +1056,9 @@ importers:
       '@ainess/rpc':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0
       lucide-react:
         specifier: 1.89.0
         version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
@@ -1038,6 +1220,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared

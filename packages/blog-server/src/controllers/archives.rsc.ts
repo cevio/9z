@@ -1,6 +1,6 @@
 import { linesPage, type LinesRequest, listPageNumber } from '../http/lines.js'
 import { BlogError } from '../models/operations.js'
-import { archiveFilter } from '../protocol/inputs.js'
+import { archiveFilter, archiveMonthLimit } from '../protocol/inputs.js'
 
 async function archives({ read, call, data }: LinesRequest) {
   const page = listPageNumber(data.rawQuery.page)
@@ -13,7 +13,7 @@ async function archives({ read, call, data }: LinesRequest) {
   const filter = archiveFilter.safeParse(fields)
   const selection = filter.success ? filter.data : {}
   const limit = 10
-  const input = read.archive.inputSchema.parse({ ...selection, page, limit, monthLimit: 120 })
+  const input = read.archive.inputSchema.parse({ ...selection, page, limit, monthLimit: archiveMonthLimit })
   const result = await read.archive(input, call)
   if (page > 1 && !result.items.length) throw new BlogError('missing')
   return { kind: 'archives', title: '归档', selection, page, limit, ...result } as const

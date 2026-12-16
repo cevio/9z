@@ -22,22 +22,33 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 - Admin 在 Micro 入口启动后通过 [@9z/home-shared](../home-shared/README.md) 向 Home 发布 `control` 的「后台」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Home 暂时不可用时，Admin 启动后继续等待并重试发布。
 - `/control/overview` 直达 `control` 的 `view.overview`。后台页面共享 Admin 的访问检查。未登录时跳转到授权中心并携带返回地址，当前 `is_admin` 为 `false` 时返回 403。鉴权通过后，Admin 读取导航并用已发布的外壳生成包含完整布局的 Flight 流，Gateway 通过通用宿主输出页面。
-- 控制台布局与菜单沿用 [sidebar-07](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json)，通过 `@9z/ui-shared` 的 Radix UI 和 New York 组件实现。桌面侧栏可收起为带文字提示的图标栏，窄屏使用抽屉，按 Ctrl+B 或 ⌘B 可以切换。侧栏固定展示带 `panels-top-left` 图标的「编排」，随后按顺序展示服务发布的一级链接和折叠分组。分组的 `children` 显示为二级链接。
+- 控制台布局与菜单沿用 [sidebar-07](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json)，通过 `@9z/ui-shared` 的 Radix UI 和 New York 组件实现。桌面侧栏默认展开，可收起为带文字提示的图标栏。用户手动切换时，shadcn 将桌面侧栏偏好保存到有效期 7 天的 `sidebar_state` Cookie。各后台页面使用 `readSidebarOpen(cookie)` 为 `ControlShell` 提供首屏状态，SSR 和 Flight 使用相同的值。首次水合沿用服务端快照。站内导航新挂载外壳时读取最新 Cookie 作为初始值，保留请求期间用户手动切换的状态。设置副菜单独立于主导航。窄屏使用抽屉，按 Ctrl+B 或 ⌘B 可以切换。侧栏固定展示带 `panels-top-left` 图标的「编排」，随后按顺序展示服务发布的一级链接和折叠分组。分组的 `children` 显示为二级链接。
 - 一级导航可指定 Lucide 图标名 `users`、`file-text`、`frame`、`gamepad-2` 或 `layout-grid`。省略 `icon` 或名称未登记时，显示原有默认图标。
 - 控制台把导航条目渲染为 `/control/{namespace}/{...paths}`。例如 `blog` 发布 `posts/drafts` 后，用户访问 `/control/blog/posts/drafts`。Gateway 将请求交给 `control`，Admin 校验管理员身份和导航发布记录，再调用 `blog` 的 `view.posts.drafts`。目标服务渲染 Flight，浏览器保留原始后台 URL。
 - 侧栏底部显示当前登录账号的头像、昵称和邮箱。菜单沿用 sidebar-07 的账号布局，提供「修改个人信息」和「退出登录」。资料入口打开 `/user-center/profile`。退出入口打开确认弹窗，确认后才调用 Auth Center 撤销当前会话。确认框默认聚焦「取消」，退出失败后可重试，关闭确认框后焦点回到账户菜单。
-- 发布服务可在自己的 RSC 构建中从 `@9z/admin-server/layout` 导入 `ControlShell`。页面鉴权后，传入当前会话的 `account`、通过 `listAdminNavigation()` 读取的导航快照、当前页面的绝对路径（不含查询参数）、标题和正文。发布服务以自己的 RSC 目标输出完整页面。
+- 发布服务可在自己的 RSC 构建中从 `@9z/admin-server/layout` 导入 `ControlShell`。页面鉴权后，传入站名 `siteName`、当前会话的 `account`、通过 `listAdminNavigation()` 读取的后台导航、前台导航快照 `frontNavigation`、用 `readSidebarOpen(cookie)` 得到的 `sidebarOpen`、当前页面的绝对路径（不含查询参数）、标题和正文。发布服务以自己的 RSC 目标输出完整页面。
+- 左上角「站点」菜单首先显示「首页」，随后按首页顺序列出各服务发布的前台链接，排除 `control` 服务和仅提供 RSC 区块的条目。每个链接在新标签页打开。编排复用现有前台快照，保留画布上的完整导航。其他后台页通过 `optionalFrontNavigation()` 读取快照，Home RPC 不可用时菜单仍保留「首页」。
 - 空快照撤回该服务的导航条目。业务服务负责判断具体资源的访问权限。
+
+### 后台分页
+
+`@9z/admin-server/pagination` 的 `AdminPagination` 由各服务在自己的 RSC 视图中使用。传入 `label`、`total`、`page`、`pageSize` 和带筛选条件的列表地址 `target`。页码链接保留筛选，更改每页条数回到第 1 页。弹层中的局部列表传入 `onPageChange` 代替 `target`，翻页不改变所在页面的地址。
+
+### 设置
+
+[设置服务](../configs-server/README.md) 发布一级「设置」，Admin 按通用导航协议授权并转发 `/control/configs/settings`。公开外壳的 `secondary` 插槽用于紧邻主导航显示服务自己的目录。配置保存与分发由设置服务处理。
 
 ### 首页编排
 
-在 `/control/overview` 双击画布中的站名、页脚或正文就地编辑。触屏可以单击，键盘可按 Enter 开始编辑。单行文本按 Enter 完成，多行文本用 Ctrl 或 ⌘ 加 Enter 完成，Esc 取消。「添加内容」提供标题、段落、图片、链接、分栏和已发布的服务区块。导航链接由发布服务维护。
+在 `/control/overview` 双击画布中的正文就地编辑。站名和页脚使用 Home 返回的只读快照，保存编排只提交区块与布局版本。触屏可以单击，键盘可按 Enter 开始编辑。单行文本按 Enter 完成，多行文本用 Ctrl 或 ⌘ 加 Enter 完成，Esc 取消。「添加内容」提供站点介绍、标题、段落、图片、链接、分栏和已发布的服务区块。导航链接由发布服务维护。
+
+「站点介绍」默认插入顶部，可以整行拖动、上移、下移或移除，只允许添加一次。点击来源链接或操作菜单的「前往站点设置」，在新标签页进入 `/control/configs/settings`。成功保存后，同源编排页更新展示内容，保留未提交的布局和手写区块。没有标语、描述、公开邮箱或社交链接时，画布保留设置入口，预览和首页略过空行。
 
 画布、预览和公开首页共用站点图标、站名与胶囊导航。导航按发布顺序排列，空间不足时折叠为菜单。画布和预览使用控制台当前账号，导航和个人资料链接在新标签页打开。退出登录仍从侧栏发起。
 
 通过手柄拖拽排序，也可聚焦手柄按空格、方向键和空格，或使用区块菜单移动。将普通区块拖到另一块的左右边缘可组成分栏。每行支持 2～4 栏，列宽可以选择预设或拖动分隔线调整。栏内可以添加和移动普通区块。减少栏数时多出的内容按顺序移到最后一栏。「拆为单行」按栏依次展开。移空一栏后自动收起该栏，只剩一栏时还原为单行。窄屏按栏纵向排列，保留原比例。
 
-服务区块由各服务发布 RSC 目标，始终独占一行。管理员可以添加、排序和移除整个区块。预览用区块名称和来源表示位置，正文与前台使用相同的首节标题、分栏比例和分隔线。服务撤回的区块保留原位置，公开首页隐藏它。
+服务区块由各服务发布 RSC 目标，始终独占一行。管理员可以添加、排序和移除整个区块。进入编排时并行读取发布方的[只读预览](../home-shared/README.md#服务区块预览)。画布和预览使用同一份数据，未能取得时保留名称和来源提示。正文与前台使用相同的首节标题、分栏比例和分隔线。服务撤回的区块保留原位置，公开首页隐藏它。
 
 编辑和预览只改变当前页面的草稿。「保存」向 `PUT /-/control/overview` 发送完整布局及读取时的 `revision`。Admin 重新检查同源、Web 会话和当前管理员权限，校验布局后调用 Home 的 `navigation.home.save`。成功返回新修订号并立即生效。无会话返回 401，无权限或跨站请求返回 403，内容不合法或新增的区块已撤回返回 400，版本冲突返回 409。冲突后保留当前草稿供核对，刷新后才能基于最新版本继续修改。
 

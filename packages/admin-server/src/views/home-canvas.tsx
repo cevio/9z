@@ -1,4 +1,5 @@
-import type { HomeContent } from '@9z/home-shared/home-layout'
+import { contributionKey, homeSections, type HomeContent } from '@9z/home-shared/home-layout'
+import { ButtonLink } from '@9z/ui-shared/button-link'
 import { Button } from '@9z/ui-shared/button'
 import {
   DropdownMenu,
@@ -28,6 +29,8 @@ import AlignLeft from 'lucide-react/icons/align-left'
 import ArrowDown from 'lucide-react/icons/arrow-down'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowRight from 'lucide-react/icons/arrow-right'
+import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
+import Settings2 from 'lucide-react/icons/settings-2'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import Check from 'lucide-react/icons/check'
 import ChevronDown from 'lucide-react/icons/chevron-down'
@@ -305,6 +308,23 @@ function CanvasActions({
         }}
       >
         <DropdownMenuGroup>
+          {block.kind === 'site-intro' && (
+            <>
+              <DropdownMenuItem asChild>
+                <ButtonLink
+                  variant="ghost"
+                  size="sm"
+                  {...ctx.settingsLink}
+                  className="h-auto w-full justify-start px-2 has-[>svg]:px-2"
+                >
+                  <Settings2 />
+                  前往站点设置
+                  <ArrowUpRight aria-hidden className="ml-auto size-3.5" />
+                </ButtonLink>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {isContent(block) && (
             <DropdownMenuItem
               className={actionButton}
@@ -418,7 +438,12 @@ function CanvasLine({
       </div>
     )
   const actions = cn(
-    'absolute top-1/2 z-10 -translate-y-1/2 text-muted-foreground',
+    'absolute z-10 -translate-y-1/2 text-muted-foreground',
+    block.kind === 'site-intro'
+      ? 'top-6'
+      : block.kind === 'rsc' && ctx.catalog.get(contributionKey(block))?.preview
+        ? 'top-[30px]'
+        : 'top-1/2',
     !open &&
       !isDragSource &&
       '[@media(hover:hover)]:opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100',
@@ -441,24 +466,31 @@ function CanvasLine({
       size="sm"
       className={cn(
         'group/line relative min-w-0 flex-nowrap gap-0 border-0 px-0',
-        sub ? 'py-1' : children ? 'py-0' : 'py-2',
+        sub ? 'py-1' : block.kind === 'site-intro' || block.kind === 'rsc' ? 'py-2' : 'py-0',
         sub && lastLink(spot.list, block) && 'mt-auto',
         isDragSource && 'opacity-40',
       )}
     >
       <div ref={ref} data-cell={block.key} data-kind={block.kind} data-nested={sub || undefined}>
-        <ItemActions className={cn(actions, '-translate-x-1/2', first ? '-left-6' : '-left-4')}>{grip}</ItemActions>
+        <ItemActions className={cn(actions, '-translate-x-1/2', first ? '-left-5' : '-left-4')}>{grip}</ItemActions>
         <ItemContent className="min-w-0 gap-0">
           {children ||
             (isContent(block) ? (
-              <TextEdit block={block} className="max-w-full py-1">
-                <BlockRead block={block} editable nested={sub} />
+              <TextEdit
+                block={block}
+                className={cn(
+                  'max-w-full',
+                  sub && 'py-1',
+                  block.kind === 'heading' && ctx.lead.has(block) && '@container/intro w-full',
+                )}
+              >
+                <BlockRead block={block} nested={sub} />
               </TextEdit>
             ) : (
-              <BlockRead block={block} editable />
+              <BlockRead block={block} />
             ))}
         </ItemContent>
-        <ItemActions className={cn(actions, 'translate-x-1/2', last ? '-right-6' : '-right-4')}>
+        <ItemActions className={cn(actions, 'translate-x-1/2', last ? '-right-5' : '-right-4')}>
           <CanvasActions spot={spot} block={block} open={open} setOpen={setOpen} />
         </ItemActions>
         {sub && <Marker id={block.key} />}
@@ -570,10 +602,16 @@ function ColumnRow({ row }: { row: Group }) {
 
 export function EditableCanvas() {
   const { rows } = useEditor()
+  const starts = new Set(
+    homeSections(rows)
+      .slice(1)
+      .map(([head]) => head.key),
+  )
   return (
     <DragCanvas>
       {rows.map(b => (
         <li key={b.key} data-row={b.key} className="relative min-w-0">
+          {starts.has(b.key) && <Separator className="mt-3 mb-6" />}
           {b.kind === 'columns' ? <ColumnRow row={b} /> : <CanvasLine block={b} />}
           <Marker id={b.key} />
         </li>

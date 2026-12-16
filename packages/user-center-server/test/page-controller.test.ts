@@ -138,8 +138,10 @@ test('the published users list renders account cards, management triggers and bo
   const { flight } = await view.render({
     target: view.target,
     input: {
+      siteName: '测试站点',
       account,
       actorId,
+      frontNavigation: [],
       navigation: [
         {
           namespace: userCenter,
@@ -193,9 +195,6 @@ test('the published users list renders account cards, management triggers and bo
   assert.match(output, /"overview":"\/control\/overview"/u)
   assert.match(output, /"href":"\/control\/user-center\/users\/list"/u)
   assert.match(output, /"activePath":"\/control\/user-center\/users\/list"/u)
-  assert.match(output, /"\/control\/user-center\/users\/list\?page=1"/u)
-  assert.match(output, /"\/control\/user-center\/users\/list\?page=3"/u)
-  assert.doesNotMatch(output, /\?page=(?:0|4)\b/u)
 
   const html = spawnSync(
     process.execPath,
@@ -221,6 +220,11 @@ test('the published users list renders account cards, management triggers and bo
   assert.doesNotMatch(html.stdout, /<table\b|role="switch"/u)
   assert.doesNotMatch(html.stdout, /按注册时间倒序|lucide-arrow-down-wide-narrow/u)
   assert.match(html.stdout, /aria-label="共 45 位用户"/u)
+  assert.match(html.stdout, /aria-label="每页条数"/u)
+  assert.match(html.stdout, /aria-label="第 2 页"/u)
+  assert.match(html.stdout, /href="\/control\/user-center\/users\/list\?page=1"/u)
+  assert.match(html.stdout, /href="\/control\/user-center\/users\/list\?page=3"/u)
+  assert.doesNotMatch(html.stdout, /\?page=(?:0|4)\b/u)
   const cards = html.stdout.match(/<section\b[^>]*data-slot="card"[^>]*>.*?<\/section>/gsu) ?? []
   assert.equal(cards.length, 3)
   const [current, member, disabled] = cards
@@ -285,10 +289,13 @@ test('account forms stream Flight and use their declared submission APIs', async
     service: userCenter,
     entryId: 'account',
   })
+  ctx.provide('siteBrand', { current: { name: '订阅标题', titleSeparator: '—' } })
   ctx.provide('userCenterView', { account: view })
   ctx.provide('userCenterSettings', { verificationSecret: 'unused', passkeyOrigin: undefined })
   const directory = new URL('../dist/controllers/', import.meta.url)
-  await ctx.plugin(publicHOMControllers({ directory, inject: ['userCenterView', 'userCenterSettings'] })).await()
+  await ctx
+    .plugin(publicHOMControllers({ directory, inject: ['siteBrand', 'userCenterView', 'userCenterSettings'] }))
+    .await()
   const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
   cleanup.defer(() => server.close())
   const client = await RpcPeer.connect(server.address)
@@ -326,14 +333,13 @@ test('account forms stream Flight and use their declared submission APIs', async
       const stream = client.stream(operation, payload)
       const metadata = await stream.next()
       assert.equal(metadata.done, false)
-      assert.deepEqual(decodeJson(metadata.value), { status: 200, title: `${title} · 个人网站`, target: view.target })
+      assert.deepEqual(decodeJson(metadata.value), { status: 200, title: `${title} — 订阅标题`, target: view.target })
       const chunks: Uint8Array[] = []
       for await (const chunk of stream) chunks.push(chunk)
-      assert.ok(
-        Buffer.concat(chunks)
-          .toString('utf8')
-          .includes(JSON.stringify({ page: path, returnTo: '/favorites' })),
-      )
+      const output = Buffer.concat(chunks).toString('utf8')
+      assert.ok(output.includes(`"page":"${path}"`))
+      assert.match(output, /"siteName":"订阅标题"/u)
+      assert.match(output, /"returnTo":"\/favorites"/u)
 
       await assert.rejects(client.request(path, payload), { code: 'NOT_FOUND' })
       const submission = await client.request(path, encodeHomRequest(request))
@@ -361,7 +367,7 @@ test('account forms stream Flight and use their declared submission APIs', async
       )
       const metadata = await stream.next()
       assert.equal(metadata.done, false)
-      assert.deepEqual(decodeJson(metadata.value), { status: 403, title: '账号已禁用 · 个人网站', target: view.target })
+      assert.deepEqual(decodeJson(metadata.value), { status: 403, title: '账号已禁用 — 订阅标题', target: view.target })
       const chunks: Uint8Array[] = []
       for await (const chunk of stream) chunks.push(chunk)
       const output = Buffer.concat(chunks).toString('utf8')

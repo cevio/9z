@@ -29,7 +29,6 @@ export function initialFields(data: DocumentData) {
     slug: item?.slug ?? '',
     summary: item?.summary ?? '',
     categoryId: data.resource === 'posts' ? (data.item?.categoryId ?? '') : '',
-    coverUrl: data.resource === 'posts' ? (data.item?.coverUrl ?? '') : '',
     tags: data.resource === 'posts' ? (data.item?.tags.map(({ id, name }) => ({ id, name })) ?? []) : [],
     position: data.resource === 'pages' ? (data.item?.position ?? ('null' as const)) : ('null' as const),
     sortOrder: String(data.resource === 'pages' ? (data.item?.sortOrder ?? 0) : 0),
@@ -254,18 +253,6 @@ export function EditorFields({
           placeholder={data.resource === 'posts' ? '用几句话介绍这篇文章' : '简介将显示在单页列表中'}
         />
       </Field>
-      {data.resource === 'posts' && (
-        <Field>
-          <FieldLabel htmlFor="coverUrl">封面地址（可选）</FieldLabel>
-          <Input
-            id="coverUrl"
-            value={fields.coverUrl}
-            onChange={e => patch({ coverUrl: e.target.value })}
-            maxLength={2048}
-            placeholder="https:// 或站内路径"
-          />
-        </Field>
-      )}
       {item && (
         <>
           <Separator />

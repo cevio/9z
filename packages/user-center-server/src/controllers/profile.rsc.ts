@@ -16,7 +16,7 @@ export default accountPage('profile', '个人信息', async (ctx, request, _retu
   const lookup = { userId: identity.userId }
   const call = { caller: null, signal }
   const owner = passkeyOwner(identity, passkeyPageOrigin(ctx, request))
-  const [profile, account, { title, links }, passkeys] = await Promise.all([
+  const [profile, account, { site, links }, passkeys] = await Promise.all([
     ctx.models.userProfile.getProfile(lookup, call),
     ctx.models.userProfile.getAccount(lookup, call),
     resolveHome(ctx.micro, { signal }),
@@ -25,7 +25,7 @@ export default accountPage('profile', '个人信息', async (ctx, request, _retu
   if (!profile || !account) return { status: 403 }
   const { userId, nick_name, avatar_url, bio, website_url } = profile
   return {
-    title,
+    title: site.name,
     links,
     account: homeMemberAccount(account),
     ...(passkeys && { passkeys }),

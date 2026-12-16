@@ -1,3 +1,6 @@
+import { siteBrand } from '@9z/home-shared/site-brand'
+import { configProvider, publishBusinessConfigs } from '@9z/configs-shared'
+import { users } from './protocol/configs.js'
 import { publicHOMControllers } from '@9z/gateway-shared'
 import { redisSubscription, typeormSubscription } from '@9z/service-start-shared'
 import { configCenter } from '@ainess/config-center-client'
@@ -21,11 +24,15 @@ export function createUserCenterApp(address: RpcAddress) {
     plugins: [
       use(registry, { address }),
       use(configCenter()),
+      use(configProvider([users])),
       use(microWithRegistry({ services: [userCenter] })),
+      use(siteBrand),
       use(
         publicHOMControllers({
           directory: new URL('./controllers/', import.meta.url),
           inject: [
+            'siteBrand',
+            'businessConfigs',
             'micro',
             'userCenterView',
             'userCenterSettings',
@@ -55,6 +62,6 @@ export function createUserCenterApp(address: RpcAddress) {
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
-    entries: [use(microListener), use(publishAdminNavigation)],
+    entries: [use(microListener), use(publishBusinessConfigs), use(publishAdminNavigation)],
   })
 }

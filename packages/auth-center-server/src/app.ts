@@ -1,3 +1,4 @@
+import { siteBrand } from '@9z/home-shared/site-brand'
 import { mcpOAuth } from '@9z/mcp-shared'
 import { mcpSettings } from '@9z/mcp-shared/config'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
@@ -48,6 +49,7 @@ export function createAuthCenterApp(
       continuationView,
       use(models, { directory: new URL('./models/', import.meta.url) }),
       use(microWithRegistry({ services: [authCenter] })),
+      use(siteBrand),
       use(
         mcpOAuth(
           ctx => (command, signal) => ctx.models.oauth.protocol(command, { signal, caller: null }),
@@ -58,6 +60,7 @@ export function createAuthCenterApp(
         publicHOMControllers({
           directory: new URL('./controllers/', import.meta.url),
           inject: [
+            'siteBrand',
             'models',
             'models.oauth',
             'models.oauth.start',

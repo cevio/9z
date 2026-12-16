@@ -2,7 +2,7 @@ import { defineModel, type InferModel } from '@ainess/model'
 import { type EntityManager, IsNull, In } from 'typeorm'
 import { BlogPageEntity } from '../entities/page.js'
 import { type BlogPagePosition, byId, managementList, pageInput, pagePosition, status } from '../protocol/inputs.js'
-import { manage, existing, paginate, BlogError } from './operations.js'
+import { manage, existing, managementRows, BlogError } from './operations.js'
 
 export function pageFilter(position?: BlogPagePosition | null) {
   if (position === undefined) return {}
@@ -41,7 +41,7 @@ const model = defineModel('blogPages', {
         'page.createdAt',
         'page.updatedAt',
       ])
-      return paginate(query, input, 'createdAt', 'DESC')
+      return managementRows(query, input, 'createdAt', 'DESC')
     },
   ),
   read: manage(byId, async (db, { id }) => existing(await db.getRepository(BlogPageEntity).findOneBy({ id }))),

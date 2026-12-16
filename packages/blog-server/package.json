@@ -87,7 +87,8 @@
     "unified": "11.0.5",
     "unist-util-visit": "5.1.0",
     "webpack": "5.113.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@9z/configs-shared": "workspace:*"
   },
   "devDependencies": {
     "@9z/admin-server": "workspace:*",

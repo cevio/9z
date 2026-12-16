@@ -3,14 +3,13 @@ import type { BlogPostRow } from '../entities/post.js'
 type TaggedPost = BlogPostRow & { tags: { id: string; name: string; slug: string }[] }
 
 function summary(post: TaggedPost) {
-  const { id, categoryId, title, slug, summary, coverUrl, status, tags, createdAt, updatedAt, publishedAt } = post
+  const { id, categoryId, title, slug, summary, status, tags, createdAt, updatedAt, publishedAt } = post
   return {
     id,
     categoryId,
     title,
     slug,
     summary,
-    coverUrl,
     status,
     tags,
     createdAt: createdAt.toISOString(),

@@ -1,81 +1,90 @@
-'use client'
+import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
+import Eye from 'lucide-react/icons/eye'
+import MessageCircle from 'lucide-react/icons/message-circle'
+import type { LinesData } from '../protocol/views.js'
+import { postPath } from '../protocol/routes.js'
+import { Comments, Likes } from './interactions.js'
+import { MarkdownContent } from './markdown.js'
+import { PostMeta, Tags, link, muted } from './post-list.js'
+import { readingInfo } from './reading.js'
 
-import { Button } from '@9z/ui-shared/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@9z/ui-shared/collapsible'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@9z/ui-shared/tabs'
-import { useEffect, useState, type ReactNode } from 'react'
-import type { ArticleHeading } from './reading.js'
-
-function Contents({ headings }: { headings: ArticleHeading[] }) {
-  return (
-    <nav className="flex flex-col gap-3 py-3 text-sm/relaxed" aria-label="文章目录">
-      {headings.map(({ id, level, title }) => (
-        <a className={level === 3 ? 'pl-5 text-muted-foreground' : undefined} key={id} href={`#${id}`}>
-          {title}
-        </a>
-      ))}
-    </nav>
-  )
-}
+type Detail = Extract<LinesData['main'], { kind: 'posts' }>
 
 export function Article({
-  headings,
-  discovery,
-  children,
-  comments,
-  header,
-}: {
-  headings: ArticleHeading[]
-  discovery: ReactNode
-  header: ReactNode
-  children: ReactNode
-  comments: ReactNode
-}) {
-  const [desktop, setDesktop] = useState(false)
-  useEffect(() => {
-    const media = matchMedia('(min-width: 64rem)')
-    function update() {
-      setDesktop(media.matches)
-    }
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  const directory = headings.length > 0 && <Contents headings={headings} />
+  main,
+  access,
+  preferences,
+  loginHref,
+}: Pick<LinesData, 'access' | 'preferences'> & { main: Detail; loginHref?: string }) {
+  const { post, comments, engagement, connections } = main
+  const { previousPost, nextPost, relatedPosts } = connections
+  const { headings, minutes } = readingInfo(post.content)
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
-      <div className="min-w-0">
-        <article>
-          {header}
-          {!desktop && directory && (
-            <Collapsible className="my-5">
-              <CollapsibleTrigger asChild>
-                <Button variant="outline">文章目录</Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent>{directory}</CollapsibleContent>
-            </Collapsible>
-          )}
-          {children}
-        </article>
-        {!desktop && <aside className="my-10">{discovery}</aside>}
-        {comments}
-      </div>
-      {desktop && (
-        <aside className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto">
-          {directory ? (
-            <Tabs defaultValue="contents">
-              <TabsList aria-label="阅读辅助">
-                <TabsTrigger value="contents">目录</TabsTrigger>
-                <TabsTrigger value="discovery">内容发现</TabsTrigger>
-              </TabsList>
-              <TabsContent value="contents">{directory}</TabsContent>
-              <TabsContent value="discovery">{discovery}</TabsContent>
-            </Tabs>
-          ) : (
-            discovery
-          )}
-        </aside>
-      )}
-    </div>
+    <>
+      <article>
+        <header className="mb-8 flex flex-col gap-4 border-b pb-6">
+          <PostMeta post={post} />
+          <h1 className="text-[29px]/[1.4] font-bold tracking-tight text-balance sm:text-[36px]">{post.title}</h1>
+          <div className={`${muted} flex flex-wrap items-center gap-x-4 gap-y-2`}>
+            <span>约 {minutes} 分钟读完</span>
+            {engagement && (
+              <span className="flex items-center gap-1.5" title="阅读量">
+                <Eye className="size-4" />
+                <span className="sr-only">阅读</span>
+                {engagement.viewCount.toLocaleString('en-US')}
+              </span>
+            )}
+            <a href="#comments" className={`${link} flex items-center gap-1.5`}>
+              <MessageCircle className="size-4" />
+              评论
+            </a>
+            {engagement && <Likes slug={post.slug} initial={engagement} loginHref={loginHref} />}
+          </div>
+        </header>
+        <div className="lines-markdown mb-9 text-[16px] sm:text-[17px] [&_h2]:text-[1.4em] [&_h3]:text-[1.16em] [&_pre]:text-left">
+          <MarkdownContent headings={headings}>{post.content}</MarkdownContent>
+        </div>
+        {post.tags.length > 0 && <Tags tags={post.tags} />}
+        {(previousPost || nextPost) && (
+          <nav aria-label="相邻文章" className="my-7 grid grid-cols-2 items-start gap-5 border-y py-6 text-sm/6">
+            {previousPost && (
+              <a href={postPath(previousPost)} className={`${link} flex flex-col gap-1`}>
+                <span className="text-xs text-muted-foreground">← 上一篇</span>
+                {previousPost.title}
+              </a>
+            )}
+            {nextPost && (
+              <a href={postPath(nextPost)} className={`${link} col-start-2 flex flex-col gap-1 text-right`}>
+                <span className="text-xs text-muted-foreground">下一篇 →</span>
+                {nextPost.title}
+              </a>
+            )}
+          </nav>
+        )}
+        {preferences.showRelated && relatedPosts.length > 0 && (
+          <section className="mt-7 flex flex-col gap-3.5">
+            <h2 className="mb-1 text-xl font-semibold">相关文章</h2>
+            {relatedPosts.map(item => (
+              <a
+                key={item.id}
+                className={`${link} flex items-center justify-between gap-3 text-[15px]`}
+                href={postPath(item)}
+              >
+                {item.title}
+                <ArrowUpRight className="size-4 shrink-0" />
+              </a>
+            ))}
+          </section>
+        )}
+      </article>
+      <Comments
+        enabled={preferences.comments}
+        review={preferences.review}
+        slug={post.slug}
+        initial={comments}
+        access={access}
+        loginHref={loginHref}
+      />
+    </>
   )
 }

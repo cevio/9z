@@ -1,3 +1,4 @@
+import { siteDefaults } from '@9z/home-shared/site'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -723,8 +724,9 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.match(postsLink, /data-slot="button-link"/u)
   assert.doesNotMatch(postsLink, /role="button"/u)
   assert.doesNotMatch(homeHtml, /href="\/blog\/[?#"]/u)
-  assert.match(homeHtml, /<link\b[^>]*href="\/-\/rsc\/client\/home\.css"/u)
-  const homeStyle = await fetch(`${origin}/-/rsc/client/home.css`)
+  const homeStylesheet = homeHtml.match(/<link\b[^>]*href="(\/-\/rsc\/assets\/gateway\/[^"]+\.css)"/u)?.[1]
+  assert.ok(homeStylesheet)
+  const homeStyle = await fetch(origin + homeStylesheet)
   assert.equal(homeStyle.status, 200)
   assert.match(homeStyle.headers.get('content-type') ?? '', /^text\/css(?:;|$)/u)
   assert.match(await homeStyle.text(), /data-ui-theme/u)
@@ -869,9 +871,9 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     })
-  const empty = { title: '个人网站', footer: '', revision: 0, blocks: [] }
+  const empty = { revision: 0, blocks: [] }
   await t.test('only a current administrator can change the homepage through Control', async () => {
-    assert.deepEqual(await getHomeLayout(first.ctx.micro), empty)
+    assert.deepEqual(await getHomeLayout(first.ctx.micro), { ...empty, site: siteDefaults })
     assert.equal((await saveLayout(empty, {})).status, 401)
     role = false
     try {
@@ -899,7 +901,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     ]) {
       assert.equal((await saveLayout({ ...empty, blocks: [block] })).status, 400)
     }
-    assert.deepEqual(await getHomeLayout(second.ctx.micro), empty)
+    assert.deepEqual(await getHomeLayout(second.ctx.micro), { ...empty, site: siteDefaults })
   })
 
   await t.test('only selected contributions render, in the saved order and at their current build', async probe => {
@@ -932,9 +934,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const ref = { kind: 'rsc', namespace: snapshot.namespace, id: 'fragment' }
       const layout = {
         revision: 0,
-        title: '编辑后的站名',
-        footer: '页脚落款',
         blocks: [
+          { kind: 'site-intro' },
           { kind: 'heading', text: '自有标题' },
           ref,
           { kind: 'paragraph', text: '内容 <script>test</script>' },
@@ -948,12 +949,15 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const saves = await Promise.all([saveLayout(layout), saveLayout(layout)])
       assert.deepEqual(saves.map(item => item.status).sort(), [200, 409])
       assert.deepEqual(await saves.find(item => item.ok)?.json(), { revision: 1 })
-      assert.deepEqual(await getHomeLayout(first.ctx.micro), { ...layout, revision: 1 })
+      assert.deepEqual(await getHomeLayout(first.ctx.micro), { ...layout, revision: 1, site: siteDefaults })
       const otherOrigin = `http://${host}:${first.ctx.http.address()?.port}`
       const copy = await (await fetch(otherOrigin)).text()
-      assert.match(copy, /编辑后的站名/u)
+      assert.match(copy, /个人网站/u)
+      assert.doesNotMatch(copy, /aria-label="站点介绍"/u)
+      assert.match(copy, /data-slot="site-intro"[^>]*><h2[^>]*>自有标题/u)
+      assert.equal((await saveLayout({ ...layout, title: '编辑后的站名', footer: '页脚落款' })).status, 400)
       assert.doesNotMatch(copy, /<script>test<\/script>/u)
-      for (const text of ['自有标题', '首页服务区块', '内容 ', '示意图片', '站内链接', '页脚落款']) {
+      for (const text of ['自有标题', '首页服务区块', '内容 ', '示意图片', '站内链接']) {
         assert.ok(copy.includes(text), text)
       }
       assert.equal((await saveLayout({ ...layout, revision: 1, blocks: [ref] })).status, 200)
@@ -1115,7 +1119,11 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       assert.match((await account.textContent()) ?? '', /管理员示例/u)
       assert.equal((await navigation.locator('..').boundingBox())?.height, 40)
       await account.click()
-      const profile = page.getByRole('menuitem', { name: '个人资料' })
+      const profile = page.getByRole('menuitem', { name: '修改个人信息' })
+      const memberMenu = page.getByRole('menu')
+      assert.equal(await memberMenu.locator('[data-slot="dropdown-menu-separator"]').count(), 2)
+      assert.equal(await memberMenu.locator('[data-slot="avatar"].rounded-lg').count(), 1)
+      assert.equal(await profile.locator('svg.lucide-badge-check').count(), 1)
       assert.equal(await profile.getAttribute('href'), '/user-center/profile')
       await page.getByRole('menuitem', { name: '退出登录' }).click()
       const confirm = page.getByRole('alertdialog')
@@ -1181,9 +1189,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const canvas = page.getByRole('region', { name: '首页画布' })
       const preview = page.getByRole('dialog', { name: '首页预览' })
       const open = page.getByRole('button', { name: '预览', exact: true })
-      await canvas.getByRole('button', { name: '编辑站点名称' }).dblclick()
-      await page.getByLabel('站点名称', { exact: true }).fill('Zlooks.Hub')
-      await page.keyboard.press('Enter')
+      assert.equal(await canvas.getByRole('button', { name: '编辑站点名称' }).count(), 0)
       for (const root of [canvas, preview]) {
         if (root === preview) await open.click()
         await root.waitFor()
@@ -1200,7 +1206,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         await account.press('Enter')
         const menu = page.getByRole('menu')
         await menu.getByText('admin@example.com').waitFor()
-        const profile = menu.getByRole('menuitem', { name: '个人资料' })
+        const profile = menu.getByRole('menuitem', { name: '修改个人信息' })
         assert.equal(await profile.getAttribute('href'), '/user-center/profile')
         assert.equal(await profile.getAttribute('target'), '_blank')
         assert.equal(await menu.getByText('退出登录').count(), 0)
@@ -1221,7 +1227,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         assert.equal(await menu.locator('a:not([target="_blank"])').count(), 0)
         await page.keyboard.press('Escape')
         await menu.waitFor({ state: 'hidden' })
-        const brand = root.getByText('Zlooks.Hub', { exact: true })
+        const brand = root.locator('header').getByText(siteDefaults.name, { exact: true })
         const size = await brand.evaluate(el => ({
           height: el.clientHeight,
           line: Number.parseFloat(getComputedStyle(el).lineHeight),
@@ -1234,8 +1240,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         }
       }
       assert.equal(page.url(), origin + overviewPath)
-      assert.ok(await page.getByRole('button', { name: '保存更改' }).isEnabled())
-      assert.notEqual((await getHomeLayout(first.ctx.micro)).title, 'Zlooks.Hub')
+      assert.equal(await page.getByRole('button', { name: '保存更改' }).count(), 0)
+      assert.equal((await getHomeLayout(first.ctx.micro)).site.name, siteDefaults.name)
     })
 
     await probe.test('the New York sidebar collapses to icons, restores focus and becomes a mobile drawer', async t => {
@@ -1253,8 +1259,10 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const projectIcon = 'svg.lucide-gallery-vertical-end'
       assert.equal(await site.locator(projectIcon).count(), 1)
       await site.click()
-      const siteLink = page.getByRole('menuitem', { name: '个人网站' })
+      const siteLink = page.getByRole('menuitem', { name: '首页', exact: true })
       await siteLink.waitFor()
+      assert.equal(await siteLink.getAttribute('href'), '/')
+      assert.equal(await page.locator('[role=menuitem][href^="/control/"]').count(), 0)
       assert.equal(await siteLink.locator(projectIcon).count(), 1)
       await page.keyboard.press('Escape')
       await siteLink.waitFor({ state: 'hidden' })
@@ -1293,6 +1301,11 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       await drawer.getByRole('link', { name: '编排' }).waitFor()
       assert.equal((await drawer.boundingBox())?.width, 288)
       assert.ok(await site.locator(projectIcon).isVisible())
+      await site.click()
+      await siteLink.waitFor()
+      assert.equal(await siteLink.getAttribute('href'), '/')
+      await page.keyboard.press('Escape')
+      await siteLink.waitFor({ state: 'hidden' })
       await page.keyboard.press('Escape')
       await drawer.waitFor({ state: 'hidden' })
       await page.waitForFunction(() => document.activeElement?.getAttribute('data-slot') === 'sidebar-trigger')
@@ -1355,13 +1368,18 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
 
       const overviewLink = page.locator(`#home-navigation a[href="${overviewPath}"]`)
       const consolePage = page.locator('[data-site-layout="control"]')
+      const homeCss = page.locator(`link[rel="stylesheet"][href="${homeStylesheet}"]`)
+      assert.equal(await homeCss.count(), 1)
       await overviewLink.click()
       await consolePage.waitFor()
       assert.equal(page.url(), origin + overviewPath)
+      await homeCss.waitFor({ state: 'detached' })
       await page.goBack()
       await overviewLink.waitFor()
+      assert.equal(await homeCss.count(), 1)
       await page.goForward()
       await consolePage.waitFor()
+      await homeCss.waitFor({ state: 'detached' })
       const tabIcon = page.locator('head link[rel="icon"]')
       assert.equal(await page.locator('link[rel="icon"]').count(), 1)
       assert.ok((await tabIcon.getAttribute('href'))?.includes('lucide-gallery-vertical-end'))
@@ -1436,13 +1454,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         await page.getByText('窄屏纵排').waitFor()
         assert.equal(await page.locator('[data-col]').count(), 3)
         await action('分栏', '移除整行')
-        await button('编辑站点名称').dblclick()
-        assert.equal(await page.getByRole('dialog').count(), 0)
-        await page.getByLabel('站点名称', { exact: true }).fill('编排站点')
-        await page.keyboard.press('Enter')
-        await button('编辑页脚').dblclick()
-        await page.getByLabel('页脚文案').fill('自定义页脚')
-        await apply()
+        assert.equal(await button('编辑站点名称').count(), 0)
+        assert.equal(await button('编辑页脚').count(), 0)
         await add('标题')
         await page.getByLabel('标题文本').fill('编排标题')
         await apply()
@@ -1453,6 +1466,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         const rows = page.getByRole('list', { name: '正文区块' }).getByRole('listitem')
         const block = rows.filter({ hasText: '互动实验' })
         assert.equal(await block.getByRole('button', { name: /编辑/u }).count(), 0)
+        assert.ok(await block.getByText(`由 ${moduleId} 服务提供`).isVisible())
         await button('互动实验操作').click()
         assert.equal(await menu('转为分栏').count(), 0)
         await page.keyboard.press('Escape')
@@ -1586,8 +1600,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         const home = await browser.newPage()
         home.on('pageerror', error => errors.push(error.message))
         await home.goto(origin, { waitUntil: 'networkidle' })
-        assert.equal(await home.title(), '编排站点')
-        assert.equal(await home.locator('header h1').textContent(), '编排站点')
+        assert.equal(await home.title(), siteDefaults.name)
+        assert.equal(await home.locator('header h1').textContent(), siteDefaults.name)
         assert.equal(await home.locator('main h2').evaluate(el => getComputedStyle(el).fontSize), '48px')
         assert.equal(await home.locator('[data-slot="site-intro"] pre').count(), 0)
         assert.equal(
@@ -1599,7 +1613,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         )
         assert.deepEqual(preview, await appearance(home.locator('main')))
         await checkFirstLine(home.locator('main'))
-        assert.match((await home.locator('footer').textContent()) ?? '', /自定义页脚/u)
+        assert.match((await home.locator('footer').textContent()) ?? '', /个人网站/u)
         assert.match(
           (await home.locator('main').textContent()) ?? '',
           /编排标题[\s\S]*首页服务区块[\s\S]*编排段落[\s\S]*我的文章/u,
@@ -1617,14 +1631,17 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         await button('保存更改').click()
         await page.getByText('已保存', { exact: true }).waitFor()
         assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
-        const current = await getHomeLayout(first.ctx.micro)
-        assert.equal((await saveLayout({ ...current, title: '其他窗口的新站名' })).status, 200)
+        const { revision } = await getHomeLayout(first.ctx.micro)
+        assert.equal(
+          (await saveLayout({ revision, blocks: [{ kind: 'paragraph', text: '其他窗口的新内容' }] })).status,
+          200,
+        )
         await action('链接', '移除')
         assert.equal(await cols.count(), 0)
         assert.ok(await page.getByText('附加内容').isVisible())
         await button('保存更改').click()
         await page.getByText(/首页已有更新/u).waitFor()
-        assert.equal((await getHomeLayout(second.ctx.micro)).title, '其他窗口的新站名')
+        assert.equal((await getHomeLayout(second.ctx.micro)).blocks.at(0)?.kind, 'paragraph')
         await page.close()
       },
     )

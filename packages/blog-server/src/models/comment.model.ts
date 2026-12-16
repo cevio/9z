@@ -1,10 +1,21 @@
 import { defineModel, type InferModel } from '@ainess/model'
 import { z } from 'zod'
-import { BlogCommentEntity, type BlogCommentStatus } from '../entities/comment.js'
+import type { EntityManager } from 'typeorm'
+import { BlogPostEntity, type BlogPostRow } from '../entities/post.js'
+import { BlogCommentEntity, type BlogCommentRow, type BlogCommentStatus } from '../entities/comment.js'
 import { byId, commentText, id, managementList, order } from '../protocol/inputs.js'
-import { BlogError, existing, manage, paginate } from './operations.js'
+import { BlogError, existing, manage, managementRows } from './operations.js'
 
 const reply = byId.extend({ replyContent: commentText.nullable() })
+type CommentWithPost = BlogCommentRow & { post: Pick<BlogPostRow, 'title' | 'slug' | 'status'> }
+
+function commentsWithPost(db: EntityManager) {
+  return db
+    .createQueryBuilder<CommentWithPost>(BlogCommentEntity.options.name, 'comment')
+    .innerJoinAndMapOne('comment.post', BlogPostEntity.options.name, 'post', 'post.id = comment.postId')
+    .select(['comment', 'post.title', 'post.slug', 'post.status'])
+}
+
 function moderate(status: BlogCommentStatus) {
   return manage(byId, async (db, { id }) => {
     const comments = db.getRepository(BlogCommentEntity)
@@ -23,13 +34,18 @@ const model = defineModel('blogComments', {
       order,
     }),
     async (db, { postId, status, order, ...input }) => {
-      const query = db.createQueryBuilder(BlogCommentEntity, 'comment')
+      const query = commentsWithPost(db)
       if (postId) query.andWhere({ postId })
       if (status) query.andWhere({ status })
-      return paginate(query, input, 'createdAt', order === 'asc' ? 'ASC' : 'DESC')
+      const page = await managementRows(query, input, 'createdAt', order === 'asc' ? 'ASC' : 'DESC')
+      const selected = postId
+        ? (page.items[0]?.post ??
+          (await db.getRepository(BlogPostEntity).findOne({ select: { title: true }, where: { id: postId } })))
+        : null
+      return { ...page, postId: postId ?? null, postTitle: selected?.title ?? null }
     },
   ),
-  read: manage(byId, async (db, { id }) => existing(await db.getRepository(BlogCommentEntity).findOneBy({ id }))),
+  read: manage(byId, async (db, { id }) => existing(await commentsWithPost(db).where({ id }).getOne())),
   approve: moderate('approved'),
   reject: moderate('rejected'),
   reply: manage(reply, async (db, { id, replyContent }) => {

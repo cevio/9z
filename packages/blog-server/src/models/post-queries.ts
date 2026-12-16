@@ -4,8 +4,16 @@ import { BlogCategoryEntity } from '../entities/category.js'
 import { BlogPostEntity, type BlogPostRow, type BlogPostStatus } from '../entities/post.js'
 import { BlogTagEntity } from '../entities/tag.js'
 import { BlogPostTagEntity } from '../entities/post-tag.js'
-import { existing, paginate } from './operations.js'
-import type { archive, search, postList } from '../protocol/inputs.js'
+import { existing, managementRows, paginate } from './operations.js'
+import type {
+  archive,
+  search,
+  postList,
+  managedPostList,
+  managedPostPage,
+  postOptions,
+  adminArchive,
+} from '../protocol/inputs.js'
 
 export function publishedPosts(db: EntityManager) {
   return db.createQueryBuilder(BlogPostEntity, 'post').where({ status: 'published' })
@@ -25,7 +33,6 @@ function summaries(query: SelectQueryBuilder<BlogPostRow>) {
     'post.title',
     'post.slug',
     'post.summary',
-    'post.coverUrl',
     'post.categoryId',
     'post.status',
     'post.createdAt',
@@ -62,19 +69,16 @@ export async function publicSummaries(db: EntityManager, rows: BlogPostRow[]) {
     select: { id: true, name: true, slug: true, description: true, sortOrder: true },
   })
   const byId = new Map(categories.map(category => [category.id, category]))
-  return (await withTags(db, rows)).map(
-    ({ id, title, slug, summary, coverUrl, categoryId, publishedAt, updatedAt, tags }) => ({
-      id,
-      title,
-      slug,
-      summary,
-      coverUrl,
-      category: existing(byId.get(categoryId)),
-      publishedAt: existing(publishedAt),
-      updatedAt,
-      tags,
-    }),
-  )
+  return (await withTags(db, rows)).map(({ id, title, slug, summary, categoryId, publishedAt, updatedAt, tags }) => ({
+    id,
+    title,
+    slug,
+    summary,
+    category: existing(byId.get(categoryId)),
+    publishedAt: existing(publishedAt),
+    updatedAt,
+    tags,
+  }))
 }
 
 export async function listPublished(db: EntityManager, input: z.output<typeof postList>) {
@@ -95,42 +99,72 @@ export async function listPublished(db: EntityManager, input: z.output<typeof po
   return { items: await publicSummaries(db, items), nextCursor, total }
 }
 
-export async function adminPosts(
-  db: EntityManager,
-  { status, categoryId, ...input }: { status?: BlogPostStatus; categoryId?: string; cursor?: string; limit: number },
-) {
-  const query = summaries(db.createQueryBuilder(BlogPostEntity, 'post'))
-  if (status) query.andWhere({ status })
-  if (categoryId) query.andWhere({ categoryId })
-  const { items, nextCursor } = await paginate(query, input, 'createdAt', 'DESC')
-  return { items: await withTags(db, items), nextCursor }
+function pattern(term: string) {
+  return `%${term.replace(/[\\%_]/g, '\\$&')}%`
 }
 
-export async function searchRows(
+function filteredPosts(
   db: EntityManager,
-  { query, limit, status }: z.output<typeof search> & { status?: BlogPostStatus },
+  {
+    status,
+    categoryId,
+    query,
+  }: {
+    status?: BlogPostStatus
+    categoryId?: string
+    query?: string
+  },
 ) {
   const posts = summaries(db.createQueryBuilder(BlogPostEntity, 'post'))
   if (status) posts.andWhere({ status })
-  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
+  if (categoryId) posts.andWhere({ categoryId })
+  if (query)
+    posts.andWhere('(post.title ILIKE :pattern OR post.summary ILIKE :pattern OR post.content ILIKE :pattern)', {
+      pattern: pattern(query),
+    })
   return posts
-    .andWhere('(post.title ILIKE :pattern OR post.summary ILIKE :pattern OR post.content ILIKE :pattern)', { pattern })
+}
+
+export async function adminPosts(db: EntityManager, input: z.output<typeof managedPostList>) {
+  const { items, nextCursor } = await paginate(filteredPosts(db, input), input, 'createdAt', 'DESC')
+  return { items: await withTags(db, items), nextCursor }
+}
+
+export async function adminPostPage(db: EntityManager, input: z.output<typeof managedPostPage> & { query?: string }) {
+  const page = await managementRows(filteredPosts(db, input), input, input.query ? 'updatedAt' : 'createdAt', 'DESC')
+  return { ...page, items: await withTags(db, page.items) }
+}
+
+export async function optionsByTitle(db: EntityManager, input: z.output<typeof postOptions>) {
+  const posts = db
+    .createQueryBuilder(BlogPostEntity, 'post')
+    .select(['post.id', 'post.title', 'post.slug', 'post.status'])
+  if (input.query) posts.andWhere('post.title ILIKE :title', { title: pattern(input.query) })
+  const page = await managementRows(posts, input, 'updatedAt', 'DESC')
+  return { ...page, items: page.items.map(({ id, title, slug, status }) => ({ id, title, slug, status })) }
+}
+
+export function searchRows(db: EntityManager, input: z.output<typeof search> & { status: BlogPostStatus }) {
+  return filteredPosts(db, input)
     .orderBy('post.updatedAt', 'DESC')
     .addOrderBy('post.id', 'DESC')
-    .limit(limit)
+    .limit(input.limit)
     .getMany()
 }
 
-export async function archiveRows(db: EntityManager, input: z.output<typeof archive>) {
+export function archiveMonths(db: EntityManager, limit?: number) {
   const month = "date_trunc('month', post.publishedAt AT TIME ZONE 'UTC')"
-  const months = await publishedPosts(db)
+  return publishedPosts(db)
     .select(`EXTRACT(YEAR FROM ${month})::int`, 'year')
     .addSelect(`EXTRACT(MONTH FROM ${month})::int`, 'month')
     .addSelect('count(*)::int', 'count')
     .groupBy(month)
     .orderBy(month, 'DESC')
-    .limit(input.monthLimit)
+    .limit(limit)
     .getRawMany<{ year: number; month: number; count: number }>()
+}
+
+function archivePosts(db: EntityManager, input: z.output<typeof archive>) {
   const query = publishedPosts(db)
   const start = input.startYear ?? input.year
   if (start !== undefined) {
@@ -138,8 +172,19 @@ export async function archiveRows(db: EntityManager, input: z.output<typeof arch
     const to = new Date(Date.UTC(input.endYear ?? start, input.endMonth ?? input.month ?? 12, 1))
     query.andWhere('post.publishedAt >= :from AND post.publishedAt < :to', { from, to })
   }
+  return summaries(query)
+}
+
+export async function archiveRows(db: EntityManager, input: z.output<typeof archive>) {
+  const query = archivePosts(db, input)
   const total = await query.getCount()
-  return { ...(await paginate(summaries(query), input, 'publishedAt', 'DESC')), total, months }
+  return { ...(await paginate(query, input, 'publishedAt', 'DESC')), total }
+}
+
+export async function adminArchivePage(db: EntityManager, input: z.output<typeof adminArchive>) {
+  const page = await managementRows(archivePosts(db, input), input, 'publishedAt', 'DESC')
+  const months = await archiveMonths(db, input.monthLimit)
+  return { ...page, months, items: await withTags(db, page.items) }
 }
 
 export async function connections(db: EntityManager, slug: string, limit: number) {

@@ -1,3 +1,6 @@
+import { siteBrand } from '@9z/home-shared/site-brand'
+import { configProvider, publishBusinessConfigs } from '@9z/configs-shared'
+import { reading as readingSettings, friendLinks } from './protocol/configs.js'
 import { mcpControllers } from '@9z/mcp-shared'
 import { publishScopes } from './services/scopes.js'
 import { publicHOMControllers } from '@9z/gateway-shared'
@@ -33,14 +36,16 @@ export function createBlogApp(address: RpcAddress) {
     plugins: [
       use(registry, { address }),
       use(configCenter()),
+      use(configProvider([readingSettings, friendLinks])),
       use(microWithRegistry()),
+      use(siteBrand),
       use(mcpControllers(blog, controllerDirectory, ['models', ...operations])),
       use(
         publicHOMControllers({
           directory: controllerDirectory,
           scopePage: scopedPage,
           renderPageError: pageError,
-          inject: ['micro', 'mcpControllers', 'blogView', 'models', ...operations],
+          inject: ['siteBrand', 'businessConfigs', 'micro', 'mcpControllers', 'blogView', 'models', ...operations],
         }),
       ),
       use(ioredisFromConfig(redisSubscription)),
@@ -52,6 +57,6 @@ export function createBlogApp(address: RpcAddress) {
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
-    entries: [use(microListener), use(publishNavigation), use(publishScopes)],
+    entries: [use(microListener), use(publishBusinessConfigs), use(publishNavigation), use(publishScopes)],
   })
 }

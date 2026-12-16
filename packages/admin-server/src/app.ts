@@ -1,3 +1,4 @@
+import { siteBrand } from '@9z/home-shared/site-brand'
 import { adminNavigationService } from '@9z/admin-shared'
 import { publicHOMControllers } from '@9z/gateway-shared'
 import { redisSubscription } from '@9z/service-start-shared'
@@ -19,6 +20,7 @@ export function createAdminApp(address: RpcAddress) {
       use(registry, { address }),
       use(configCenter()),
       use(microWithRegistry({ services: [adminNavigationService] })),
+      use(siteBrand),
       use(
         publicHOMControllers({
           directory: new URL('./controllers/', import.meta.url),
@@ -26,6 +28,7 @@ export function createAdminApp(address: RpcAddress) {
           renderPageError: adminPageError,
           scopePage: adminPageScope,
           inject: [
+            'siteBrand',
             'controlShell',
             'micro',
             'models',

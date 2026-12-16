@@ -1,5 +1,7 @@
 'use client'
 
+import { AdminPagination } from '@9z/admin-server/pagination'
+import { splitRequestTarget } from '@9z/gateway-shared/paths'
 import { Badge } from '@9z/ui-shared/badge'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
@@ -7,14 +9,12 @@ import { Card } from '@9z/ui-shared/card'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@9z/ui-shared/empty'
 import { FieldError } from '@9z/ui-shared/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
-import { Pagination, PaginationContent, PaginationItem, PaginationLink } from '@9z/ui-shared/pagination'
+import { SiteAvatar } from '@9z/ui-shared/site-header'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@9z/ui-shared/table'
 import { Tabs, TabsList, TabsTrigger } from '@9z/ui-shared/tabs'
 import { cn } from 'cn'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import CalendarDays from 'lucide-react/icons/calendar-days'
-import ChevronLeft from 'lucide-react/icons/chevron-left'
-import ChevronRight from 'lucide-react/icons/chevron-right'
 import FileText from 'lucide-react/icons/file-text'
 import Folder from 'lucide-react/icons/folder'
 import Globe from 'lucide-react/icons/globe'
@@ -26,17 +26,18 @@ import Reply from 'lucide-react/icons/reply'
 import RotateCcw from 'lucide-react/icons/rotate-ccw'
 import Search from 'lucide-react/icons/search'
 import SquarePen from 'lucide-react/icons/square-pen'
-import UserRound from 'lucide-react/icons/user-round'
 import X from 'lucide-react/icons/x'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { id, search } from '../protocol/inputs.js'
+import { search } from '../protocol/inputs.js'
 import { destination, resources, blogPath, type Resource } from '../protocol/routes.js'
 import type { ManagementData } from '../protocol/views.js'
 import { ArchiveFilter } from './archive-filter.js'
 import { BlogSelect, categoryOptions, commentOrders, positions } from './blog-select.js'
+import { CommentPostFilter } from './comment-post-filter.js'
 import { Editor } from './editor.js'
 import {
   ActionFeedback,
+  CommentPostLink,
   dateOf,
   moderation,
   publication,
@@ -66,32 +67,27 @@ const icons = {
   'friend-links': Globe,
 }
 
-function Filters({ content, target }: { content: ManagementData; target: string }) {
-  const [path, query] = target.split('?')
-  const params = new URLSearchParams(query)
+function Filters({ content, target, base }: { content: ManagementData; target: string; base: string }) {
+  const { params } = splitRequestTarget(target)
   const { resource } = content
   const comments = resource === 'comments'
-  const initial = params.get(comments ? 'postId' : 'q') ?? ''
+  const initial = params.get('q') ?? ''
   const [term, setTerm] = useState(initial)
   const [error, fail] = useState('')
   if (resource === 'categories' || resource === 'friend-links') return null
   const status = params.get('status') ?? 'all'
   function filter(changes: Record<string, string | undefined>) {
-    window.location.assign(destination(target, { cursor: undefined, id: undefined, ...changes }))
+    window.location.assign(destination(target, changes))
   }
   function find(event?: FormEvent) {
     event?.preventDefault()
     const value = event ? term.trim() : ''
-    if (comments) {
-      if (value && !id.safeParse(value).success) return fail('请填写有效的文章 ID。')
-      filter({ postId: value })
-    } else {
-      if (value && !search.shape.query.safeParse(value).success) return fail('请输入 2 至 100 个字符。')
-      window.location.assign(
-        destination(path, { mode: value ? 'search' : undefined, q: value, status: params.get('status') ?? undefined }),
-      )
-    }
+    if (value && !search.shape.query.safeParse(value).success) return fail('请输入 2 至 100 个字符。')
+    window.location.assign(
+      destination(base, { mode: value ? 'search' : undefined, q: value, status: params.get('status') ?? undefined }),
+    )
   }
+  const archive = destination(base, { mode: 'archive', monthLimit: params.get('monthLimit') ?? undefined })
   if (content.resource === 'posts' && params.get('mode') === 'archive') {
     const selection = Object.fromEntries(Array.from(params, ([key, value]) => [key, Number(value)]))
     return (
@@ -99,20 +95,20 @@ function Filters({ content, target }: { content: ManagementData; target: string 
         <div className="flex items-center gap-2 text-sm font-medium">
           <CalendarDays className="size-4" />
           按发布时间查找
-          <ButtonLink className="ml-auto" size="sm" href={path}>
+          <ButtonLink className="ml-auto" size="sm" href={base}>
             <ArrowLeft />
             返回列表
           </ButtonLink>
         </div>
         <Card className="flex-row flex-wrap items-center gap-2 p-3 shadow-none">
-          <ArchiveFilter path={path} selection={selection} admin />
+          <ArchiveFilter path={archive} selection={selection} />
           <div className="ml-auto flex flex-wrap gap-1">
             {content.months.map(({ year, month, count }) => (
               <ButtonLink
                 key={`${year}-${month}`}
                 size="sm"
                 variant={year === selection.year && month === selection.month ? 'default' : 'ghost'}
-                href={destination(path, { mode: 'archive', year: String(year), month: String(month) })}
+                href={destination(archive, { year: String(year), month: String(month) })}
               >
                 {year} 年 {month} 月 <span className="text-xs opacity-70">{count}</span>
               </ButtonLink>
@@ -139,15 +135,22 @@ function Filters({ content, target }: { content: ManagementData; target: string 
         </TabsList>
       </Tabs>
       <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full!">
-        {(comments || resource === 'posts') && (
+        {content.resource === 'comments' && (
+          <CommentPostFilter
+            postId={content.postId}
+            postTitle={content.postTitle}
+            onChange={postId => filter({ postId })}
+          />
+        )}
+        {resource === 'posts' && (
           <form onSubmit={find} className="flex min-w-0 flex-col gap-1 max-sm:w-full!">
             <InputGroup className="h-8 w-56 max-w-full max-sm:h-10! max-sm:w-full!">
               <InputGroupInput
                 value={term}
                 type="search"
                 className="h-8 max-sm:h-10! [&::-webkit-search-cancel-button]:hidden"
-                aria-label={comments ? '文章 ID' : '搜索文章'}
-                placeholder={comments ? '按文章 ID 筛选' : '搜索标题、摘要或正文'}
+                aria-label="搜索文章"
+                placeholder="搜索标题、摘要或正文"
                 aria-invalid={!!error}
                 onChange={event => {
                   setTerm(event.target.value)
@@ -191,7 +194,7 @@ function Filters({ content, target }: { content: ManagementData; target: string 
                 onValueChange={categoryId => filter({ categoryId })}
               />
             )}
-            <ButtonLink size="sm" variant="outline" className="max-sm:min-h-10" href={`${path}?mode=archive`}>
+            <ButtonLink size="sm" variant="outline" className="max-sm:min-h-10" href={archive}>
               <CalendarDays />
               发布时间
             </ButtonLink>
@@ -216,8 +219,8 @@ function Filters({ content, target }: { content: ManagementData; target: string 
             onValueChange={order => filter({ order })}
           />
         )}
-        {query && (
-          <ButtonLink href={path} size="icon-sm" variant="ghost" aria-label="清除筛选">
+        {target !== base && (
+          <ButtonLink href={base} size="icon-sm" variant="ghost" aria-label="清除筛选">
             <RotateCcw />
           </ButtonLink>
         )}
@@ -227,7 +230,7 @@ function Filters({ content, target }: { content: ManagementData; target: string 
 }
 
 function description(row: Row) {
-  if ('postId' in row) return [`用户 ${row.userId.slice(0, 6)}`, row.ipLocation].filter(Boolean).join(' · ')
+  if ('postId' in row) return [row.author.name, row.ipLocation].filter(Boolean).join(' · ')
   if ('name' in row) return 'slug' in row ? row.slug : row.url
   return 'position' in row ? blogPath(`pages/${row.slug}`) : row.summary || row.slug
 }
@@ -235,20 +238,23 @@ function description(row: Row) {
 function MainCell({ row, resource, href, meta }: { row: Row; resource: Resource; href: string; meta: ReactNode }) {
   const name = rowTitle(row)
   const sub = description(row)
-  const Icon = resource === 'comments' ? UserRound : icons[resource]
+  const Icon = icons[resource]
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {resource !== 'posts' && (
-        <span
-          aria-hidden
-          className={cn(
-            'hidden shrink-0 items-center justify-center bg-muted text-foreground/70 @min-[46rem]/blog:inline-flex!',
-            resource === 'friend-links' ? 'size-10' : 'size-8',
-            resource === 'comments' || resource === 'friend-links' ? 'rounded-full' : 'rounded-lg',
-          )}
-        >
-          <Icon className="size-4" />
-        </span>
+      {'postId' in row ? (
+        <SiteAvatar src={row.author.avatar} />
+      ) : (
+        resource !== 'posts' && (
+          <span
+            aria-hidden
+            className={cn(
+              'hidden shrink-0 items-center justify-center bg-muted text-foreground/70 @min-[46rem]/blog:inline-flex!',
+              resource === 'friend-links' ? 'size-10 rounded-full' : 'size-8 rounded-lg',
+            )}
+          >
+            <Icon className="size-4" />
+          </span>
+        )
       )}
       <div className="flex min-w-0 flex-col items-start gap-0.5">
         <div className="mb-1 flex w-full flex-wrap items-center gap-2 text-xs @min-[46rem]/blog:hidden!">
@@ -300,7 +306,7 @@ const columns: Record<Resource, Column[]> = {
   ],
   comments: [
     ['评论内容', ''],
-    ['所属文章', 'w-32 @max-[59rem]/blog:hidden!'],
+    ['所属文章', 'w-[24%] @max-[59rem]/blog:hidden!'],
     ['状态', 'w-24'],
     ['站长回复', 'w-24'],
     ['提交时间', 'w-40'],
@@ -320,9 +326,7 @@ function rowData(row: Row, choices: Record<string, string>): { meta: ReactNode; 
     return {
       meta: date,
       cells: [
-        <span key="post" className="font-mono text-xs" title={row.postId}>
-          {row.postId.slice(0, 8)}
-        </span>,
+        <CommentPostLink key="post" post={row.post} />,
         status,
         row.replyContent ? (
           <span key="reply" className="inline-flex items-center gap-1 text-xs">
@@ -392,6 +396,11 @@ function Records({ content, manager }: { content: ManagementData; manager: Manag
               <TableRow key={row.id} className="hover:bg-transparent has-aria-expanded:bg-transparent">
                 <TableCell className="p-3 pl-4 whitespace-normal text-muted-foreground @min-[46rem]/blog:pl-5!">
                   <MainCell row={row} href={href} resource={resource} meta={meta} />
+                  {'postId' in row && (
+                    <div className="mt-1 ml-11 flex @min-[59rem]/blog:hidden!">
+                      <CommentPostLink post={row.post} />
+                    </div>
+                  )}
                 </TableCell>
                 {cols.slice(1).map(([title, width], index) => (
                   <TableCell
@@ -437,15 +446,15 @@ export function ManagementList({
   target: string
   categoryPath: string
 }) {
-  const { resource, items, item, nextCursor } = content
+  const { resource, items, item, page, pageSize, total } = content
   const [creating, create] = useState(false)
   const editing = !!item || creating
   const manager = useManagement(resource, target, editing)
-  const first = destination(target, { cursor: undefined, id: undefined })
-  const path = target.split('?')[0]
+  const { path, params } = splitRequestTarget(target)
+  const base = destination(path, { limit: params.get('limit') ?? undefined })
   const list = destination(target, { id: undefined })
-  const hasPrevious = list !== first
-  const filtered = first !== path
+  const filters = destination(list, { page: undefined })
+  const filtered = filters !== base
   const Icon = icons[resource]
   const add = resource !== 'comments' && (
     <Button size="sm" className="max-sm:min-h-10" onClick={() => create(true)}>
@@ -468,13 +477,13 @@ export function ManagementList({
           <div className="flex min-h-9 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <h2 className="m-0 text-xl leading-8 font-semibold tracking-tight">{captions[resource]}</h2>
-              <Badge variant="secondary" className="tabular-nums" title="本批记录数">
-                {items.length}
+              <Badge variant="secondary" className="tabular-nums" aria-label={`共 ${total} 条`}>
+                {total}
               </Badge>
             </div>
             {(items.length > 0 || filtered) && add}
           </div>
-          <Filters content={content} target={list} />
+          <Filters key={filters} content={content} target={filters} base={base} />
           {!editing && manager.error && <FieldError>{manager.error}</FieldError>}
           {items.length ? (
             <Records content={content} manager={manager} />
@@ -490,7 +499,7 @@ export function ManagementList({
                 </EmptyTitle>
               </EmptyHeader>
               {filtered ? (
-                <ButtonLink href={path} variant="outline" size="sm">
+                <ButtonLink href={base} variant="outline" size="sm">
                   清除筛选
                 </ButtonLink>
               ) : (
@@ -498,31 +507,13 @@ export function ManagementList({
               )}
             </Empty>
           )}
-          {(hasPrevious || nextCursor) && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">本批 {items.length} 条</span>
-              <Pagination className="mx-0 w-auto">
-                <PaginationContent>
-                  {hasPrevious && (
-                    <PaginationItem>
-                      <PaginationLink size="sm" href={first}>
-                        <ChevronLeft />
-                        返回首批
-                      </PaginationLink>
-                    </PaginationItem>
-                  )}
-                  {nextCursor && (
-                    <PaginationItem>
-                      <PaginationLink size="sm" href={destination(first, { cursor: nextCursor })}>
-                        下一批
-                        <ChevronRight />
-                      </PaginationLink>
-                    </PaginationItem>
-                  )}
-                </PaginationContent>
-              </Pagination>
-            </div>
-          )}
+          <AdminPagination
+            label={`${captions[resource]}分页`}
+            target={list}
+            page={page}
+            pageSize={pageSize}
+            total={total}
+          />
         </section>
       )}
       {editing && <Editor content={content} categoryPath={categoryPath} close={close} manager={manager} />}

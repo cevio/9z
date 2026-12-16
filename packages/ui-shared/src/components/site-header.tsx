@@ -1,4 +1,5 @@
 import { cn } from 'cn'
+import BadgeCheck from 'lucide-react/icons/badge-check'
 import ChevronDown from 'lucide-react/icons/chevron-down'
 import Menu from 'lucide-react/icons/menu'
 import UserRound from 'lucide-react/icons/user-round'
@@ -99,8 +100,12 @@ export function SitePageHeader({ title, currentPath, links, account }: SitePageH
   )
 }
 
+export function siteNavigationItems(links: NavigationProps['links']) {
+  return [{ key: '/', href: '/', title: '首页' }, ...links]
+}
+
 function SiteNavigation({ links, newTab, currentPath = '/' }: NavigationProps) {
-  const items = [{ key: '/', href: '/', title: '首页' }, ...links]
+  const items = siteNavigationItems(links)
 
   function navigation(mobile: boolean) {
     return items.map(({ key, href, title }) => {
@@ -212,29 +217,87 @@ export function SiteAvatar({ src, size, className, onLoadingStatusChange }: Site
   )
 }
 
-interface SiteMemberMenuProps {
+interface MemberIdentityProps {
   name: string
   email: string
   avatarUrl: string | null
+}
+
+export function MemberIdentity({ name, email, avatarUrl }: MemberIdentityProps) {
+  return (
+    <>
+      <Avatar className="rounded-lg">
+        {avatarUrl && (
+          <AvatarImage className="rounded-lg object-cover" src={avatarUrl} referrerPolicy="no-referrer" alt="" />
+        )}
+        <AvatarFallback className="rounded-lg" aria-hidden="true">
+          <UserRound className="size-4" />
+        </AvatarFallback>
+      </Avatar>
+      <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+        <span className="truncate font-medium">{name}</span>
+        <span className="truncate text-xs">{email}</span>
+      </div>
+    </>
+  )
+}
+
+interface MemberMenuProps extends MemberIdentityProps {
   profileHref: string
-  label: string
   newTab?: boolean
-  triggerRef?: Ref<HTMLButtonElement>
   onCloseAutoFocus?: ComponentProps<typeof DropdownMenuContent>['onCloseAutoFocus']
   children?: ReactNode
 }
 
-export function SiteMemberMenu({
+export function MemberMenuContent({
   name,
   email,
   avatarUrl,
   profileHref,
-  label,
   newTab,
-  triggerRef,
-  onCloseAutoFocus,
   children,
-}: SiteMemberMenuProps) {
+  ...position
+}: MemberMenuProps & Pick<ComponentProps<typeof DropdownMenuContent>, 'side' | 'sideOffset' | 'alignOffset'>) {
+  return (
+    <DropdownMenuContent
+      align="end"
+      data-ui-theme="control"
+      className="w-60 max-w-[calc(100vw-1rem)] rounded-lg"
+      {...position}
+    >
+      <DropdownMenuGroup>
+        <DropdownMenuLabel className="p-0 font-normal">
+          <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+            <MemberIdentity name={name} email={email} avatarUrl={avatarUrl} />
+          </div>
+        </DropdownMenuLabel>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem asChild>
+          <a href={profileHref} {...(newTab && externalTab)}>
+            <BadgeCheck aria-hidden="true" />
+            修改个人信息
+          </a>
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      {children && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>{children}</DropdownMenuGroup>
+        </>
+      )}
+    </DropdownMenuContent>
+  )
+}
+
+interface SiteMemberMenuProps extends MemberMenuProps {
+  label: string
+  triggerRef?: Ref<HTMLButtonElement>
+}
+
+export function SiteMemberMenu({ label, triggerRef, ...member }: SiteMemberMenuProps) {
+  const { name, avatarUrl } = member
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -249,41 +312,11 @@ export function SiteMemberMenu({
           <span className="max-w-9 truncate @max-[20rem]/masthead:hidden @min-[35rem]/masthead:max-w-24">{name}</span>
           <ChevronDown
             aria-hidden="true"
-            className="size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none"
+            className="size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none @max-[16rem]/masthead:hidden"
           />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        alignOffset={-1}
-        sideOffset={9}
-        data-ui-theme="site"
-        className="w-52 max-w-[85vw] rounded-xl p-1.5 font-home shadow-sm"
-        onCloseAutoFocus={onCloseAutoFocus}
-      >
-        <DropdownMenuLabel className="flex items-center gap-2.5 px-2 py-2">
-          <SiteAvatar src={avatarUrl} />
-          <span className="grid min-w-0 gap-0.5">
-            <span className="truncate text-sm font-semibold">{name}</span>
-            <span className="truncate text-xs font-normal text-muted-foreground">{email}</span>
-          </span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator className="mx-1" />
-        <DropdownMenuGroup className="*:min-h-9 *:cursor-pointer *:gap-2.5 *:px-2.5 *:text-[13px] *:underline-offset-4 *:focus:bg-transparent *:data-highlighted:underline pointer-coarse:*:min-h-11">
-          <DropdownMenuItem asChild>
-            <ButtonLink
-              href={profileHref}
-              {...(newTab && externalTab)}
-              variant="ghost"
-              className="justify-start hover:bg-transparent"
-            >
-              <UserRound aria-hidden="true" />
-              个人资料
-            </ButtonLink>
-          </DropdownMenuItem>
-          {children}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
+      <MemberMenuContent {...member} alignOffset={-1} sideOffset={9} />
     </DropdownMenu>
   )
 }

@@ -1,6 +1,8 @@
 import { adminPagePath, listAdminNavigation } from '@9z/admin-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import { definePageController, joinCookieHeaders } from '@9z/gateway-shared'
+import { optionalFrontNavigation } from '@9z/home-shared'
+import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
 import { userCenter, userCenterUsersListPath } from '@9z/user-center-shared'
 import { verifyIdentity } from '../../clients/authorization-client.js'
 import { adminUserListSchema } from '../../models/user-profile.model.js'
@@ -26,9 +28,14 @@ export default definePageController(ctx => async ({ data, signal }) => {
       headers: { 'cache-control': ['no-store'] },
     }
   }
-  const [page = '1', ...extra] = data.rawQuery.page ?? []
-  if (extra.length || !/^[1-9]\d*$/u.test(page)) return { status: 400 }
-  const input = adminUserListSchema.safeParse({ userId: identity.userId, page: Number(page) })
+  const { page, limit } = data.rawQuery
+  for (const values of [page, limit])
+    if (values && (values.length !== 1 || !/^[1-9]\d*$/u.test(values[0]))) return { status: 400 }
+  const input = adminUserListSchema.safeParse({
+    userId: identity.userId,
+    page: page && Number(page[0]),
+    limit: limit && Number(limit[0]),
+  })
   if (!input.success) return { status: 400 }
   const result = await ctx.models.userProfile.listForAdmin(input.data, { caller: null, signal })
   if (!result) return { status: 403 }
@@ -40,10 +47,22 @@ export default definePageController(ctx => async ({ data, signal }) => {
     title: '用户列表 · 后台',
     target,
     async openStream() {
-      const navigation = await listAdminNavigation(ctx.micro, { signal })
+      const [navigation, frontNavigation] = await Promise.all([
+        listAdminNavigation(ctx.micro, { signal }),
+        optionalFrontNavigation(ctx.micro, { signal }),
+      ])
       return render({
         target,
-        input: { account, actorId: input.data.userId, list, navigation },
+        input: {
+          siteName: ctx.siteBrand.current.name,
+          sidebarOpen: readSidebarOpen(cookie),
+          account,
+          actorId: input.data.userId,
+          list,
+          limit: input.data.limit,
+          navigation,
+          frontNavigation,
+        },
         context: null,
         identifierPrefix: '0',
         signal,

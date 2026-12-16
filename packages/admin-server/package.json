@@ -11,7 +11,8 @@
     "dist/{controllers,http,models,services}/**/*.js",
     "dist/app.d.ts",
     "dist/index.d.ts",
-    "dist/views/{control-layout,control-navigation,control-shell,navigation-links,rsc-publication}.js",
+    "dist/views/{admin-pagination,control-layout,control-navigation,control-shell,navigation-links,rsc-publication}.js",
+    "dist/views/admin-pagination.d.ts",
     "dist/views/control-shell.d.ts",
     "dist/views/control-navigation.css",
     "dist/rsc",
@@ -28,6 +29,10 @@
     "./layout": {
       "types": "./dist/views/control-shell.d.ts",
       "default": "./dist/views/control-shell.js"
+    },
+    "./pagination": {
+      "types": "./dist/views/admin-pagination.d.ts",
+      "default": "./dist/views/admin-pagination.js"
     }
   },
   "scripts": {
@@ -66,7 +71,8 @@
     "react-dom": "19.3.1",
     "react-server-dom-webpack": "19.3.1",
     "webpack": "5.113.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@9z/configs-shared": "workspace:*"
   },
   "devDependencies": {
     "@ainess/config-center-server": "4.0.0",

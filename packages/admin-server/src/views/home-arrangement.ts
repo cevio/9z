@@ -1,27 +1,25 @@
 import type { HomeBlock, HomeContent, HomeLayout } from '@9z/home-shared/home-layout'
 
-type Service = Extract<HomeBlock, { kind: 'rsc' }>
+type Reference = Extract<HomeBlock, { kind: 'rsc' | 'site-intro' }>
 export type Leaf = HomeContent & { key: string }
 export type Column = { key: string; items: Leaf[] }
 export type Group = { kind: 'columns'; key: string; cols: Column[]; sizes: number[] }
-export type Row = Leaf | (Service & { key: string }) | Group
-export type Draft = { title: string; footer: string; blocks: Row[] }
+export type Row = Leaf | (Reference & { key: string }) | Group
+export type Draft = { blocks: Row[] }
 export type Drop = { id: string; edge: 'left' | 'right' | 'before' | 'after' | 'append' }
 export type Spot =
   | { row: Row; col?: undefined; list: Row[]; block: Row }
   | { row: Group; col: Column; list: Leaf[]; block?: Leaf }
 
 export function isContent(block: Row): block is Leaf {
-  return block.kind !== 'rsc' && block.kind !== 'columns'
+  return block.kind !== 'rsc' && block.kind !== 'site-intro' && block.kind !== 'columns'
 }
 
 // The initial tree must have identical keys during server rendering and hydration.
-export function readDraft({ title, footer, blocks }: HomeLayout): Draft {
+export function readDraft({ blocks }: HomeLayout): Draft {
   let id = 0
   const key = () => String(++id)
   return {
-    title,
-    footer,
     blocks: blocks.map(block => {
       if (block.kind !== 'columns') return { ...block, key: key() }
       return {
@@ -34,10 +32,8 @@ export function readDraft({ title, footer, blocks }: HomeLayout): Draft {
   }
 }
 
-export function writeDraft({ title, footer, blocks }: Draft, revision: number): HomeLayout {
+export function writeDraft({ blocks }: Draft, revision: number): HomeLayout {
   return {
-    title,
-    footer,
     revision,
     blocks: blocks.map(({ key, ...block }) => {
       if (block.kind !== 'columns') return block

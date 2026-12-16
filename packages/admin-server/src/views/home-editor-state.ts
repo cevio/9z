@@ -1,7 +1,8 @@
+import { introduction, onSiteSaved, type SiteInfo } from '@9z/home-shared/site'
 import {
   contributionKey,
   homeContentSchema,
-  homeLayoutSchema,
+  homeSections,
   savedHomeSchema,
   type HomeBlock,
   type HomeContent,
@@ -21,10 +22,7 @@ import {
   type Row,
 } from './home-arrangement.js'
 
-export type Editable =
-  | Leaf
-  | { kind: 'title'; text: string; key: 'title' }
-  | { kind: 'footer'; text: string; key: 'footer' }
+export type Editable = Leaf
 type Session = { block: Editable; before: Draft; adding?: boolean }
 type NewBlock = Exclude<HomeBlock, { kind: 'columns' }>
 
@@ -33,9 +31,8 @@ export const contentNames = {
   paragraph: '段落',
   image: '图片',
   link: '链接',
-  title: '站点名称',
-  footer: '页脚',
   columns: '分栏',
+  'site-intro': '站点介绍',
 }
 
 export const tools: HomeContent[] = [
@@ -46,17 +43,23 @@ export const tools: HomeContent[] = [
 ]
 
 function check({ key, ...data }: Editable) {
-  const parsed =
-    data.kind === 'title' || data.kind === 'footer'
-      ? homeLayoutSchema.shape[data.kind].safeParse(data.text)
-      : homeContentSchema.safeParse(data)
+  const parsed = homeContentSchema.safeParse(data)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     return { field: issue.path[0] ?? 'text', message: issue.message }
   }
 }
 
-export function useHomeEditor(layout: HomeLayout, contributions: HomeContribution[], savePath: string) {
+export function useHomeEditor(
+  layout: HomeLayout,
+  contributions: HomeContribution[],
+  savePath: string,
+  initialSite: SiteInfo,
+  settingsPath: string,
+) {
+  const [site, setSite] = useState(initialSite)
+  useEffect(() => onSiteSaved(setSite), [])
+  const info = introduction(site)
   const [draft, setDraft] = useState(() => readDraft(layout))
   const [saved, setSaved] = useState(() => writeDraft(draft, layout.revision))
   const [session, setSession] = useState<Session>()
@@ -67,7 +70,13 @@ export function useHomeEditor(layout: HomeLayout, contributions: HomeContributio
   useEffect(() => () => pending.current?.abort(), [])
 
   const rows = draft.blocks
+  const hasIntroduction = rows.some(row => row.kind === 'site-intro')
+  const settingsLink = { href: settingsPath, target: '_blank', rel: 'noopener noreferrer' }
   const catalog = useMemo(() => new Map(contributions.map(entry => [contributionKey(entry), entry])), [contributions])
+  const visible = (row: HomeBlock | Row) =>
+    row.kind === 'site-intro' ? !!info : row.kind !== 'rsc' || catalog.has(contributionKey(row))
+  const firstSection = homeSections(rows.filter(visible))[0]
+  const lead = new Set(firstSection?.[0].kind === 'heading' ? firstSection : [])
   const nameOf = (block: Row | HomeContent) =>
     block.kind === 'rsc' ? (catalog.get(contributionKey(block))?.title ?? block.id) : contentNames[block.kind]
   const invalid = session && check(session.block)
@@ -91,6 +100,13 @@ export function useHomeEditor(layout: HomeLayout, contributions: HomeContributio
   function add(tool: NewBlock, colID?: string) {
     const block = { ...tool, key: crypto.randomUUID() }
     setPicker(false)
+    if (block.kind === 'site-intro') {
+      change([block, ...rows])
+      requestAnimationFrame(() =>
+        document.querySelector('[data-kind="site-intro"]')?.scrollIntoView({ block: 'nearest' }),
+      )
+      return
+    }
     if (isContent(block)) setSession({ block, before: draft, adding: true })
     change(colID && isContent(block) ? addInside(rows, colID, block) : [...rows, block])
   }
@@ -103,8 +119,7 @@ export function useHomeEditor(layout: HomeLayout, contributions: HomeContributio
   function updateBlock(block: Editable) {
     if (!session) return
     setSession({ ...session, block })
-    if (block.kind === 'title' || block.kind === 'footer') setDraft({ ...draft, [block.kind]: block.text })
-    else change(replace(rows, block.key, [block]))
+    change(replace(rows, block.key, [block]))
   }
   async function save() {
     const request = new AbortController()
@@ -136,6 +151,14 @@ export function useHomeEditor(layout: HomeLayout, contributions: HomeContributio
   return {
     draft,
     rows,
+    site,
+    info,
+    visible,
+    lead,
+    first: firstSection?.[0],
+    hasIntroduction,
+    settingsLink,
+    payload,
     catalog,
     nameOf,
     begin,

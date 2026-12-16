@@ -18,10 +18,10 @@ const id = 1
 
 async function readHomeLayout(manager: EntityManager): Promise<HomeLayout> {
   const row = await manager.getRepository(layoutEntity).findOneBy({ id })
-  return row ? { revision: row.revision, ...row.content } : { revision: 0, title: '个人网站', footer: '', blocks: [] }
+  return row ? { revision: row.revision, blocks: row.content.blocks } : { revision: 0, blocks: [] }
 }
 
-export async function readHomePage(manager: EntityManager): Promise<HomePageData> {
+export async function readHomePage(manager: EntityManager): Promise<Omit<HomePageData, 'site'>> {
   const navigation = await readPublications(manager)
   const layout = await readHomeLayout(manager)
   const published = new Map(homeContributions(navigation).map(entry => [contributionKey(entry), entry.rsc]))
@@ -33,7 +33,7 @@ export async function readHomePage(manager: EntityManager): Promise<HomePageData
       if (target) blocks.push({ kind: 'rsc', namespace: block.namespace, target })
     }
   }
-  return { title: layout.title, footer: layout.footer, links: homeLinks(navigation), blocks }
+  return { links: homeLinks(navigation), blocks }
 }
 
 async function saveLayout(manager: EntityManager, input: HomeLayout, signal?: AbortSignal): Promise<HomeSaveResult> {

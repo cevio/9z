@@ -30,7 +30,7 @@ import {
   scopedPageMethod,
   splitScopedPagePath,
 } from '../dist/index.js'
-import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath } from '../dist/paths.js'
+import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath, splitRequestTarget } from '../dist/paths.js'
 import type { HomRequest, ViewRequestInput } from '../dist/index.js'
 
 const request: ViewRequestInput = {
@@ -51,6 +51,14 @@ test('Gateway URL helpers use the declared prefixes without changing the service
   assert.equal(normalizeGatewayViewPath('/auth-center/start/'), '/auth-center/start')
   assert.equal(normalizeGatewayViewPath('/~/auth-center/start/'), '/~/auth-center/start')
   assert.equal(normalizeGatewayViewPath('/'), '/')
+})
+
+test('request targets preserve raw paths, question marks in values and repeated fields', () => {
+  const { path, params } = splitRequestTarget('/blog/a%2fb//c?q=why?&q=%3F&page=3')
+  assert.equal(path, '/blog/a%2fb//c')
+  assert.deepEqual(params.getAll('q'), ['why?', '?'])
+  assert.equal(params.get('page'), '3')
+  assert.equal(splitRequestTarget('/blog/home').params.size, 0)
 })
 
 test('same-origin checks allow headerless clients and require unambiguous browser metadata', () => {

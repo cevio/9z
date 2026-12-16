@@ -19,14 +19,16 @@ export function FormPage({ children, className }: { children?: ReactNode; classN
 
 export function FormPageHeader({
   icon: Icon = SiteIcon,
+  siteName,
   title,
   children,
   ...heading
-}: ComponentProps<'h1'> & { icon?: LucideIcon; title: string }) {
+}: ComponentProps<'h1'> & { icon?: LucideIcon; title: string; siteName?: string }) {
   return (
     <div data-slot="form-page-header" className="flex flex-col items-center gap-2 text-center">
-      <div className="flex size-8 items-center justify-center" aria-hidden="true">
-        <Icon className="size-6" />
+      <div className="flex min-h-8 max-w-full items-center justify-center gap-2">
+        <Icon aria-hidden="true" className="size-6 shrink-0" />
+        {siteName && <span className="truncate text-base font-semibold tracking-tight">{siteName}</span>}
       </div>
       <h1 className="m-0 text-xl font-bold" {...heading}>
         {title}

@@ -96,6 +96,10 @@
       "types": "./dist/components/sidebar.d.ts",
       "default": "./dist/components/sidebar.js"
     },
+    "./sidebar-cookie": {
+      "types": "./dist/components/sidebar-cookie.d.ts",
+      "default": "./dist/components/sidebar-cookie.js"
+    },
     "./site-header": {
       "types": "./dist/components/site-header.d.ts",
       "default": "./dist/components/site-header.js"
@@ -161,6 +165,10 @@
     "./responsive-columns": {
       "types": "./dist/components/responsive-columns.d.ts",
       "default": "./dist/components/responsive-columns.js"
+    },
+    "./popover": {
+      "types": "./dist/components/popover.d.ts",
+      "default": "./dist/components/popover.js"
     }
   },
   "scripts": {

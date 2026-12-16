@@ -64,4 +64,4 @@ await build({
   ],
 })
 
-await buildTailwind({ root, input: 'src/views/tailwind.css', output: 'dist/browser/home.css' })
+await buildTailwind({ root, input: 'src/views/tailwind.css', output: 'dist/views/home.css' })

@@ -18,6 +18,7 @@ import Frame from 'lucide-react/icons/frame'
 import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import LayoutGrid from 'lucide-react/icons/layout-grid'
 import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
+import Settings from 'lucide-react/icons/settings'
 import Users from 'lucide-react/icons/users'
 import type { NavigationEntry } from './navigation-links.js'
 
@@ -29,6 +30,7 @@ const navigationIcons = new Map([
   ['gamepad-2', Gamepad2],
   ['layout-grid', LayoutGrid],
   ['users', Users],
+  ['settings', Settings],
 ])
 
 interface ControlNavigationProps {

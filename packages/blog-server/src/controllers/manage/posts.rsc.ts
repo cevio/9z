@@ -4,17 +4,17 @@ import { BlogError } from '../../models/operations.js'
 
 async function results({ models: { blogPosts }, call }: ManagementRequest, filters: Record<string, string | number>) {
   const { mode, ...values } = filters
-  const { list, search, archiveList } = blogPosts
+  const { listPage, search, archiveList } = blogPosts
   switch (mode) {
     case 'search': {
       const { q, ...fields } = values
       const input = search.inputSchema.parse({ ...fields, query: q })
-      return { ...(await search(input, call)), nextCursor: null, months: [] }
+      return { ...(await search(input, call)), months: [] }
     }
     case 'archive':
       return archiveList(archiveList.inputSchema.parse(values), call)
     case undefined:
-      return { ...(await list(list.inputSchema.parse(values), call)), months: [] }
+      return { ...(await listPage(listPage.inputSchema.parse(values), call)), months: [] }
     default:
       throw new BlogError('invalid')
   }
@@ -29,6 +29,7 @@ async function load(request: ManagementRequest) {
     'startMonth',
     'endYear',
     'endMonth',
+    'page',
     'limit',
     'monthLimit',
   ])

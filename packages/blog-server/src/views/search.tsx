@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { blogApi, postPath } from '../protocol/routes.js'
 
 type Result = { id: string; slug: string; title: string; summary: string | null }
-export function BlogSearch({ dark }: { dark: boolean }) {
+export function BlogSearch() {
   const [open, setOpen] = useState(false)
   const [request, setRequest] = useState({ query: '' })
   const [items, setItems] = useState<Result[]>([])
@@ -22,7 +22,11 @@ export function BlogSearch({ dark }: { dark: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      if (
+        !document.querySelector('[role=alertdialog]') &&
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'k'
+      ) {
         event.preventDefault()
         trigger.current?.click()
       }
@@ -67,8 +71,17 @@ export function BlogSearch({ dark }: { dark: boolean }) {
   return (
     <Dialog open={open} onOpenChange={value => (value ? setOpen(true) : close())}>
       <DialogTrigger asChild>
-        <Button ref={trigger} aria-label="搜索" variant="ghost" size="icon-lg" title="搜索 (Ctrl/⌘ K)">
+        <Button
+          ref={trigger}
+          aria-label="搜索文章"
+          variant="ghost"
+          size="sm"
+          className="h-11 gap-2 text-muted-foreground hover:bg-transparent has-[>svg]:px-0"
+          title="搜索 (Ctrl/⌘ K)"
+        >
           <Search />
+          <span className="hidden sm:inline">搜索</span>
+          <kbd className="ml-1 hidden rounded border px-1.5 py-0.5 font-home text-xs sm:inline">⌘ K</kbd>
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -78,7 +91,7 @@ export function BlogSearch({ dark }: { dark: boolean }) {
           event.preventDefault()
           input.current?.focus()
         }}
-        className={dark ? 'dark box-border sm:max-w-[680px]' : 'box-border sm:max-w-[680px]'}
+        className="box-border gap-4 font-home sm:max-w-[35rem]"
       >
         <DialogTitle>搜索文章</DialogTitle>
         <Input
@@ -127,7 +140,7 @@ export function BlogSearch({ dark }: { dark: boolean }) {
               onClick={close}
               key={post.id}
               aria-current={i === index}
-              className="flex flex-col gap-1 rounded-lg p-3 text-inherit no-underline hover:bg-muted aria-current:bg-muted"
+              className="flex flex-col gap-1 rounded-md px-3 py-2.5 wrap-anywhere text-inherit no-underline hover:bg-muted aria-[current=true]:bg-muted"
             >
               <strong>{post.title}</strong>
               <span className="line-clamp-2 text-muted-foreground">{post.summary}</span>

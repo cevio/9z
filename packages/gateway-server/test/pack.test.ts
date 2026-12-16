@@ -73,12 +73,15 @@ test('Gateway tarball contains only its published RSC home build', async t => {
   assert.ok(!files.includes('package/dist/views/site-layouts.js'))
   assert.ok(files.includes('package/dist/browser/entry.js'))
   assert.ok(files.includes('package/dist/browser/runtime.js'))
-  assert.ok(files.includes('package/dist/browser/home.css'))
+  assert.ok(!files.includes('package/dist/browser/home.css'))
   assert.ok(files.includes('package/dist/home-publication.json'))
   assert.ok(!files.includes('package/dist/rsc-mounts.json'))
   const rscFiles = files.filter(file => file.startsWith('package/dist/rsc/'))
   const home = `package/dist/${publication.directory}/`
   assert.ok(rscFiles.includes(`${home}rsc-manifest.json`))
+  const manifest = JSON.parse(readFileSync(join(dist, publication.directory, 'rsc-manifest.json'), 'utf8'))
+  assert.ok(manifest.styles.length > 0)
+  for (const style of manifest.styles) assert.ok(rscFiles.includes(home + style))
   assert.ok(rscFiles.includes(`${home}server.mjs`))
   assert.deepEqual(
     rscFiles.filter(file => !file.startsWith(home)),

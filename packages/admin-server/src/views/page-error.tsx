@@ -1,3 +1,4 @@
+import { pageTitle, type SiteBrand } from '@9z/home-shared/site'
 import { Card, CardContent } from '@9z/ui-shared/card'
 import PageErrorActions from './page-error-actions.js'
 
@@ -12,14 +13,14 @@ const copyByStatus: Readonly<Partial<Record<number, readonly [heading: string, d
   504: ['页面响应超时', '等待服务器响应的时间过长，请稍后再试。'],
 }
 
-export default function PageError({ input: { status } }: { input: { status: number } }) {
+export default function PageError({ input: { status, brand } }: { input: { status: number; brand: SiteBrand } }) {
   const canRetry = status >= 500
   const [heading, description] = copyByStatus[status] ?? (canRetry ? serverError : badRequest)
 
   // Flight delivers these siblings to the Gateway renderer as arrays, including static JSX.
   return (
     <>
-      <title key="title">{`${status} ${heading} · 个人网站`}</title>
+      <title key="title">{pageTitle(brand, `${status} ${heading}`)}</title>
       <main
         key="main"
         data-page-error={status}

@@ -3,6 +3,9 @@
 // Layout and sidebar menus adapted from the shadcn/ui sidebar-07 block.
 import { AuthorizationScene, authCenter, authLogoutOperation } from '@9z/auth-center-shared/scene'
 import { gatewayHomPath, normalizeGatewayViewPath } from '@9z/gateway-shared/paths'
+import type { HomePageData } from '@9z/home-shared'
+import { onSiteSaved } from '@9z/home-shared/site'
+import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
 import { Alert, AlertDescription } from '@9z/ui-shared/alert'
 import {
   AlertDialog,
@@ -14,7 +17,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@9z/ui-shared/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@9z/ui-shared/avatar'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -29,7 +31,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@9z/ui-shared/dropdown-menu'
 import { Separator } from '@9z/ui-shared/separator'
@@ -47,14 +48,15 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@9z/ui-shared/sidebar'
+import { MemberIdentity, MemberMenuContent, siteNavigationItems } from '@9z/ui-shared/site-header'
 import { SiteIcon } from '@9z/ui-shared/site-icon'
 import { userCenterPagePath } from '@9z/user-center-shared'
 import type { UserAccount } from '@9z/user-center-shared/users'
-import BadgeCheck from 'lucide-react/icons/badge-check'
+import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
 import ChevronsUpDown from 'lucide-react/icons/chevrons-up-down'
+import Link2 from 'lucide-react/icons/link-2'
 import LogOut from 'lucide-react/icons/log-out'
-import UserRound from 'lucide-react/icons/user-round'
-import { type ComponentProps, type ReactNode, useRef, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import './control-navigation.css'
 import ControlNavigation, { overviewLabel } from './control-navigation.js'
 import type { NavigationEntry } from './navigation-links.js'
@@ -65,27 +67,33 @@ const logoutQuery = new URLSearchParams({ scene: AuthorizationScene.Web })
 const logoutPath = `${gatewayHomPath(authCenter, authLogoutOperation)}?${logoutQuery}`
 
 interface ControlLayoutProps {
+  siteName: string
+  siteLinks: HomePageData['links']
   overview: string
   account: UserAccount
   navigation: NavigationEntry[]
   activePath: string
   title?: string
+  sidebarOpen: boolean
+  secondary?: ReactNode
   children?: ReactNode
 }
 
-function SiteMenu({ overview }: { overview: string }) {
+function SiteMenu({ siteLinks, siteName: initialName }: Pick<ControlLayoutProps, 'siteName' | 'siteLinks'>) {
   const { isMobile } = useSidebar()
+  const [siteName, setSiteName] = useState(initialName)
+  useEffect(() => onSiteSaved(site => setSiteName(site.name)), [])
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" className={openMenu} aria-label="个人网站">
+            <SidebarMenuButton size="lg" className={openMenu} aria-label={siteName}>
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                 <SiteIcon className="size-4" aria-hidden="true" />
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">个人网站</span>
+                <span className="truncate font-medium">{siteName}</span>
                 <span className="truncate text-xs">控制台</span>
               </div>
               <ChevronsUpDown className="ml-auto" aria-hidden="true" />
@@ -100,14 +108,21 @@ function SiteMenu({ overview }: { overview: string }) {
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="text-xs text-muted-foreground">站点</DropdownMenuLabel>
-              <DropdownMenuItem asChild className="gap-2 p-2">
-                <a href={overview}>
-                  <div className="flex size-6 items-center justify-center rounded-md border border-solid border-border">
-                    <SiteIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                  </div>
-                  个人网站
-                </a>
-              </DropdownMenuItem>
+              {siteNavigationItems(siteLinks).map(({ key, title, href }) => (
+                <DropdownMenuItem key={key} asChild className="gap-2 p-2">
+                  <a href={href} target="_blank" rel="noopener noreferrer" title={title}>
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-solid border-border">
+                      {href === '/' ? (
+                        <SiteIcon className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Link2 className="size-3.5" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </a>
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -116,26 +131,13 @@ function SiteMenu({ overview }: { overview: string }) {
   )
 }
 
-function AccountIdentity({ email, nick_name, avatar_url }: UserAccount) {
-  const name = nick_name ?? email.split('@', 1)[0]
-  return (
-    <>
-      <Avatar className="rounded-lg">
-        {avatar_url && <AvatarImage className="rounded-lg" src={avatar_url} alt="" />}
-        <AvatarFallback className="rounded-lg" aria-hidden="true">
-          <UserRound className="size-4" />
-        </AvatarFallback>
-      </Avatar>
-      <div className="grid flex-1 text-left text-sm leading-tight">
-        <span className="truncate font-medium">{name}</span>
-        <span className="truncate text-xs">{email}</span>
-      </div>
-    </>
-  )
-}
-
 function AccountMenu({ account }: { account: UserAccount }) {
   const { isMobile } = useSidebar()
+  const identity = {
+    name: account.nick_name ?? account.email.split('@', 1)[0],
+    email: account.email,
+    avatarUrl: account.avatar_url,
+  }
   const accountTrigger = useRef<HTMLButtonElement>(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
@@ -167,44 +169,23 @@ function AccountMenu({ account }: { account: UserAccount }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton ref={accountTrigger} size="lg" className={openMenu} aria-label="账户菜单">
-              <AccountIdentity {...account} />
+              <MemberIdentity {...identity} />
               <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
+          <MemberMenuContent
+            {...identity}
+            profileHref={profilePath}
             side={isMobile ? 'bottom' : 'right'}
-            align="end"
-            sideOffset={4}
-            data-ui-theme="control"
             onCloseAutoFocus={event => {
               if (confirmLogout) event.preventDefault()
             }}
           >
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                  <AccountIdentity {...account} />
-                </div>
-              </DropdownMenuLabel>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem asChild>
-                <a href={profilePath}>
-                  <BadgeCheck aria-hidden="true" />
-                  修改个人信息
-                </a>
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem aria-haspopup="dialog" onSelect={openConfirmation}>
-                <LogOut aria-hidden="true" />
-                退出登录
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
+            <DropdownMenuItem aria-haspopup="dialog" onSelect={openConfirmation}>
+              <LogOut aria-hidden="true" />
+              退出登录
+            </DropdownMenuItem>
+          </MemberMenuContent>
         </DropdownMenu>
         <AlertDialog
           open={confirmLogout}
@@ -250,13 +231,15 @@ function AccountMenu({ account }: { account: UserAccount }) {
 
 function AppSidebar({
   overview,
+  siteName,
+  siteLinks,
   account,
   ...navigation
-}: ComponentProps<typeof ControlNavigation> & { account: UserAccount }) {
+}: ComponentProps<typeof ControlNavigation> & Pick<ControlLayoutProps, 'account' | 'siteName' | 'siteLinks'>) {
   return (
     <Sidebar collapsible="icon" aria-label="控制台导航" data-ui-theme="control">
       <SidebarHeader>
-        <SiteMenu overview={overview} />
+        <SiteMenu key={siteName} siteName={siteName} siteLinks={siteLinks} />
       </SidebarHeader>
       <SidebarContent>
         <ControlNavigation overview={overview} {...navigation} />
@@ -269,7 +252,25 @@ function AppSidebar({
   )
 }
 
-export function ControlLayout({ overview, account, navigation, activePath, title, children }: ControlLayoutProps) {
+// shadcn owns toggles after mount. Only the initial value is needed from the cookie.
+const noSubscription = () => () => {}
+const browserSidebarOpen = () => readSidebarOpen(document.cookie)
+
+export function ControlLayout({
+  overview,
+  siteName,
+  siteLinks,
+  account,
+  navigation,
+  activePath,
+  title,
+  sidebarOpen,
+  secondary,
+  children,
+}: ControlLayoutProps) {
+  // Hydrate with the server value. A new Flight may predate a click on the previous page.
+  const initialOpen = useSyncExternalStore(noSubscription, browserSidebarOpen, () => sidebarOpen)
+
   const overviewCurrent = activePath === overview
   const matchesPath = (href: string) => normalizeGatewayViewPath(href) === activePath
   const activeEntry = overviewCurrent
@@ -281,8 +282,15 @@ export function ControlLayout({ overview, account, navigation, activePath, title
   const activeLink = activeGroup ? activeGroup.children.find(link => matchesPath(link.href)) : activeEntry
 
   return (
-    <SidebarProvider data-site-layout="control" data-ui-theme="control" className="font-sans text-foreground">
+    <SidebarProvider
+      defaultOpen={initialOpen}
+      data-site-layout="control"
+      data-ui-theme="control"
+      className="font-sans text-foreground"
+    >
       <AppSidebar
+        siteName={siteName}
+        siteLinks={siteLinks}
         overview={overview}
         account={account}
         items={navigation}
@@ -290,6 +298,7 @@ export function ControlLayout({ overview, account, navigation, activePath, title
         activeId={activeLink?.id}
         activeGroupId={activeGroup?.id}
       />
+      {secondary}
       <SidebarInset aria-labelledby="control-page">
         <h1 className="sr-only">控制台</h1>
         <header className="flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">

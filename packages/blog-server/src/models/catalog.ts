@@ -1,7 +1,7 @@
 import type { EntityManager, EntitySchema, FindOptionsWhere, DeepPartial } from 'typeorm'
 import type { z } from 'zod'
 import { byId, managementList } from '../protocol/inputs.js'
-import { existing, manage, BlogError, paginate } from './operations.js'
+import { existing, manage, BlogError, managementRows } from './operations.js'
 
 export function catalog<Row extends { id: string }, S extends z.ZodObject, U extends z.ZodType<{ id: string }>>(
   entity: EntitySchema<Row>,
@@ -14,7 +14,9 @@ export function catalog<Row extends { id: string }, S extends z.ZodObject, U ext
     return existing(await db.getRepository(entity).findOneBy(byKey(id)))
   }
   return {
-    list: manage(managementList, (db, input) => paginate(db.createQueryBuilder(entity, 'item'), input, sort, 'ASC')),
+    list: manage(managementList, (db, input) =>
+      managementRows(db.createQueryBuilder(entity, 'item'), input, sort, 'ASC'),
+    ),
     read: manage(byId, read),
     create: manage(schema, async (db, input) => db.getRepository(entity).save({ ...input } as DeepPartial<Row>)),
     update: manage(update, async (db, input) => {

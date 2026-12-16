@@ -21,6 +21,7 @@ import ShieldCheck from 'lucide-react/icons/shield-check'
 import UserRound from 'lucide-react/icons/user-round'
 import { useRef } from 'react'
 import type { AdminUserList } from '../models/user-profile.model.js'
+import './admin-users-utilities.css'
 import AdminUserScopes from './admin-user-scopes.js'
 import { StatusAction, StatusLabel, useAdminUserStatus } from './admin-user-status.js'
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@9z/ui-shared/select'
-import { useState, type ComponentProps } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 
 export const commentOrders = { desc: '最新在前', asc: '最早在前' }
 export const positions = { null: '不展示', navigation: '导航', sidebar: '侧栏', both: '导航和侧栏' }
@@ -17,6 +17,7 @@ type Props = Pick<
   id?: string
   label?: string
   emptyLabel?: string
+  display?: (value: string, label: string) => ReactNode
   size?: ComponentProps<typeof SelectTrigger>['size']
   className?: string
   options: Record<string, string>
@@ -29,6 +30,7 @@ export function BlogSelect({
   size,
   options,
   emptyLabel,
+  display,
   value,
   defaultValue,
   onValueChange,
@@ -48,7 +50,9 @@ export function BlogSelect({
         }}
       >
         <SelectTrigger id={id} size={size} className={className} aria-label={label}>
-          <SelectValue placeholder={emptyLabel}>{options[selected]}</SelectValue>
+          <SelectValue placeholder={emptyLabel && display ? display('', emptyLabel) : emptyLabel}>
+            {display && selected ? display(selected, options[selected]) : options[selected]}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent container={container}>
           <SelectGroup>

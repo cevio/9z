@@ -12,7 +12,6 @@
     "dist/views/{home-publication,layout,rsc-host}.js",
     "dist/app.d.ts",
     "dist/browser/*.js",
-    "dist/browser/home.css",
     "dist/rsc",
     "dist/home-publication.json"
   ],

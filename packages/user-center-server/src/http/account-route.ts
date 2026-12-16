@@ -16,7 +16,7 @@ import { AuthorizationCallError, authorizationClient } from '../clients/authoriz
 import { AccountError } from '../models/account.model.js'
 import { userCenter, type UserCenterPage } from '@9z/user-center-shared'
 
-type AccountCall = ModelCall<null> & { signal: AbortSignal }
+export type AccountCall = ModelCall<null> & { signal: AbortSignal }
 type SubmitForm = (ctx: Context, request: HomRequest, call: AccountCall) => Promise<Uint8Array>
 
 export function respond(status: number, body: JsonValue, headers?: FieldValues) {
@@ -57,7 +57,7 @@ export function accountManagement(
   )
 }
 
-function accountHOM(
+export function accountHOM(
   path: string,
   method: 'POST' | 'PATCH' | readonly ['GET', 'PATCH'],
   handle: SubmitForm,

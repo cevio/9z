@@ -30,7 +30,31 @@ Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `retu
 
 Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本地 HTTP 的处理取决于浏览器。
 
-密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。
+密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。重置密码保留通行密钥，设备丢失时可在个人信息页单独移除对应密钥。
+
+## 通行密钥
+
+在「个人信息 → 通行密钥」添加、重命名和移除密钥。一个账号可保存多把密钥。用户中心用本地 AAGUID 名称表提供初始名称，无法识别时使用简短编号。名称只供辨认，可双击或从菜单修改。移除后该密钥的所有同步副本均无法再登录本站，其他密钥和已登录的会话继续有效。移除本站的绑定不会删除设备或密码管理器上的记录。
+
+站点使用 `user-center.config.yaml` 中的 `passkey.origin`。本机使用 `http://localhost:3000`，部署时填写与浏览器地址栏一致的 HTTPS 来源，包含非默认端口，不含路径或末尾斜线。RP ID 取来源的主机名。未配置时隐藏入口，原有邮箱密码流程可独立使用。更改配置后重启用户中心。
+
+用户中心根据页面请求的 `Host` 与配置来源的主机名和端口决定是否在首屏展示通行密钥。登录页的两种登录方式由 SSR 输出。浏览器接管后检查 WebAuthn 支持情况，设备不支持时仍可用密码登录。操作接口独立检查完整 `Origin` 和同源请求信息。
+
+个人信息页在授权中心确认 Web 会话后，由页面 Controller 并行读取账号、资料、导航和当前账号在该 RP 下的密钥摘要。RSC 仅传递管理用 ID、名称、同步能力、外接密钥标志、添加时间和上次登录时间。SSR 输出两个标签页及列表或空状态，默认展示基本资料。切换标签不另发列表请求。密钥变更按成功响应更新当前列表，重新进入页面时由服务端读取。
+
+下列操作均用 POST 请求 `/-/user-center/passkeys/{操作}`，来源必须与配置一致。除登录外均需有效的 Web 会话和 `expectedUserId`。服务端从会话确定当前账号，页面账号与会话不符时返回 409。
+
+| 操作 | 请求与结果 |
+| --- | --- |
+| `register` | 获取创建选项，再提交设备返回的凭据。成功返回 `key` 摘要。 |
+| `rename` | 提交 `id` 和 `name`。名称去除首尾空白后长度为 1 到 80。 |
+| `remove` | 提交 `id`，仅移除当前账号在本站的指定密钥。 |
+| `verify` | 提交当前 `password`，或使用已绑定的通行密钥完成验证。成功仅更新当前会话的验证时间记录。 |
+| `login` | 两次请求都携带授权中心签发的 `loginChallenge` 和对应的流程 Cookie。成功交由原有 Web 授权流程设置 Cookie 并返回 `redirectTo`。 |
+
+注册、通行密钥验证和登录均先请求 `options`，再在原请求中增加 `challenge` 和 `response`。挑战按来源、用途和会话或登录流程隔离，Redis 中限时保存且只能消费一次。服务端要求设备完成用户验证。登录使用可发现凭据，无需预填邮箱。用户中心校验凭据和账号状态后向授权中心提交身份。密码登录接口保持原有协议。
+
+添加和移除需要最近 5 分钟内的登录或再次验证。返回 403 和 `PASSKEY_VERIFICATION_REQUIRED` 时，页面先调用 `verify` 再继续原操作。设备取消验证时可以重试，登录页仍可使用密码。用户中心的 `user_passkeys` 表保存公钥、凭据标识、签名计数和设备属性，私钥由验证器管理。
 
 ## 微服务查询
 
@@ -76,6 +100,8 @@ synchronize: true
 
 ```yaml
 # user-center.config.yaml
+passkey:
+  origin: "http://localhost:3000"
 verification:
   secret: replace-with-a-random-secret-at-least-32-characters
 smtp:
@@ -97,7 +123,7 @@ smtp:
 
 从工作区根目录执行 `pnpm build` 后，各服务通过自己的 `dist/rsc-publication.json` 加载包内构建并按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 提供产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
-`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Home、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。本机安装 Google Chrome 时，还会验证注册期间后退、必填昵称、登录返回个人信息、编辑保存和窄屏导航。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Home、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。本机安装 Google Chrome 时，还会验证注册期间后退、必填昵称、登录返回个人信息、编辑保存和窄屏导航，检查首屏 HTML 与导航 Flight 中的通行密钥摘要，并通过虚拟验证器覆盖多密钥绑定、两种再次验证、登录回跳与密钥移除。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
 
 ## MCP OAuth
 

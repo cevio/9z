@@ -18,6 +18,7 @@ import {
 import { Separator } from '@9z/ui-shared/separator'
 import { SiteAvatar, SitePageHeader } from '@9z/ui-shared/site-header'
 import { Spinner } from '@9z/ui-shared/spinner'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@9z/ui-shared/tabs'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@9z/ui-shared/tooltip'
 import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
 import Camera from 'lucide-react/icons/camera'
@@ -25,11 +26,14 @@ import Check from 'lucide-react/icons/check'
 import Globe from 'lucide-react/icons/globe'
 import ImageIcon from 'lucide-react/icons/image'
 import Link2 from 'lucide-react/icons/link-2'
+import UserRound from 'lucide-react/icons/user-round'
+import KeyRound from 'lucide-react/icons/key-round'
 import X from 'lucide-react/icons/x'
 import { type ChangeEvent, type FormEvent, useRef, useState } from 'react'
 import type { EditableProfile, ProfilePageData } from '../http/account-page.js'
 import { profileLimits } from '../protocol/account-rules.js'
 import { useAccountRequest } from './account-request.js'
+import { PasskeyPanel } from './passkey-panel.js'
 import './account-utilities.css'
 
 type FieldName = Exclude<keyof EditableProfile, 'userId'>
@@ -63,8 +67,9 @@ function Website({ address }: { address: string }) {
 }
 
 export default function ProfilePage({ data }: { data: ProfilePageData }) {
-  const { title, links, account, profile } = data
+  const { title, links, account, profile, passkeys } = data
   const request = useAccountRequest('profile')
+  const [tab, setTab] = useState('basic')
   const avatarInput = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<ProfileFields>(() => ({
     nick_name: profile.nick_name ?? '',
@@ -217,122 +222,162 @@ export default function ProfilePage({ data }: { data: ProfilePageData }) {
           tabIndex={-1}
           className="min-w-0 pt-5 pb-10 sm:pt-10 lg:pt-14 sm:[@media(max-height:810px)]:pt-6!"
         >
-          <h1 id="profile-title" className="m-0 text-[1.5rem] leading-9 font-semibold tracking-tight sm:text-[1.65rem]">
-            个人信息
-          </h1>
-          <Separator className="mt-5 mb-6 md:mb-9" />
-          <div className="grid min-w-0 grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-14 lg:gap-24">
-            <section
-              aria-label="资料预览"
-              className="flex min-w-0 items-center gap-5 md:flex-col md:items-start md:gap-0"
-            >
-              <div className="relative flex w-fit shrink-0">
-                <SiteAvatar
-                  src={picture}
-                  className="size-16 md:size-24"
-                  onLoadingStatusChange={status => setFailed(status === 'error')}
-                />
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        aria-label="更换头像"
-                        variant="outline"
-                        size="icon-sm"
-                        className="absolute -right-1 -bottom-1 rounded-full bg-background shadow-xs md:right-0 md:bottom-0"
-                        onClick={() => avatarInput.current?.focus()}
-                      >
-                        <Camera aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent data-ui-theme="site">更换头像</TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              <div className="min-w-0 max-w-full md:mt-5">
-                <h2 className="m-0 wrap-anywhere text-lg leading-snug font-semibold tracking-tight md:text-[23px]">
-                  {draft.nick_name.trim() || '未填写昵称'}
-                </h2>
-                <p className="m-0 mt-1 wrap-anywhere text-[13px] leading-5 text-muted-foreground md:text-sm">
-                  {account.email}
-                </p>
-              </div>
-              <div className="hidden min-w-0 max-w-full flex-col items-start gap-3 pt-5 md:flex">
-                {draft.bio.trim() && (
-                  <p className="m-0 line-clamp-6 text-sm leading-6 whitespace-pre-line text-foreground/75 wrap-anywhere">
-                    {draft.bio.trim()}
-                  </p>
-                )}
-                <Website address={draft.website_url} />
-              </div>
-            </section>
-            <form
-              className="min-w-0"
-              method="post"
-              aria-labelledby="profile-title"
-              aria-busy={saving}
-              noValidate
-              onSubmit={submit}
-            >
-              <FieldGroup className="gap-[1.375rem]">
-                {fields.map(editField)}
-                {request.formError && (
-                  <Alert variant="destructive">
-                    <AlertDescription>
-                      {request.formError}
-                      {request.errorStatus === 401 && (
-                        <ButtonLink
-                          variant="link"
-                          size="sm"
-                          href={authStartLocation(AuthorizationScene.Web, account.profileHref)}
-                          target="_self"
+          <Tabs value={tab} onValueChange={setTab} className="gap-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1
+                id="profile-title"
+                className="m-0 text-[1.5rem] leading-9 font-semibold tracking-tight sm:text-[1.65rem]"
+              >
+                个人信息
+              </h1>
+
+              {passkeys && (
+                <TabsList aria-label="个人信息" className="max-sm:h-10 max-[364px]:w-full">
+                  <TabsTrigger value="basic" className="px-2.5">
+                    <UserRound aria-hidden="true" />
+                    基本资料
+                  </TabsTrigger>
+                  <TabsTrigger value="keys" className="px-2.5">
+                    <KeyRound aria-hidden="true" />
+                    通行密钥
+                  </TabsTrigger>
+                </TabsList>
+              )}
+            </div>
+            <Separator className="mt-5 mb-6 md:mb-9" />
+            <div className="grid min-w-0 grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-14 lg:gap-24">
+              <section
+                aria-label="资料预览"
+                className="flex min-w-0 items-center gap-5 md:flex-col md:items-start md:gap-0"
+              >
+                <div className="relative flex w-fit shrink-0">
+                  <SiteAvatar
+                    src={picture}
+                    className="size-16 md:size-24"
+                    onLoadingStatusChange={status => setFailed(status === 'error')}
+                  />
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          aria-label="更换头像"
+                          variant="outline"
+                          size="icon-sm"
+                          className="absolute -right-1 -bottom-1 rounded-full bg-background shadow-xs md:right-0 md:bottom-0"
+                          onClick={() => {
+                            if (tab === 'basic') return avatarInput.current?.focus()
+                            setTab('basic')
+                            requestAnimationFrame(() => avatarInput.current?.focus())
+                          }}
                         >
-                          返回登录
-                        </ButtonLink>
-                      )}
-                      {request.errorStatus === 409 && (
-                        <ButtonLink variant="link" size="sm" href={account.profileHref} target="_self">
-                          重新加载资料
-                        </ButtonLink>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                <div className="flex min-h-9 flex-wrap items-center justify-end gap-2">
-                  <div className="mr-auto flex items-center gap-1.5 text-[13px] text-muted-foreground" role="status">
-                    {done && (
-                      <>
-                        <Check className="size-4" aria-hidden="true" />
-                        已保存
-                      </>
-                    )}
-                    {dirty && !saving && (
-                      <>
-                        <span className="size-1.5 rounded-full bg-site-current" />
-                        未保存
-                      </>
-                    )}
-                  </div>
-                  {dirty && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={restore}
-                      className="text-muted-foreground hover:bg-transparent hover:text-foreground max-sm:min-h-10"
-                      disabled={saving}
-                    >
-                      还原
-                    </Button>
-                  )}
-                  <Button type="submit" className="max-sm:min-h-10" disabled={!request.ready || saving}>
-                    {saving && <Spinner aria-hidden="true" />}保存更改
-                  </Button>
+                          <Camera aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent data-ui-theme="site">更换头像</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 </div>
-              </FieldGroup>
-            </form>
-          </div>
+                <div className="min-w-0 max-w-full md:mt-5">
+                  <h2 className="m-0 wrap-anywhere text-lg leading-snug font-semibold tracking-tight md:text-[23px]">
+                    {draft.nick_name.trim() || '未填写昵称'}
+                  </h2>
+                  <p className="m-0 mt-1 wrap-anywhere text-[13px] leading-5 text-muted-foreground md:text-sm">
+                    {account.email}
+                  </p>
+                </div>
+                <div className="hidden min-w-0 max-w-full flex-col items-start gap-3 pt-5 md:flex">
+                  {draft.bio.trim() && (
+                    <p className="m-0 line-clamp-6 text-sm leading-6 whitespace-pre-line text-foreground/75 wrap-anywhere">
+                      {draft.bio.trim()}
+                    </p>
+                  )}
+                  <Website address={draft.website_url} />
+                </div>
+              </section>
+              {passkeys && (
+                <TabsContent value="keys" forceMount className="min-w-0 data-[state=inactive]:hidden">
+                  <PasskeyPanel expectedUserId={profile.userId} initialKeys={passkeys} active={tab === 'keys'} />
+                </TabsContent>
+              )}
+              <TabsContent
+                value="basic"
+                forceMount
+                className="min-w-0 data-[state=inactive]:hidden"
+                role={!passkeys ? 'region' : 'tabpanel'}
+                aria-labelledby={!passkeys ? 'profile-title' : undefined}
+              >
+                <form
+                  className="min-w-0"
+                  method="post"
+                  aria-labelledby="profile-title"
+                  aria-busy={saving}
+                  noValidate
+                  onSubmit={submit}
+                >
+                  <FieldGroup className="gap-[1.375rem]">
+                    {fields.map(editField)}
+                    {request.formError && (
+                      <Alert variant="destructive">
+                        <AlertDescription>
+                          {request.formError}
+                          {request.errorStatus === 401 && (
+                            <ButtonLink
+                              variant="link"
+                              size="sm"
+                              href={authStartLocation(AuthorizationScene.Web, account.profileHref)}
+                              target="_self"
+                            >
+                              返回登录
+                            </ButtonLink>
+                          )}
+                          {request.errorStatus === 409 && (
+                            <ButtonLink variant="link" size="sm" href={account.profileHref} target="_self">
+                              重新加载资料
+                            </ButtonLink>
+                          )}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    <div className="flex min-h-9 flex-wrap items-center justify-end gap-2">
+                      <div
+                        className="mr-auto flex items-center gap-1.5 text-[13px] text-muted-foreground"
+                        role="status"
+                      >
+                        {done && (
+                          <>
+                            <Check className="size-4" aria-hidden="true" />
+                            已保存
+                          </>
+                        )}
+                        {dirty && !saving && (
+                          <>
+                            <span className="size-1.5 rounded-full bg-site-current" />
+                            未保存
+                          </>
+                        )}
+                      </div>
+                      {dirty && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={restore}
+                          className="text-muted-foreground hover:bg-transparent hover:text-foreground max-sm:min-h-10"
+                          disabled={saving}
+                        >
+                          还原
+                        </Button>
+                      )}
+                      <Button type="submit" className="max-sm:min-h-10" disabled={!request.ready || saving}>
+                        {saving && <Spinner aria-hidden="true" />}保存更改
+                      </Button>
+                    </div>
+                  </FieldGroup>
+                </form>
+              </TabsContent>
+            </div>
+          </Tabs>
         </main>
       </div>
     </div>

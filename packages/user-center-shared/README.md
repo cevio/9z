@@ -2,6 +2,8 @@
 
 用户中心的公开地址契约。`userCenterPagePath` 和 `userCenterApiPath` 生成页面及表单请求地址。`userCenterLoginEntry` 提供登录页面、表单提交路径和挑战跳转，供授权服务装配。
 
+`passkeyPath(action)` 生成服务内路径，`passkeyApiPath(action)` 生成通行密钥 API 地址。个人信息页通过 RSC 获取列表。`PasskeyAction` 限定为 `register`、`rename`、`remove`、`login` 和 `verify`。请求和验证策略见[用户中心](../user-center-server/README.md#通行密钥)。
+
 `userCenterUserForbiddenApiPath` 是管理员修改账号禁用状态的 PATCH 地址。登录 API 返回 `userAccountForbiddenCode` 时，登录页面导航到 `userCenterLoginForbiddenPath`。
 
 根入口可用于浏览器。服务端从 `@9z/user-center-shared/users` 导入 `getUserProfile()`，传入 Micro 客户端、`{ userId }` 和可选的调用参数。该函数校验 UUID，支持传入请求的取消信号。

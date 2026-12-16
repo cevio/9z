@@ -5,14 +5,18 @@ import type { UserProfile } from '@9z/user-center-shared/users'
 import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { verifyIdentity } from '../clients/authorization-client.js'
+import type { PasskeySummary } from '../protocol/passkeys.js'
 import type {} from '../services/user-center-view.service.js'
 
 export type EditableProfile = Pick<UserProfile, 'userId' | 'nick_name' | 'avatar_url' | 'bio' | 'website_url'>
 export type AccountPageView = UserCenterPage | 'login-forbidden'
 
+export type AccountFormData = { returnTo: string; passkeysEnabled?: boolean }
+
 export type ProfilePageData = Pick<HomePageData, 'title' | 'links'> & {
   account: ReturnType<typeof homeMemberAccount>
   profile: EditableProfile
+  passkeys?: PasskeySummary[]
 }
 
 type ResolveAccountPage = (
@@ -20,7 +24,7 @@ type ResolveAccountPage = (
   request: ViewRequest,
   returnTo: string,
   signal: AbortSignal,
-) => Promise<DeniedPageResponse | ProfilePageData | undefined>
+) => Promise<DeniedPageResponse | ProfilePageData | AccountFormData | undefined>
 
 export async function accountPageIdentity(ctx: Context, request: ViewRequest, signal: AbortSignal) {
   const cookie = joinCookieHeaders(request.headers.cookie)
@@ -47,7 +51,7 @@ export function accountPage(
     if (details && 'status' in details) return details
 
     const { target, render } = ctx.userCenterView.account
-    const input = details ? { page, ...details } : { page, returnTo }
+    const input = { page, ...(details ?? { returnTo }) }
     return {
       status,
       title: `${title} · 个人网站`,

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -23,6 +24,7 @@ import pg from 'pg'
 import { chromium } from 'playwright-core'
 import { createUserCenterApp } from '../dist/app.js'
 import { startTestGateway } from '@9z/gateway-server/testing'
+import { checkPasskeys } from './support/passkeys.ts'
 import { listenSmtp } from './support/smtp.ts'
 
 const host = '127.0.0.1'
@@ -151,11 +153,16 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     })
   }
 
+  const listener = createServer().listen(0, host)
+  await once(listener, 'listening')
+  const address = listener.address()
+  assert.ok(address && typeof address !== 'string')
+  const passkeyOrigin = `http://localhost:${address.port}`
   const smtp = await listenSmtp()
   cleanup.defer(() => smtp.close())
   await writeFile(
     join(directory, 'gateway.config.yaml'),
-    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') } }),
+    JSON.stringify({ http: { port: address.port, uploadDirectory: join(directory, 'uploads') } }),
   )
   await writeFile(
     join(directory, 'redis.config.yaml'),
@@ -167,15 +174,19 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   await writeFile(
     join(directory, 'user-center.config.yaml'),
     JSON.stringify({
+      passkey: { origin: passkeyOrigin },
       verification: { secret: randomBytes(32).toString('hex') },
       smtp: { ...smtp.address, tls: 'none', from: { name: 'Example', address: 'accounts@example.com' } },
     }),
   )
 
+  listener.close()
+  await once(listener, 'close')
   const registry = await RegistryServer.listen({ host, port: 0 })
   cleanup.defer(() => registry.close())
   const center = await ConfigCenterServer.listen({ directory, registry: registry.address, host, port: 0 })
   cleanup.defer(() => center.close())
+  const origin = await startTestGateway(registry.address, cleanup, directory)
   const observer = await RegistryClient.connect(registry.address)
   cleanup.defer(() => observer.close())
   const userQueries = createMicroClient({ discovery: observer.discovery })
@@ -192,13 +203,36 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     )
     return result.rows.map(row => row.tablename)
   }
-  assert.deepEqual(await tables(), ['user_scopes', 'users'])
+  assert.deepEqual(await tables(), ['user_passkeys', 'user_scopes', 'users'])
+  const passkeyColumns = await db.query(
+    `SELECT column_name, udt_name, is_nullable FROM information_schema.columns
+      WHERE table_schema = $1 AND table_name = 'user_passkeys' ORDER BY column_name`,
+    [schema],
+  )
+  assert.deepEqual(
+    passkeyColumns.rows.map(row => [row.column_name, row.udt_name, row.is_nullable]),
+    [
+      ['aaguid', 'uuid', 'YES'],
+      ['backed_up', 'bool', 'NO'],
+      ['backup_eligible', 'bool', 'NO'],
+      ['created_at', 'timestamptz', 'NO'],
+      ['credential_id', 'text', 'NO'],
+      ['id', 'uuid', 'NO'],
+      ['last_used_at', 'timestamptz', 'YES'],
+      ['name', 'varchar', 'NO'],
+      ['public_key', 'bytea', 'NO'],
+      ['rp_id', 'varchar', 'NO'],
+      ['sign_count', 'int8', 'NO'],
+      ['transports', '_text', 'YES'],
+      ['updated_at', 'timestamptz', 'NO'],
+      ['user_id', 'uuid', 'NO'],
+    ],
+  )
   const home = await createHomeApp(registry.address).start()
   cleanup.defer(() => home.stop())
   const initialTables = await tables()
   const admin = await createAdminApp(registry.address).start()
   cleanup.defer(() => admin.stop())
-  const origin = await startTestGateway(registry.address, cleanup, directory)
 
   await t.test('publishes a direct users link to Admin and redirects guests who open the Admin list', async () => {
     const timeout = AbortSignal.timeout(5000)
@@ -229,6 +263,18 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('content-type')?.split(';')[0], navigationType)
     assert.match(await response.text(), /"page":"login","returnTo":"\/favorites"/u)
+  })
+
+  await t.test('login renders the passkey and email choices only on the configured host', async () => {
+    const response = await fetch(passkeyOrigin + loginPath)
+    assert.equal(response.status, 200)
+    const html = (await response.text()).split('</form>', 1)[0]
+    assert.ok(html.includes('使用通行密钥登录</button>'))
+    assert.ok(html.includes('或使用邮箱登录'))
+    assert.ok(html.includes('>登录</button>'))
+    assert.ok(!html.includes('检查登录状态'))
+    const legacy = await fetch(origin + loginPath, { headers: { 'x-forwarded-host': new URL(passkeyOrigin).host } })
+    assert.ok(!(await legacy.text()).includes('使用通行密钥登录'))
   })
 
   const pages = {
@@ -635,6 +681,32 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     nick_name: '另一位用户',
   })
   assert.equal(otherRegistration.status, 200)
+  await t.test('passkeys authenticate the credential owner through the existing Web flow', async probe => {
+    const browser = await launchChrome(probe)
+    if (!browser) return
+    const other = await post('login', { email: otherEmail, password })
+    const otherCookie = responseCookie(other, sessionCookieName)
+    assert.ok(otherCookie)
+    const {
+      rows: [second],
+    } = await db.query(`SELECT id FROM "${schema}".users WHERE email=$1`, [otherEmail])
+    await checkPasskeys(browser, userQueries, passkeyOrigin, {
+      email,
+      password,
+      userId,
+      otherId: second.id,
+      otherCookie: cookiePair(otherCookie),
+      async setForbidden(forbidden) {
+        await db.query(`UPDATE "${schema}".users SET forbidden = $1 WHERE id = $2`, [forbidden, userId])
+      },
+    })
+    const stored = await db.query(`SELECT * FROM "${schema}".user_passkeys WHERE user_id=$1`, [userId])
+    assert.equal(stored.rowCount, 1)
+    const key = stored.rows[0]
+    assert.equal(key.rp_id, 'localhost')
+    assert.ok(key.public_key.byteLength > 0)
+    assert.equal(key.last_used_at, null)
+  })
   const resumed = await post('login', { email, password })
   assert.equal(resumed.status, 200)
   assert.deepEqual(await resumed.json(), { ok: true, redirectTo: continuePath })
@@ -650,6 +722,10 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(unknownReset.status, 200)
   assert.equal(unknownReset.headers.get('retry-after'), '60')
   assert.equal(smtp.messages.length, deliveries)
+  const boundKeys = async () =>
+    (await db.query(`SELECT id,credential_id,public_key FROM "${schema}".user_passkeys WHERE user_id=$1`, [userId]))
+      .rows
+  const priorKeys = await boundKeys()
   const resetMail = await post('forgot-password', { email })
   assert.equal(resetMail.status, 200)
   assert.equal(resetMail.headers.get('retry-after'), unknownReset.headers.get('retry-after'))
@@ -658,6 +734,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const reset = { email, code: resetCode, password: 'new-password' }
   assert.equal((await post('forgot-password', { ...reset, confirmation: 'mismatch' })).status, 400)
   assert.equal((await post('forgot-password', { ...reset, confirmation: 'new-password' })).status, 200)
+  assert.deepEqual(await boundKeys(), priorKeys)
   assert.equal((await get(continuePath, cookiePair(beforeReset))).status, 302)
 
   const loginInput = { email, password: 'new-password', loginChallenge: flow.loginChallenge }
@@ -950,6 +1027,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.match(originalHtml, /<h1\b[^>]*>个人信息<\/h1>/u)
     assert.match(originalHtml, /<input\b(?=[^>]*name="nick_name")[^>]*value="另一位用户"/u)
     assert.ok(!originalHtml.includes(nickname))
+    assert.ok(!originalHtml.includes('通行密钥'))
     assert.ok(originalHtml.includes(otherEmail))
     assert.match(originalHtml, /id="home-navigation"/u)
     assert.doesNotMatch(originalHtml, /data-slot="(?:sidebar|form-page-header)"/u)

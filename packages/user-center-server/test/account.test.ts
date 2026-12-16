@@ -15,8 +15,16 @@ import { Context } from '@deepseek-ai/cordis'
 import { Redis } from 'ioredis'
 import { type FindManyOptions, type FindOneOptions, type FindOptionsWhere, In } from 'typeorm'
 import type { User } from '../dist/entities/user.js'
+import { initialPasskeyName } from '../dist/models/passkey.model.js'
 import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
 import userProfileModel from '../dist/models/user-profile.model.js'
+
+test('passkey labels use the local provider name or a unique editable fallback', () => {
+  const id = '1122af7c-a5a8-4a66-8335-ffd193846d97'
+  assert.equal(initialPasskeyName(id, 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd'), 'iCloud Keychain')
+  assert.equal(initialPasskeyName(id, null), '通行密钥 · 1122AF')
+  assert.equal(initialPasskeyName(id, '01234567-1234-1234-1234-0123456789ab'), '通行密钥 · 1122AF')
+})
 
 test('email credentials normalize only the email and reject extra input', () => {
   assert.deepEqual(accountSchemas.login.parse({ email: ' A@Example.COM ', password: ' secret ' }), {

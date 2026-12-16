@@ -10,6 +10,16 @@ export const userCenterLoginForbiddenPath = gatewayViewPath(userCenter, 'login-f
 export const userAccountForbiddenCode = 'ACCOUNT_FORBIDDEN'
 export type UserCenterPage = 'login' | 'register' | 'profile' | 'forgot-password'
 
+export type PasskeyAction = 'register' | 'rename' | 'remove' | 'login' | 'verify'
+
+export function passkeyPath(action: PasskeyAction) {
+  return `passkeys/${action}`
+}
+
+export function passkeyApiPath(action: PasskeyAction) {
+  return gatewayHomPath(userCenter, passkeyPath(action))
+}
+
 export function userCenterPagePath(page: UserCenterPage) {
   return gatewayViewPath(userCenter, page)
 }

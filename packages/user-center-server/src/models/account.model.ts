@@ -43,7 +43,7 @@ const email = z
 const unicodeText = z.string().refine(value => !/[\ud800-\udfff]/u.test(value), '包含无效的 Unicode 字符。')
 const password = unicodeText.min(1, '请输入密码。').max(1024)
 const code = z.string().regex(new RegExp(`^${verificationCodePattern}$`, 'u'), verificationCodeMessage)
-const profileText = unicodeText.trim().refine(value => !value.includes('\0'), '资料不能包含空字符。')
+export const profileText = unicodeText.trim().refine(value => !value.includes('\0'), '资料不能包含空字符。')
 const optionalUrl = profileText
   .max(profileLimits.url)
   .pipe(z.union([z.literal(''), z.url({ protocol: /^https?$/u })]))
@@ -88,7 +88,7 @@ export class AccountError extends Error {
   }
 }
 
-class DisabledAccountError extends AccountError {
+export class DisabledAccountError extends AccountError {
   override readonly code = userAccountForbiddenCode
 
   constructor() {

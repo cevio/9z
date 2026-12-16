@@ -5,25 +5,22 @@ import { AuthorizationScene, authStartLocation, loginChallengePattern } from '@9
 import { Alert, AlertDescription } from '@9z/ui-shared/alert'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z/ui-shared/field'
+import { Field, FieldGroup, FieldSeparator, FieldDescription } from '@9z/ui-shared/field'
 import { FormPage, FormPageHeader } from '@9z/ui-shared/form-page'
-import { Input } from '@9z/ui-shared/input'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot, REGEXP_ONLY_DIGITS } from '@9z/ui-shared/input-otp'
 import { Spinner } from '@9z/ui-shared/spinner'
 import { userAccountForbiddenCode, userCenterLoginForbiddenPath, userCenterPagePath } from '@9z/user-center-shared'
 import CircleAlert from 'lucide-react/icons/circle-alert'
 import CircleCheck from 'lucide-react/icons/circle-check'
-import Eye from 'lucide-react/icons/eye'
-import EyeOff from 'lucide-react/icons/eye-off'
+import FingerprintPattern from 'lucide-react/icons/fingerprint-pattern'
 import type { ComponentProps, FormEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountPageView } from '../http/account-page.js'
+import type { AccountPageView, AccountFormData } from '../http/account-page.js'
 import { normalizeAccountEmail, profileLimits, verificationCodeLength } from '../protocol/account-rules.js'
 import { type RequestAction, requestError, useAccountRequest } from './account-request.js'
+import { authenticatePasskey, usePasskeySupport, usePasskeyTask } from './passkey-request.js'
+import { AccountField, InputField, type InputProps, type FieldProps } from './account-field.js'
 import './account-utilities.css'
-
-type AccountViewProps = { returnTo: string }
 
 const loginPath = userCenterPagePath('login')
 const registerPath = userCenterPagePath('register')
@@ -65,104 +62,6 @@ function useResendCooldown() {
       setSeconds(0)
     },
   }
-}
-
-type FieldProps = {
-  id: string
-  label: string
-  action?: ReactNode
-  error?: string
-  note?: string
-}
-
-type InputProps = FieldProps &
-  Omit<ComponentProps<'input'>, 'id' | 'name'> & {
-    name: string
-    reveal?: boolean
-  }
-
-function AccountField({ id, label, action, error, note, children }: FieldProps & { children: ReactNode }) {
-  return (
-    <Field data-invalid={error ? true : undefined}>
-      <div className="flex items-center justify-between gap-2">
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        {action}
-      </div>
-      {children}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-      {note && (
-        <FieldDescription id={`${id}-note`} role="status">
-          {note}
-        </FieldDescription>
-      )}
-    </Field>
-  )
-}
-
-function usePasswordVisibility(password: boolean) {
-  const [visible, setVisible] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    const field = input.current
-    if (!password || !field) return
-
-    const clearPassword = (event: PageTransitionEvent) => {
-      if (!event.persisted) return
-      field.value = ''
-      field.type = 'password'
-      setVisible(false)
-    }
-
-    window.addEventListener('pagehide', clearPassword)
-    window.addEventListener('pageshow', clearPassword)
-    return () => {
-      window.removeEventListener('pagehide', clearPassword)
-      window.removeEventListener('pageshow', clearPassword)
-    }
-  }, [password])
-
-  return { input, visible, toggle: () => setVisible(value => !value) }
-}
-
-function InputField({ id, name, label, action, error, note, reveal, type, ref, ...inputProps }: InputProps) {
-  const password = type === 'password'
-  const { input, visible, toggle } = usePasswordVisibility(password)
-  const description = [error && `${id}-error`, note && `${id}-note`].filter(Boolean).join(' ')
-  const control = {
-    ...inputProps,
-    id,
-    name,
-    type: password && visible ? 'text' : type,
-    ref: password ? input : ref,
-    'aria-describedby': description || undefined,
-    'aria-invalid': error ? true : undefined,
-  }
-  const VisibilityIcon = visible ? EyeOff : Eye
-
-  return (
-    <AccountField id={id} label={label} action={action} error={error} note={note}>
-      {reveal ? (
-        <InputGroup>
-          <InputGroupInput {...control} />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              type="button"
-              size="icon-sm"
-              aria-label={`显示${label}`}
-              aria-controls={id}
-              aria-pressed={visible}
-              onClick={toggle}
-            >
-              <VisibilityIcon data-icon="inline-start" aria-hidden="true" />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-      ) : (
-        <Input {...control} />
-      )}
-    </AccountField>
-  )
 }
 
 type EmailProps = Omit<InputProps, 'name' | 'type' | 'label'> & { label?: string }
@@ -280,7 +179,7 @@ function SubmitField({
   )
 }
 
-function ReturnLink({ returnTo }: AccountViewProps) {
+function ReturnLink({ returnTo }: AccountFormData) {
   return (
     <ButtonLink
       variant="link"
@@ -300,7 +199,7 @@ function Completion({
   link,
   returnTo,
   icon = CircleCheck,
-}: AccountViewProps & { title: string; description: string; link: string; icon?: typeof CircleCheck }) {
+}: AccountFormData & { title: string; description: string; link: string; icon?: typeof CircleCheck }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   return (
@@ -317,7 +216,9 @@ function Completion({
   )
 }
 
-function Login({ returnTo }: AccountViewProps) {
+function Login({ returnTo, passkeysEnabled }: AccountFormData) {
+  const passkey = usePasskeyTask()
+  const supported = usePasskeySupport()
   const form = useRef<HTMLFormElement>(null)
   const request = useAccountRequest('login')
   const { reject, run } = request
@@ -350,9 +251,31 @@ function Login({ returnTo }: AccountViewProps) {
     void start()
   }, [start])
 
+  function loginError(status: number, code?: string) {
+    if (status === 403 && code === userAccountForbiddenCode) window.location.replace(userCenterLoginForbiddenPath)
+    else if (isLoginExpired(status, code)) setFlow('expired')
+  }
+
+  function signInWithPasskey() {
+    const current = form.current
+    if (!current || request.pending || typeof flow === 'string') return
+    request.clearError()
+    void passkey.run(
+      async signal => {
+        const result = await authenticatePasskey(flow, signal)
+        if (result.redirectTo) window.location.replace(result.redirectTo)
+        else reject(current, requestError)
+      },
+      error => {
+        reject(current, error.message, undefined, error.status)
+        if (error.status) loginError(error.status, error.code)
+      },
+    )
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (request.pending || flow === 'checking') return
+    if (passkey.pending || request.pending || flow === 'checking') return
     if (flow === 'expired') {
       window.location.replace(authStartLocation(AuthorizationScene.Web, returnTo))
       return
@@ -376,11 +299,7 @@ function Login({ returnTo }: AccountViewProps) {
           const current = formValues(currentForm)
           return normalizeAccountEmail(current('email')) === email && current('password') === password
         },
-        onError(status, code) {
-          if (status === 403 && code === userAccountForbiddenCode) {
-            window.location.replace(userCenterLoginForbiddenPath)
-          } else if (isLoginExpired(status, code)) setFlow('expired')
-        },
+        onError: loginError,
       },
     )
     if (!result) return
@@ -394,7 +313,7 @@ function Login({ returnTo }: AccountViewProps) {
 
   const checking = flow === 'checking' || request.pending === 'check'
   const submitting = request.pending === 'save'
-  const busy = checking || submitting
+  const busy = checking || submitting || passkey.pending
   const retrying = flow === 'retry' || flow === 'expired'
 
   return (
@@ -414,6 +333,25 @@ function Login({ returnTo }: AccountViewProps) {
             注册账号
           </ButtonLink>
         </FormPageHeader>
+        {passkeysEnabled && supported && !retrying && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="max-sm:min-h-10"
+              disabled={busy}
+              onClick={signInWithPasskey}
+            >
+              {passkey.pending ? (
+                <Spinner aria-hidden="true" data-icon="inline-start" />
+              ) : (
+                <FingerprintPattern aria-hidden="true" data-icon="inline-start" />
+              )}
+              使用通行密钥登录
+            </Button>
+            <FieldSeparator>或使用邮箱登录</FieldSeparator>
+          </>
+        )}
         <EmailField
           id="login-email"
           autoComplete="username"
@@ -439,16 +377,17 @@ function Login({ returnTo }: AccountViewProps) {
           required
         />
         <SubmitField
-          pending={busy}
+          pending={checking || submitting}
+          disabled={passkey.pending}
           error={request.formError}
-          label={checking ? '检查登录状态…' : submitting ? '验证中…' : retrying ? '重试' : '登录'}
+          label={submitting ? '验证中…' : retrying ? '重试' : '登录'}
         />
       </FieldGroup>
     </form>
   )
 }
 
-function Register({ returnTo }: AccountViewProps) {
+function Register({ returnTo }: AccountFormData) {
   const form = useRef<HTMLFormElement>(null)
   const code = useRef<HTMLInputElement>(null)
   const request = useAccountRequest('register')
@@ -571,7 +510,7 @@ function Register({ returnTo }: AccountViewProps) {
   )
 }
 
-function ForgotPassword({ returnTo }: AccountViewProps) {
+function ForgotPassword({ returnTo }: AccountFormData) {
   const request = useAccountRequest('forgot-password')
   const cooldown = useResendCooldown()
   const emailInput = useRef<HTMLInputElement>(null)
@@ -823,13 +762,13 @@ const views = {
 export default function AccountPage({
   input,
 }: {
-  input: AccountViewProps & { page: Exclude<AccountPageView, 'profile'> }
+  input: AccountFormData & { page: Exclude<AccountPageView, 'profile'> }
 }) {
   const { page, returnTo } = input
   const View = views[page]
   return (
     <FormPage>
-      <View returnTo={returnTo} />
+      <View returnTo={returnTo} passkeysEnabled={input.passkeysEnabled} />
     </FormPage>
   )
 }

@@ -286,8 +286,9 @@ test('account forms stream Flight and use their declared submission APIs', async
     entryId: 'account',
   })
   ctx.provide('userCenterView', { account: view })
+  ctx.provide('userCenterSettings', { verificationSecret: 'unused', passkeyOrigin: undefined })
   const directory = new URL('../dist/controllers/', import.meta.url)
-  await ctx.plugin(publicHOMControllers({ directory, inject: ['userCenterView'] })).await()
+  await ctx.plugin(publicHOMControllers({ directory, inject: ['userCenterView', 'userCenterSettings'] })).await()
   const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
   cleanup.defer(() => server.close())
   const client = await RpcPeer.connect(server.address)
@@ -296,6 +297,10 @@ test('account forms stream Flight and use their declared submission APIs', async
   const methods = decodeJson(await client.request(publicHOMMethodsOperation))
   assert.ok(Array.isArray(methods))
 
+  assert.ok(!methods.includes('passkeys.list'))
+  for (const action of ['register', 'rename', 'remove', 'login', 'verify']) {
+    assert.ok(methods.includes(`passkeys.${action}`))
+  }
   assert.ok(methods.includes('view.profile') && methods.includes('profile'))
   assert.ok(!methods.includes('view.complete-profile') && !methods.includes('complete-profile'))
 

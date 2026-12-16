@@ -7,9 +7,11 @@ import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
 import { typeormFromConfig } from '@ainess/typeorm/config-center'
+import { userPasskeyEntity } from './entities/user-passkey.js'
 import { userScopeEntity } from './entities/user-scope.js'
 import { userEntity } from './entities/user.js'
 import { accountSchemas } from './models/account.model.js'
+import { passkeySchemas } from './models/passkey.model.js'
 import { publishAdminNavigation } from './services/admin-navigation.js'
 import { userCenter } from '@9z/user-center-shared'
 
@@ -26,10 +28,13 @@ export function createUserCenterApp(address: RpcAddress) {
           inject: [
             'micro',
             'userCenterView',
+            'userCenterSettings',
             'models',
             'models.userAccount',
             ...Object.keys(accountSchemas).map(operation => `models.userAccount.${operation}`),
             'scopeDirectory',
+            'models.userPasskeys',
+            ...Object.keys(passkeySchemas).map(operation => `models.userPasskeys.${operation}`),
             'models.userScopes',
             'models.userScopes.inspect',
             'models.userScopes.change',
@@ -45,7 +50,7 @@ export function createUserCenterApp(address: RpcAddress) {
       use(ioredisFromConfig(redisSubscription)),
       use(typeormFromConfig(typeormSubscription), {
         type: 'postgres',
-        entities: [userEntity, userScopeEntity],
+        entities: [userEntity, userScopeEntity, userPasskeyEntity],
         installExtensions: false,
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),

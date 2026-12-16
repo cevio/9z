@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { passkeyApiPath, userCenterLoginEntry } from '@9z/user-center-shared'
 import { decodeJson, encodeJson } from '@9z/gateway-shared/protocol'
 import {
   decodeUserLookupRequest,
@@ -110,4 +111,10 @@ test('the current account lookup sends the session cookie and validates the priv
   await assert.rejects(getUserAccount({ request: async () => encodeJson({ ...account, is_admin: true }) }, cookie), {
     code: 'INTERNAL',
   })
+})
+
+test('passkey APIs share the account flow cookie path', () => {
+  for (const action of ['register', 'rename', 'remove', 'login', 'verify'] as const) {
+    assert.equal(passkeyApiPath(action), `${userCenterLoginEntry.submitPath}/passkeys/${action}`)
+  }
 })

@@ -21,6 +21,7 @@ export function latestPostsList(posts: Read['latestPosts']): HomePreview {
     items: posts.map(post => ({
       title: post.title,
       href: postPath(post),
+      summary: post.summary ?? undefined,
       publishedAt: post.publishedAt.toISOString(),
     })),
   }

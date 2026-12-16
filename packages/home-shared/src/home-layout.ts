@@ -49,7 +49,7 @@ export const homePreviewSchema = z.strictObject({
   kind: z.literal('list'),
   more: previewLink,
   empty: text,
-  items: z.array(previewLink.extend({ publishedAt: z.iso.datetime() })),
+  items: z.array(previewLink.extend({ publishedAt: z.iso.datetime(), summary: text.optional() })),
 })
 export type HomePreview = z.infer<typeof homePreviewSchema>
 export type HomeContribution = { namespace: string; id: string; title: string; preview?: HomePreview }

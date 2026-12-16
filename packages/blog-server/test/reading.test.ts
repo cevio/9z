@@ -27,20 +27,27 @@ test('public reads, search, interaction and moderation use the same visible set'
     tagIds: [tag.id],
   }
   const first = await posts.create(fields, admin)
-  const second = await posts.create({ ...fields, slug: 'second', content: 'Another' }, admin)
+  const second = await posts.create({ ...fields, slug: 'second', summary: '公开摘要', content: 'Another' }, admin)
   const draft = await posts.create({ ...fields, slug: 'hidden' }, admin)
   await posts.publish({ id: first.id }, admin)
   await posts.publish({ id: second.id }, admin)
   await db.query("UPDATE blog_posts SET published_at='2026-01-01 00:00:00.000001Z' WHERE id=$1", [first.id])
   await db.query("UPDATE blog_posts SET published_at='2026-01-01 00:00:00.000002Z' WHERE id=$1", [second.id])
-  await t.test('latest posts use public ordering and return only the fields needed for links and dates', async () => {
-    const latest = await read.latestPosts({}, guest)
-    assert.deepEqual(
-      latest.map(post => post.slug),
-      ['second', 'first'],
-    )
-    assert.deepEqual(Object.keys(latest[0]).sort(), ['id', 'publishedAt', 'slug', 'title'])
-  })
+  await t.test(
+    'latest posts include only public links, dates and optional summaries in publication order',
+    async () => {
+      const latest = await read.latestPosts({}, guest)
+      assert.deepEqual(
+        latest.map(post => post.slug),
+        ['second', 'first'],
+      )
+      assert.deepEqual(
+        latest.map(post => post.summary),
+        ['公开摘要', null],
+      )
+      assert.deepEqual(Object.keys(latest[0]).sort(), ['id', 'publishedAt', 'slug', 'summary', 'title'])
+    },
+  )
   await t.test('filtering and cursor order preserve microseconds, archive by UTC, literal wildcards', async () => {
     const page = await read.listPosts({ limit: 1, categorySlug: 'test', tagSlug: 'js' }, guest)
     assert.equal(page.total, 2)

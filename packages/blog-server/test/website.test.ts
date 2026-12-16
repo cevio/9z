@@ -332,11 +332,13 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   assert.equal(await latestLink.getAttribute('href'), '/blog/posts/list')
   assert.equal(await latestLink.getAttribute('target'), '_blank')
   assert.equal(await latestLink.getByText('最新发布').count(), 1)
+  assert.equal(await latestLink.getByText(fields.summary, { exact: true }).count(), 1)
   assert.ok(await latestLink.evaluate(link => link.clientWidth === link.closest('ol')?.clientWidth))
   await page.getByRole('button', { name: '预览', exact: true }).click()
   const previewLink = page.getByRole('dialog').getByRole('link', { name: '测试文章标题', exact: true })
   await previewLink.getByText('阅读全文').waitFor()
   assert.equal(await previewLink.getAttribute('target'), '_blank')
+  assert.equal(await previewLink.getByText(fields.summary, { exact: true }).count(), 1)
   await page.keyboard.press('Escape')
   await page.setExtraHTTPHeaders({})
   for (const path of ['/blog/home', '/blog/categories/dev', '/blog/archives', '/blog/friends', '/blog/posts/list']) {
@@ -977,11 +979,14 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     assert.deepEqual(errors, [])
   })
   await t.test('the homepage features the newest public post beside four links and stacks them on mobile', async () => {
+    const summary = '这是一段跨多行的文章摘要。'.repeat(20)
+    await db.query("UPDATE blog_posts SET summary=title || $1 WHERE id=$2 OR slug LIKE 'series-%'", [summary, id])
     await page.setExtraHTTPHeaders({})
     const response = await page.goto(origin, { waitUntil: 'networkidle' })
     assert.ok(response)
     const html = (await response.text()).replace(/<script\b[^>]*>.*?<\/script>/gsu, '')
     assert.match(html, /最新发布.*测试文章标题.*阅读全文/su)
+    assert.ok(html.includes(`测试文章标题${summary}`) && html.includes(`专题文章10${summary}`))
     assert.doesNotMatch(html, /不可见草稿/u)
     const block = page.getByRole('region', { name: '最新日志' })
     const posts = block.getByRole('listitem')
@@ -999,12 +1004,21 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     assert.equal(await posts.first().getByRole('link').getByText('阅读全文').count(), 1)
     assert.equal(await posts.first().getByRole('link').getAttribute('target'), null)
     assert.equal(await block.getByRole('link', { name: '全部日志' }).getAttribute('href'), '/blog/home')
+    const visibleLines = () =>
+      posts.locator('[data-slot="item-description"]').evaluateAll(items =>
+        items.map(item => {
+          if (item.scrollHeight <= item.clientHeight) return 'unclipped'
+          return item.clientHeight / Number.parseFloat(getComputedStyle(item).lineHeight)
+        }),
+      )
     await page.setViewportSize({ width: 1280, height: 900 })
+    assert.deepEqual(await visibleLines(), [5, 1, 1, 1, 1])
     const [lead, ...others] = await posts.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()))
     assert.ok(lead.right < others[0].left)
     assert.equal(lead.top, others[0].top)
     assert.equal(lead.bottom, others.at(-1).bottom)
     await page.setViewportSize({ width: 375, height: 780 })
+    assert.deepEqual(await visibleLines(), [5, 1, 1, 1, 1])
     const stacked = await posts.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()))
     assert.ok(stacked.every((row, i) => row.left === stacked[0].left && (!i || row.top >= stacked[i - 1].bottom)))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)

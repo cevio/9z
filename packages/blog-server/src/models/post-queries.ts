@@ -22,9 +22,15 @@ export function publishedPosts(db: EntityManager) {
 export const latestPostLimit = 5
 
 export async function latestPosts(db: EntityManager) {
-  const query = publishedPosts(db).select(['post.id', 'post.title', 'post.slug', 'post.publishedAt'])
+  const query = publishedPosts(db).select(['post.id', 'post.title', 'post.slug', 'post.summary', 'post.publishedAt'])
   const { items } = await paginate(query, { limit: latestPostLimit }, 'publishedAt', 'DESC')
-  return items.map(({ id, title, slug, publishedAt }) => ({ id, title, slug, publishedAt: existing(publishedAt) }))
+  return items.map(({ id, title, slug, summary, publishedAt }) => ({
+    id,
+    title,
+    slug,
+    summary,
+    publishedAt: existing(publishedAt),
+  }))
 }
 
 function summaries(query: SelectQueryBuilder<BlogPostRow>) {

@@ -69,11 +69,13 @@ type HomePreview = {
   kind: 'list'
   more: { title: string; href: string }
   empty: string
-  items: { title: string; href: string; publishedAt: string }[]
+  items: { title: string; href: string; publishedAt: string; summary?: string }[]
 }
 ```
 
-发布时间为 ISO 8601 UTC 字符串。链接遵守首页链接规则。区块标题沿用已发布导航。Admin 透传页面取消信号，单次预览限时 1200 毫秒。未提供接口、内容无效或服务暂时不可用时，画布保留区块名称和来源。预览数据不写入布局。公开首页仍由发布服务输出 RSC。
+发布时间为 ISO 8601 UTC 字符串。链接遵守首页链接规则。摘要为可选的非空纯文本，未填写时省略该字段。`HomeList` 首项摘要最多显示 5 行，其余各显示 1 行，超出部分以省略号收尾。
+
+区块标题沿用已发布导航。Admin 透传页面取消信号，单次预览限时 1200 毫秒。未提供接口、内容无效或服务暂时不可用时，画布保留区块名称和来源。预览数据不写入布局。公开首页仍由发布服务输出 RSC。
 
 ## 验证
 

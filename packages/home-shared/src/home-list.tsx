@@ -1,6 +1,6 @@
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import { Empty, EmptyDescription } from '@9z/ui-shared/empty'
-import { Item, ItemGroup } from '@9z/ui-shared/item'
+import { Item, ItemContent, ItemDescription, ItemGroup } from '@9z/ui-shared/item'
 import { Separator } from '@9z/ui-shared/separator'
 import ArrowRight from 'lucide-react/icons/arrow-right'
 import type { HomePreview } from './home-layout.js'
@@ -14,6 +14,8 @@ const date = new Intl.DateTimeFormat('zh-CN', {
 
 const postLink =
   'group flex h-auto w-full min-w-0 flex-nowrap rounded-sm px-0 text-left whitespace-normal hover:bg-transparent!'
+const leadLink = `${postLink} flex-col items-start pt-2 pb-6 @min-[46rem]/page:py-3`
+const rowLink = `${postLink} min-h-13 grow justify-between gap-4`
 const arrow = 'size-3.5 transition-transform motion-safe:group-hover:translate-x-0.5'
 
 function PublishedAt({ value, compact }: { value: string; compact?: boolean }) {
@@ -71,7 +73,7 @@ export function HomeList({ title, data, newTab }: { title: string; data: HomePre
                 aria-label={latest.title}
                 title={latest.title}
                 variant="ghost"
-                className={`${postLink} flex-col items-start gap-4 pt-2 pb-6 @min-[46rem]/page:gap-5 @min-[46rem]/page:py-3`}
+                className={`${leadLink} ${latest.summary ? 'gap-3' : 'gap-4 @min-[46rem]/page:gap-5'}`}
               >
                 <span className="flex flex-wrap items-center gap-2.5 text-xs">
                   <span className="inline-flex items-center gap-1.5">
@@ -86,6 +88,11 @@ export function HomeList({ title, data, newTab }: { title: string; data: HomePre
                 <span className="line-clamp-3 max-w-full text-[24px]/[1.4] font-semibold tracking-[-0.035em] wrap-anywhere text-balance @min-[35rem]/page:text-[29px]/[1.4]">
                   {latest.title}
                 </span>
+                {latest.summary && (
+                  <ItemDescription className="m-0 line-clamp-5 w-full text-sm/6 wrap-anywhere text-wrap">
+                    {latest.summary}
+                  </ItemDescription>
+                )}
                 <span className="inline-flex items-center gap-1.5 text-[13px]">
                   阅读全文
                   <ArrowRight aria-hidden className={arrow} />
@@ -105,11 +112,18 @@ export function HomeList({ title, data, newTab }: { title: string; data: HomePre
                   {...links}
                   aria-label={post.title}
                   variant="ghost"
-                  className={`${postLink} min-h-13 grow justify-between gap-4`}
+                  className={post.summary ? `${rowLink} items-start py-3 [&_time]:mt-1` : rowLink}
                 >
-                  <span className="min-w-0 text-[15px]/6 wrap-anywhere text-pretty underline-offset-4 group-hover:underline">
-                    {post.title}
-                  </span>
+                  <ItemContent className="min-w-0 gap-[3px]">
+                    <span className="text-[15px]/6 wrap-anywhere text-pretty underline-offset-4 group-hover:underline">
+                      {post.title}
+                    </span>
+                    {post.summary && (
+                      <ItemDescription className="m-0 line-clamp-1 text-[13px]/5 wrap-anywhere text-wrap">
+                        {post.summary}
+                      </ItemDescription>
+                    )}
+                  </ItemContent>
                   <PublishedAt value={post.publishedAt} compact />
                 </ButtonLink>
               </Item>

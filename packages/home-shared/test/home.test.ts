@@ -88,7 +88,16 @@ test('服务预览只接收已发布目标的只读列表，失败时可独立�
   const { getHomePreview } = await import('@9z/home-shared')
   const ref = { namespace: 'blog', id: 'latest-posts', rsc: target }
   const signal = new AbortController().signal
-  const list = { kind: 'list', more: { title: '全部', href: '/blog/home' }, empty: '暂无日志。', items: [] }
+  const item = { title: '文章', href: '/blog/posts/one', publishedAt: '2026-12-16T08:00:00.000Z' }
+  const list = {
+    kind: 'list',
+    more: { title: '全部', href: '/blog/home' },
+    empty: '暂无日志。',
+    items: [
+      { ...item, summary: '公开摘要' },
+      { ...item, href: '/blog/posts/two' },
+    ],
+  }
   const good = {
     async request(service: string, method: string, data?: Uint8Array, options?: { signal?: AbortSignal }) {
       assert.equal(service, 'blog')
@@ -101,6 +110,8 @@ test('服务预览只接收已发布目标的只读列表，失败时可独立�
   assert.deepEqual(await getHomePreview(good, ref, { signal }), list)
   for (const value of [
     { ...list, more: { title: '无效地址', href: 'javascript:void(0)' } },
+    { ...list, items: [{ ...item, summary: '  ' }] },
+    { ...list, items: [{ ...item, content: '不传正文' }] },
     { ...list, html: '<b>' },
   ]) {
     await assert.rejects(

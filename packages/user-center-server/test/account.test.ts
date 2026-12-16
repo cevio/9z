@@ -6,16 +6,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import {
-  decodeAuthorizationCommand,
-  encodeAuthorizationFailure,
-  encodeAuthorizationResult,
-} from '@9z/auth-center-shared'
-import { decodeHomResponse, encodeHomRequest } from '@9z/gateway-shared'
+import { decodeAuthorizationCommand, encodeAuthorizationResult } from '@9z/auth-center-shared'
 import { defineService } from '@ainess/framework'
 import type { MicroClient } from '@ainess/micro'
 import { models } from '@ainess/model'
-import { type RpcCall, RpcError, RpcMode } from '@ainess/rpc'
+import { RpcError } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import { Redis } from 'ioredis'
 import { type FindManyOptions, type FindOneOptions, type FindOptionsWhere, In } from 'typeorm'
@@ -34,27 +29,34 @@ test('email credentials normalize only the email and reject extra input', () => 
     false,
   )
   assert.equal(
-    accountSchemas.register.parse({ email: 'A@example.com', password: 'secret', code: '012345' }).code,
+    accountSchemas.register.parse({ nick_name: '新用户', email: 'A@example.com', password: 'secret', code: '012345' })
+      .code,
     '012345',
   )
   assert.equal(
-    accountSchemas.register.safeParse({ email: 'a@example.com', password: 'secret', code: '12345' }).success,
+    accountSchemas.register.safeParse({
+      nick_name: '新用户',
+      email: 'a@example.com',
+      password: 'secret',
+      code: '12345',
+    }).success,
     false,
   )
 })
 
-test('profile completion requires a bounded grant and nickname while accepting empty optional fields', () => {
-  const token = 'x'.repeat(43)
-  assert.deepEqual(accountSchemas.completeProfile.parse({ token, nick_name: ' 新用户 ' }), {
-    token,
-    nick_name: '新用户',
-  })
-  assert.equal(accountSchemas.completeProfile.safeParse({ token, nick_name: ' ' }).success, false)
-  assert.equal(accountSchemas.completeProfile.safeParse({ token: 'short', nick_name: '用户' }).success, false)
-  assert.equal(accountSchemas.completeProfile.safeParse({ token, nick_name: '用户', avatar_url: ' ' }).success, true)
+test('registration requires the same trimmed nickname as editing a profile', () => {
+  const input = { email: 'a@example.com', password: 'secret', code: '012345' }
+  assert.equal(accountSchemas.register.safeParse(input).success, false)
+  for (const nick_name of ['', '   ', 'a'.repeat(81), 'a\0b', String.fromCharCode(0xd800)]) {
+    const result = accountSchemas.register.safeParse({ ...input, nick_name })
+    assert.equal(result.success, false)
+    if (!result.success) assert.deepEqual(result.error.issues[0]?.path, ['nick_name'])
+  }
+  assert.equal(accountSchemas.register.parse({ ...input, nick_name: ' 用户🪴 ' }).nick_name, '用户🪴')
+  assert.equal(accountSchemas.register.safeParse({ ...input, nick_name: '用户', bio: '额外内容' }).success, false)
   assert.equal(
-    accountSchemas.completeProfile.safeParse({
-      token,
+    accountSchemas.updateProfile.safeParse({
+      userId: 'f9b14725-e533-411f-996a-202dd88c24d2',
       nick_name: '用户',
       website_url: 'javascript:alert(1)',
     }).success,
@@ -81,8 +83,8 @@ test('profile rejects characters that PostgreSQL cannot store in each text field
     website_url: 'https://example.test/\0page',
   }
   for (const [field, value] of Object.entries(invalidValues)) {
-    const result = accountSchemas.completeProfile.safeParse({
-      token: 'x'.repeat(43),
+    const result = accountSchemas.updateProfile.safeParse({
+      userId: 'f9b14725-e533-411f-996a-202dd88c24d2',
       nick_name: '用户',
       [field]: value,
     })
@@ -96,19 +98,18 @@ test('password and profile schemas reject malformed Unicode while preserving emo
   const credentials = { email: 'unicode@example.test', password: invalid }
   const register = { ...credentials, code: '123456' }
   assert.equal(accountSchemas.login.safeParse(credentials).success, false)
-  assert.equal(accountSchemas.register.safeParse(register).success, false)
+  assert.equal(accountSchemas.register.safeParse({ ...register, nick_name: '用户' }).success, false)
   assert.equal(accountSchemas.resetPassword.safeParse({ ...register, confirmation: invalid }).success, false)
   const unicodePassword = '密碼🔑\ufffd'
   assert.equal(accountSchemas.login.parse({ ...credentials, password: unicodePassword }).password, unicodePassword)
 
-  const token = 'x'.repeat(43)
-  const profile = { token, nick_name: '新用户🪴' }
-  assert.deepEqual(accountSchemas.completeProfile.parse(profile), profile)
-  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, nick_name: invalid }).success, false)
-  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, bio: invalid }).success, false)
+  const edit = { userId: 'f9b14725-e533-411f-996a-202dd88c24d2', nick_name: '新用户🪴' }
+  assert.deepEqual(accountSchemas.updateProfile.parse(edit), edit)
+  assert.equal(accountSchemas.updateProfile.safeParse({ ...edit, nick_name: invalid }).success, false)
+  assert.equal(accountSchemas.updateProfile.safeParse({ ...edit, bio: invalid }).success, false)
   const url = `https://example.test/${invalid}`
-  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, avatar_url: url }).success, false)
-  assert.equal(accountSchemas.completeProfile.safeParse({ ...profile, website_url: url }).success, false)
+  assert.equal(accountSchemas.updateProfile.safeParse({ ...edit, avatar_url: url }).success, false)
+  assert.equal(accountSchemas.updateProfile.safeParse({ ...edit, website_url: url }).success, false)
 })
 
 test('only a current administrator can read their account summary with a page of users', async t => {
@@ -500,7 +501,7 @@ test(
 )
 
 test('registration clears prior login limits only after inserting the new account', redisTestOptions, async t => {
-  type StoredAccount = { id: string; password_hash: string }
+  type StoredAccount = Pick<User, 'id' | 'password_hash' | 'nick_name'>
   let stored: StoredAccount | undefined
   let failInsert = true
   const repository = {
@@ -508,7 +509,7 @@ test('registration clears prior login limits only after inserting the new accoun
       return Boolean(stored)
     },
     async findOne() {
-      return stored ? { ...stored, nick_name: null } : null
+      return stored ?? null
     },
     async insert(record: StoredAccount) {
       if (failInsert) throw new Error('test insert failed')
@@ -526,17 +527,18 @@ test('registration clears prior login limits only after inserting the new accoun
     (error: unknown) => error instanceof AccountError && error.status === 429,
   )
   await account.sendRegistrationCode({ email }, call)
-  const input = { email, password, code: lastCode() }
+  const input = accountSchemas.register.parse({ email, password, code: lastCode(), nick_name: ' 新用户 ' })
   await assert.rejects(account.register(input, call), /test insert failed/u)
   assert.equal(await redis.get(key), '11')
 
   failInsert = false
   await account.register(input, call)
+  assert.equal(stored?.nick_name, '新用户')
   assert.equal(await redis.get(key), null)
   assert.ok(await account.login({ email, password }, call))
 })
 
-test('a disabled account cannot log in or use a pending profile grant', redisTestOptions, async t => {
+test('a disabled account cannot log in or edit its profile', redisTestOptions, async t => {
   type StoredAccount = Pick<User, 'id' | 'password_hash' | 'forbidden' | 'nick_name'>
   let user: StoredAccount | undefined
   let authReads = 0
@@ -549,8 +551,8 @@ test('a disabled account cannot log in or use a pending profile grant', redisTes
       if (options.lock) assert.deepEqual(options.lock, { mode: 'pessimistic_read' })
       return user
     },
-    async insert(record: Pick<StoredAccount, 'id' | 'password_hash'>) {
-      user = { ...record, forbidden: false, nick_name: null }
+    async insert(record: Omit<StoredAccount, 'forbidden'>) {
+      user = { ...record, forbidden: false }
     },
     async update(where: FindOptionsWhere<User>) {
       if (user?.forbidden && where.forbidden === false) return { affected: 0 }
@@ -567,7 +569,7 @@ test('a disabled account cannot log in or use a pending profile grant', redisTes
   const loginKey = `9z:user-center:login:${createHash('sha256').update(email).digest('hex')}`
   const call = { caller: null }
   await account.sendRegistrationCode({ email }, call)
-  const { profileToken } = await account.register({ email, password, code: lastCode() }, call)
+  await account.register({ email, password, code: lastCode(), nick_name: '会员' }, call)
   assert.ok(user)
   user.forbidden = true
 
@@ -580,70 +582,8 @@ test('a disabled account cannot log in or use a pending profile grant', redisTes
   })
   assert.equal(await redis.get(loginKey), null)
   assert.equal(authReads, 0)
-  await assert.rejects(account.completeProfile({ token: profileToken, nick_name: 'Disabled' }, call), {
+  await assert.rejects(account.updateProfile({ userId: user.id, nick_name: 'Disabled' }, call), {
     status: 401,
   })
   assert.equal(profileWrites, 0)
-})
-
-test('profile completion preserves the saved result when authorization cannot continue', async t => {
-  const { default: profile } = await import('../dist/controllers/profile.rpc.js')
-  const token = 'p'.repeat(43)
-  const userId = '24e3fec9-3e76-4665-8798-af97861a8b4c'
-  const data = encodeHomRequest({
-    namespace: 'user-center',
-    path: 'profile',
-    method: 'POST',
-    // The input kind from the Gateway selects the response, independently of the original URL.
-    requestTarget: '/user-center/profile',
-    requestId: 'profile-continuation',
-    rawQuery: {},
-    headers: {
-      cookie: [`user_center_profile=${token}`],
-      'if-match': [`"${createHash('sha256').update(token).digest('hex')}"`],
-    },
-    body: { nick_name: '测试用户', loginChallenge: 'a'.repeat(43) },
-  })
-  const unavailable = () => Promise.reject(new RpcError('UNAVAILABLE'))
-  const timeout = () => Promise.reject(new RpcError('DEADLINE_EXCEEDED'))
-  const expired = () => encodeAuthorizationFailure({ status: 409, message: '已失效', code: 'login_expired' })
-  const unexpected = () => encodeAuthorizationFailure({ status: 500, message: '授权失败' })
-
-  for (const { name, phase, fail, status } of [
-    { name: 'unavailable before saving', phase: 'inspect', fail: unavailable, status: 503 },
-    { name: 'unavailable after saving', phase: 'apply', fail: unavailable, status: 200 },
-    { name: 'times out after saving', phase: 'apply', fail: timeout, status: 200 },
-    { name: 'expires after saving', phase: 'apply', fail: expired, status: 200 },
-    { name: 'unexpected failure after saving', phase: 'apply', fail: unexpected, status: 500 },
-  ]) {
-    await t.test(name, async () => {
-      let saved = false
-      const context = {
-        micro: {
-          async request(_service: string, _method: string, bytes: Uint8Array) {
-            const { action } = decodeAuthorizationCommand(bytes)
-            if (action === 'apply') assert.equal(saved, true)
-            if (action === phase) return fail()
-            assert.equal(action, 'inspect')
-            return encodeAuthorizationResult('inspect', { userId })
-          },
-        },
-        models: {
-          userAccount: {
-            async completeProfile(input: { expectedUserId?: string }) {
-              assert.equal(input.expectedUserId, userId)
-              saved = true
-            },
-          },
-        },
-      }
-      const method = profile(context as unknown as Context)
-      assert.equal(method.mode, RpcMode.Unary)
-      const response = decodeHomResponse(await method.handle({ data, signal: new AbortController().signal } as RpcCall))
-      assert.equal(saved, phase === 'apply')
-      assert.equal(response.status, status)
-      if (status === 200) assert.deepEqual(response.body, { ok: true })
-      assert.equal(response.headers?.['set-cookie'], undefined)
-    })
-  }
 })

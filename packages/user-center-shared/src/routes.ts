@@ -1,6 +1,8 @@
 import { gatewayHomPath, gatewayViewPath } from '@9z/gateway-shared/paths'
 
 export const userCenter = 'user-center'
+export const userScopesPath = 'users/scopes'
+export const userScopesApiPath = gatewayHomPath(userCenter, userScopesPath)
 export const userCenterUsersListPath = 'users/list'
 export const userCenterUserForbiddenPath = 'users/forbidden'
 export const userCenterUserForbiddenApiPath = gatewayHomPath(userCenter, userCenterUserForbiddenPath)

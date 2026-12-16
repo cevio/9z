@@ -1,10 +1,30 @@
+import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
+import { homeMemberAccount, resolveHome } from '@9z/home-shared'
+import { userCenterPagePath } from '@9z/user-center-shared'
 import { accountPage, accountPageIdentity } from '../http/account-page.js'
 
-export default accountPage('profile', '完善资料', async (ctx, request, _returnTo, signal) => {
+export default accountPage('profile', '个人信息', async (ctx, request, _returnTo, signal) => {
   const identity = await accountPageIdentity(ctx, request, signal)
-  if (!identity) return
-  const profile = await ctx.models.userProfile.getProfile({ userId: identity.userId }, { caller: null, signal })
-  if (!profile) return { status: 403 }
+  if (!identity) {
+    return {
+      status: 302,
+      location: authStartLocation(AuthorizationScene.Web, userCenterPagePath('profile')),
+      headers: { 'cache-control': ['no-store'] },
+    }
+  }
+  const lookup = { userId: identity.userId }
+  const call = { caller: null, signal }
+  const [profile, account, { title, links }] = await Promise.all([
+    ctx.models.userProfile.getProfile(lookup, call),
+    ctx.models.userProfile.getAccount(lookup, call),
+    resolveHome(ctx.micro, { signal }),
+  ])
+  if (!profile || !account) return { status: 403 }
   const { userId, nick_name, avatar_url, bio, website_url } = profile
-  return { title: '修改个人信息', profile: { userId, nick_name, avatar_url, bio, website_url } }
+  return {
+    title,
+    links,
+    account: homeMemberAccount(account),
+    profile: { userId, nick_name, avatar_url, bio, website_url },
+  }
 })

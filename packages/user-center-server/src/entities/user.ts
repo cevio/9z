@@ -4,6 +4,7 @@ export interface User {
   id: string
   email: string
   password_hash: string
+  scope_version: number
   is_admin: boolean
   forbidden: boolean
   nick_name: string | null
@@ -21,6 +22,7 @@ export const userEntity = new EntitySchema<User>({
     id: { type: 'uuid', primary: true },
     email: { type: 'varchar', length: 254 },
     password_hash: { type: 'text' },
+    scope_version: { type: 'integer', default: 0 },
     is_admin: { type: 'boolean', default: false },
     forbidden: { type: 'boolean', default: false },
     nick_name: { type: 'varchar', length: 80, nullable: true },

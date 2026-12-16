@@ -19,7 +19,7 @@ export function ControlShell({
   account,
   navigation,
   activePath = overview,
-  title = '总览',
+  title,
   children,
 }: ControlShellProps): ReactElement {
   return h(ControlLayout, {

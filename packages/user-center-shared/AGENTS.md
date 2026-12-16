@@ -4,3 +4,5 @@
 - `./users` 提供内部用户查询的 RPC 契约和调用函数。用户资料读取使用资料缓存。鉴权通过 `getUserAdminStatus()` 读取数据库中当前的管理员权限。用户中心服务拥有账号和权限数据。
 - 已登录账号的昵称、头像和邮箱由 `getUserAccount()` 查询。User Center 通过 Auth Center 验证传入的浏览器会话，只返回该会话本人的信息。
 - 用本包测试检查查询契约，通过根 `pnpm test` 验证实际入口。
+
+- `./scopes` 的 `scopeId`、`scopeNamespace` 及 `groupScopes` 统一约束目录和 MCP Controller 的权限标识与归属。该入口提供目录、当前权限查询和提交协议。`getConsentAccount` 用相同输入调用 `users.consent`，从已验证的用户 ID 取得 `{ email, groups }` 或 `null`，供授权页使用。服务端调用透传取消信号。根入口只提供浏览器可用的地址，目录核实和用户绑定由 User Center 管理。

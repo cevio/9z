@@ -1,18 +1,14 @@
+import { readCookie } from '@9z/gateway-shared/protocol'
 import type { AuthorizationResponse, VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { defineService, type InferService } from '@ainess/framework'
 import type {} from '@ainess/ioredis'
 import type { AuthorizationRequest, CheckDecision } from '../adapters/base-authorization-adapter.js'
-import {
-  flowCookieName,
-  flowCookie,
-  readCookie,
-  type WebAuthorizationAdapter,
-} from '../adapters/web-authorization-adapter.js'
+import { flowCookieName, flowCookie, type WebAuthorizationAdapter } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
 import { RedisWebAuthorizationStore } from '../stores/web-store.js'
 
-type WebLogin = { challenge: string; binding: string; returnTo: string; identity: VerifiedLoginProof | null }
+type WebLogin = { challenge: string; binding: string; returnTo: string }
 
 class AuthCenter {
   constructor(
@@ -25,7 +21,10 @@ class AuthCenter {
     return this.web.logout(request)
   }
 
-  async beginWeb(request: AuthorizationRequest<AuthorizationScene.Web>): Promise<
+  async beginWeb(
+    request: AuthorizationRequest<AuthorizationScene.Web>,
+    continuation?: string,
+  ): Promise<
     | { kind: 'ready'; returnTo: string; response: AuthorizationResponse }
     | {
         kind: 'login_required'
@@ -39,10 +38,10 @@ class AuthCenter {
     }
 
     const { returnTo } = decision.params
-    const { challenge, binding } = await this.store.begin({ returnTo })
+    const { challenge, binding } = await this.store.begin({ returnTo, continuation })
     return {
       kind: 'login_required',
-      flow: { challenge, binding, returnTo, identity: null },
+      flow: { challenge, binding, returnTo },
       response: {
         status: 200,
         headers: { 'cache-control': ['no-store'], 'set-cookie': [flowCookie(this.submitPath, challenge, binding)] },
@@ -60,20 +59,10 @@ class AuthCenter {
   }
 
   async readWebLogin(challenge: string, headers: Headers): Promise<WebLogin> {
-    const binding = readCookie(headers, flowCookieName(challenge))
+    const binding = readCookie(headers.get('cookie'), flowCookieName(challenge))
     const flow = binding && (await this.store.read(challenge, binding))
     if (!flow) throw expiredLogin()
     return { challenge, binding, ...flow }
-  }
-
-  async completeVerifiedWebLogin(challenge: string, headers: Headers) {
-    const flow = await this.readWebLogin(challenge, headers)
-    if (!flow.identity) throw expiredLogin()
-    return this.completeWebLogin(flow, flow.identity)
-  }
-
-  async holdWebLogin({ challenge, binding }: WebLogin, identity: VerifiedLoginProof) {
-    if (!(await this.store.hold(challenge, binding, identity))) throw expiredLogin()
   }
 
   async completeWebLogin({ challenge, binding, returnTo }: WebLogin, identity: VerifiedLoginProof) {

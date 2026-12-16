@@ -1,4 +1,5 @@
 import { addAbortListener } from 'node:events'
+import { buffer } from 'node:stream/consumers'
 import {
   matchesPageProviderPath,
   type ScopedPagePath,
@@ -6,7 +7,7 @@ import {
 } from '@9z/page-routing-shared'
 import type { MicroClient } from '@ainess/micro'
 import { loadMicroControllers, type MicroControllerDirectoryOptions } from '@ainess/micro/controllers'
-import { type RpcMethod, RpcError, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
+import { type RpcCallOptions, type RpcMethod, RpcError, RpcMode, rpcPayloadLimit } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import {
@@ -21,30 +22,41 @@ import {
   readPageResponse,
   scopedPageMethod,
 } from './page.js'
-import {
-  decodeGatewayRequest,
-  decodeJson,
-  encodeJson,
-  encodeViewRequest,
-  type GatewayRequest,
-  gatewayRequestSchema,
-  type HomRequest,
-  namespaceSchema,
-} from './protocol.js'
+import { decodeJson, encodeJson, encodeViewRequest, type HomRequest, namespaceSchema, rpcFrames } from './protocol.js'
+import { decodeGatewayCall, guardInternal } from './rpc.js'
 
 type UnaryMethod = Extract<RpcMethod, { mode: RpcMode.Unary }>
 type UnaryController = (ctx: Context) => Omit<UnaryMethod, 'name'>
-type HomCall = Omit<Parameters<UnaryMethod['handle']>[0], 'data'> & { data: HomRequest }
-type PublicController = (ctx: Context) => {
-  mode: RpcMode.Unary
+type HomCall = Omit<Parameters<UnaryMethod['handle']>[0], 'data'> & {
+  data: HomRequest
+  input?: AsyncIterable<Uint8Array>
+}
+type InputMethod = Extract<RpcMethod, { mode: RpcMode.ClientStream }>
+type InputController = (ctx: Context) => Omit<InputMethod, 'name'>
+type StreamMethod = Extract<RpcMethod, { mode: RpcMode.ServerStream }>
+type StreamController = (ctx: Context) => Omit<StreamMethod, 'name'>
+type PublicController<Mode extends RpcMode = RpcMode.Unary | RpcMode.ServerStream | RpcMode.ClientStream> = (
+  ctx: Context,
+) => {
+  mode: Mode
   handle(call: HomCall): ReturnType<UnaryMethod['handle']>
 }
 type Micro = Pick<MicroClient, 'request'>
-type PageMicro = Pick<MicroClient, 'request' | 'stream'>
+type StreamingMicro = Pick<MicroClient, 'request' | 'stream'>
 type RequestOptions = Parameters<MicroClient['request']>[3]
 type PageRoute = ScopedPagePath | { namespace: string; operation: string }
-const publicHandlers = new WeakSet<UnaryMethod['handle']>()
-const publicMethodList = z.array(z.string().min(1))
+const publicHandlers = new WeakSet<UnaryMethod['handle'] | StreamMethod['handle'] | InputMethod['handle']>()
+const methodName = z.string().min(1)
+const publicMethodList = z.array(
+  z.union([
+    methodName,
+    z.strictObject({ name: methodName, mode: z.literal([RpcMode.ServerStream, RpcMode.ClientStream]) }),
+  ]),
+)
+type PublishedMethod = z.output<typeof publicMethodList>[number]
+function publishedName(method: PublishedMethod) {
+  return typeof method === 'string' ? method : method.name
+}
 const invalidRpcSegment = /[\\:*?#{}()[\].]/u
 
 export const publicHOMMethodsOperation = 'hom.list'
@@ -57,35 +69,30 @@ export function publicHOMMethodName(path: string, prefix = ''): string | undefin
   return prefix + segments.join('.')
 }
 
-export function definePublicHOMController(create: PublicController): UnaryController {
-  return ctx => {
+export function definePublicHOMController(create: PublicController<RpcMode.Unary>): UnaryController
+export function definePublicHOMController(
+  create: PublicController,
+): (ctx: Context) => ReturnType<UnaryController | StreamController | InputController>
+export function definePublicHOMController(create: PublicController) {
+  return (ctx: Context) => {
     const controller = create(ctx)
-    const handle: UnaryMethod['handle'] = call => {
-      call.signal.throwIfAborted()
-      let data: GatewayRequest
-      try {
-        data = decodeGatewayRequest(call.data)
-      } catch (cause) {
-        throw new RpcError('INVALID_ARGUMENT', 'Invalid Gateway request', { cause })
-      }
-      if (data.kind !== 'hom') throw new RpcError('NOT_FOUND', 'Unsupported Gateway request kind')
-      return controller.handle({ ...call, data })
+    const handle: UnaryMethod['handle'] = call => controller.handle({ ...call, data: decodeGatewayCall(call, 'hom') })
+    if (controller.mode === RpcMode.ServerStream) {
+      const stream: StreamMethod['handle'] = async call => rpcFrames(await handle(call), rpcPayloadLimit(), call.signal)
+      publicHandlers.add(stream)
+      return { mode: RpcMode.ServerStream as const, handle: stream }
     }
     publicHandlers.add(handle)
-    return { mode: controller.mode, handle }
+    if (controller.mode === RpcMode.ClientStream) return { mode: RpcMode.ClientStream as const, handle }
+    return { mode: RpcMode.Unary as const, handle }
   }
 }
 
-function isGatewayRequest(data: Uint8Array) {
-  if (!data.byteLength) return false
-  try {
-    const input = decodeJson(data)
-    if (!input || typeof input !== 'object' || !('kind' in input)) return false
-    return gatewayRequestSchema.safeParse(input).success
-  } catch {
-    // Internal RPC owns payloads that the Gateway codec cannot decode or validate.
-    return false
-  }
+const internalMethods = new WeakMap<object, readonly RpcMethod[]>()
+
+export function provideInternalMethods<T extends object>(service: T, methods: readonly RpcMethod[]): T {
+  internalMethods.set(service, methods)
+  return service
 }
 
 export function publicHOMControllers({
@@ -104,26 +111,28 @@ export function publicHOMControllers({
     inject,
     async apply(ctx: Context) {
       const methods = await loadMicroControllers(ctx, options)
-      const published: string[] = []
-      const guarded = methods.map(method => {
-        if (method.name.startsWith(pageMethodPrefix)) {
-          throw new TypeError(`RPC method "${method.name}" uses the reserved page prefix "${pageMethodPrefix}"`)
+      const published: PublishedMethod[] = []
+      const guarded: RpcMethod[] = []
+      const names = new Set([publicHOMMethodsOperation])
+      function add(method: RpcMethod, internal: boolean) {
+        if (method.name.startsWith(pageMethodPrefix) || names.has(method.name))
+          throw new TypeError(`Duplicate or reserved RPC method "${method.name}"`)
+        names.add(method.name)
+        if (!internal && method.mode !== RpcMode.Bidi && publicHandlers.has(method.handle)) {
+          published.push(method.mode === RpcMode.Unary ? method.name : { name: method.name, mode: method.mode })
+          guarded.push(method)
+        } else {
+          // A second Micro call may reach a different instance while a service is being replaced.
+          guarded.push(guardInternal(method))
         }
-        if (method.mode !== RpcMode.Unary) return method
-        if (publicHandlers.has(method.handle)) {
-          published.push(method.name)
-          return method
-        }
-        const handle: UnaryMethod['handle'] = call => {
-          // A second Micro call may reach another instance while a service is being replaced.
-          if (isGatewayRequest(call.data)) throw new RpcError('NOT_FOUND', 'RPC method is internal')
-          return method.handle(call)
-        }
-        return { ...method, handle }
-      })
+      }
+      for (const method of methods) add(method, false)
+      for (const key of Object.keys(ctx.fiber.inject)) {
+        for (const method of internalMethods.get(ctx.get(key)) ?? []) add(method, true)
+      }
       const pages = await loadPageControllers(ctx, options, authorizePage, renderPageError, scopePage)
       published.push(...pages.map(page => page.name))
-      const catalogue = encodeJson(published.sort())
+      const catalogue = encodeJson(published.sort((a, b) => (publishedName(a) < publishedName(b) ? -1 : 1)))
       ctx.provide('microControllers', [
         ...guarded,
         ...pages,
@@ -140,11 +149,7 @@ export function publicHOMControllers({
   }
 }
 
-export async function listPublicHOMMethods(
-  micro: Micro,
-  namespace: string,
-  options?: RequestOptions,
-): Promise<string[]> {
+async function publicMethods(micro: Micro, namespace: string, options?: RequestOptions) {
   const reply = await micro.request(namespace, publicHOMMethodsOperation, undefined, options)
   try {
     return publicMethodList.parse(decodeJson(reply))
@@ -153,22 +158,38 @@ export async function listPublicHOMMethods(
   }
 }
 
+export async function listPublicHOMMethods(micro: Micro, namespace: string, options?: RequestOptions) {
+  return (await publicMethods(micro, namespace, options)).map(publishedName)
+}
+
 export async function findPublicHOMRpc(
-  micro: Micro,
+  micro: StreamingMicro,
   { namespace, operation }: { namespace: string; operation: string },
   options?: RequestOptions,
 ) {
   if (operation.startsWith(pageMethodPrefix)) return
-  const published = await listPublicHOMMethods(micro, namespace, options)
-  if (!published.includes(operation)) return
-  return async <Result>(payload: Uint8Array, decode: (data: Uint8Array) => Result): Promise<Result> => {
-    const response = await micro.request(namespace, operation, payload, options)
+  const published = await publicMethods(micro, namespace, options)
+  const method = published.find(item => publishedName(item) === operation)
+  if (!method) return
+  const acceptsUpload = typeof method !== 'string' && method.mode === RpcMode.ClientStream
+  async function forward<Result>(
+    payload: Uint8Array,
+    decode: (data: Uint8Array) => Result,
+    input?: RpcCallOptions['input'],
+  ): Promise<Result> {
+    const response =
+      typeof method === 'string'
+        ? await micro.request(namespace, operation, payload, options)
+        : acceptsUpload
+          ? await micro.request(namespace, operation, payload, { ...options, input: input ?? async function* () {} })
+          : await buffer(micro.stream(namespace, operation, payload, options))
     try {
       return decode(response)
     } catch (cause) {
       throw new RpcError('INTERNAL', 'Invalid target response', { cause })
     }
   }
+  return Object.assign(forward, { acceptsUpload })
 }
 
 export function splitScopedPagePath(value: string): ScopedPagePath | undefined {
@@ -176,7 +197,12 @@ export function splitScopedPagePath(value: string): ScopedPagePath | undefined {
   if (scope && namespaceSchema.safeParse(scope.namespace).success) return scope
 }
 
-export async function openPublicPage(micro: PageMicro, route: PageRoute, payload: Uint8Array, signal?: AbortSignal) {
+export async function openPublicPage(
+  micro: StreamingMicro,
+  route: PageRoute,
+  payload: Uint8Array,
+  signal?: AbortSignal,
+) {
   const { namespace } = route
   const path = 'path' in route ? route.path : undefined
   const operation = 'operation' in route ? route.operation : publicHOMMethodName(route.path, pageMethodPrefix)
@@ -210,7 +236,7 @@ export async function openPublicPage(micro: PageMicro, route: PageRoute, payload
 }
 
 export async function forwardScopedPage(
-  micro: PageMicro,
+  micro: StreamingMicro,
   { data, signal }: PageCall,
   next: ScopedPagePath,
 ): Promise<PageControllerResponse> {

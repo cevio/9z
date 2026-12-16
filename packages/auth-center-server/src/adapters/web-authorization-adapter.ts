@@ -1,3 +1,4 @@
+import { readCookie } from '@9z/gateway-shared/protocol'
 import type { AuthorizationResponse, VerifiedIdentity, VerifiedLoginProof } from '@9z/auth-center-shared'
 import { AuthorizationScene, authContinueLocation, authContinuePath, authStartPath } from '@9z/auth-center-shared/scene'
 import { normalizeGatewayViewPath } from '@9z/gateway-shared/paths'
@@ -14,15 +15,6 @@ const localOrigin = 'https://website.invalid'
 export const sessionCookieName = '__Host-9z_session'
 export const flowCookieName = (challenge: string) => `__Secure-9z_flow-${challenge}`
 
-export function readCookie(headers: Headers, name: string) {
-  const prefix = `${name}=`
-  const cookies = headers.get('cookie')?.split(';')
-  return cookies
-    ?.map(value => value.trim())
-    .find(value => value.startsWith(prefix))
-    ?.slice(prefix.length)
-}
-
 export function flowCookie(path: string, challenge: string, value: string, age = WEB_FLOW_AGE) {
   return `${flowCookieName(challenge)}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`
 }
@@ -34,7 +26,7 @@ function sessionCookie(token: string, age: number) {
 type WebParams = { returnTo: string }
 type WebState = { params: WebParams; identity: VerifiedIdentity | null }
 type WebCommand = { kind: AuthorizationScene.Web; data: WebParams }
-type WebResult = { returnTo: string; session?: { token: string; maxAge: number } }
+type WebResult = { continuation?: string; returnTo: string; session?: { token: string; maxAge: number } }
 type WebResponse = Pick<AuthorizationResponse, 'body' | 'view'>
 type WebLogoutCommand = WebParams & { token: string | undefined }
 type WebAuthorizationContext =
@@ -113,7 +105,7 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
 
   protected async checkState({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<WebState> {
     const webParams = normalizeWebParams(params, this.loginPath)
-    const token = readCookie(headers, sessionCookieName)
+    const token = readCookie(headers.get('cookie'), sessionCookieName)
     const identity = token ? await this.services.findSession(token) : null
     return { params: webParams, identity }
   }
@@ -130,16 +122,16 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
     return result
   }
 
-  protected responseReturn({ returnTo, session }: WebResult): ResponseParts<WebResponse> {
+  protected responseReturn({ returnTo, session, continuation }: WebResult): ResponseParts<WebResponse> {
     return {
-      body: { ok: true, redirectTo: authContinueLocation(returnTo) },
+      body: { ok: true, redirectTo: continuation ?? authContinueLocation(returnTo) },
       view: { href: returnTo },
       ...(session && { headers: { 'set-cookie': [sessionCookie(session.token, session.maxAge)] } }),
     }
   }
 
   protected logoutInput({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): WebLogoutCommand {
-    return { ...normalizeWebParams(params), token: readCookie(headers, sessionCookieName) }
+    return { ...normalizeWebParams(params), token: readCookie(headers.get('cookie'), sessionCookieName) }
   }
 
   protected logoutReturn({ returnTo }: WebParams): ResponseParts<WebResponse> {
@@ -160,7 +152,11 @@ export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore,
         const session = await store.finish(flow.id, flow.proof, identity)
         if (!session) throw expiredLogin()
         const { returnTo, token, maxAge } = session
-        return { returnTo: replaceRetiredViewPath(returnTo), session: { token, maxAge } }
+        return {
+          continuation: session.continuation,
+          returnTo: replaceRetiredViewPath(returnTo),
+          session: { token, maxAge },
+        }
       },
     },
     loginPath,

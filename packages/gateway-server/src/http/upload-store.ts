@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { rpcPayloadLimit } from '@ainess/rpc'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { isAbsolute, join } from 'node:path'
@@ -31,6 +32,7 @@ type UploadContent = NonNullable<HomRequest['upload']>
 
 interface StagedUpload {
   content: UploadContent
+  input?: (signal: AbortSignal) => AsyncIterable<Uint8Array>
   discard?: () => Promise<void>
 }
 
@@ -93,10 +95,10 @@ async function receiveMultipart(
       if (!diskSignal.aborted) fail(new GatewayHttpError(400, 'Upload file field name is required'))
       return
     }
-    const fileKey = randomUUID()
-    const file = { fieldName, fileKey, originalName: originalName ?? '', mediaType, sizeBytes: 0 }
+    const fileName = String(files.length)
+    const file = { fieldName, originalName: originalName ?? '', mediaType, sizeBytes: 0 }
     files.push(file)
-    const destination = createWriteStream(join(scratch, fileKey), { flags: 'wx', mode: 0o600 })
+    const destination = createWriteStream(join(scratch, fileName), { flags: 'wx', mode: 0o600 })
     body.once('limit', () => fail(new GatewayHttpError(413, 'Uploaded file is too large')))
     writes.push(
       pipeline(body, destination, { signal: diskSignal }).then(
@@ -144,12 +146,13 @@ export async function createUploadStore(settings: UploadSettings, report: (error
   await mkdir(root, { mode: 0o700, recursive: true })
 
   const lifetime = new AbortController()
+  const active = new Set<string>()
   const receives = new Set<Promise<StagedUpload>>()
   let sweeping: Promise<void> | undefined
   async function purgeExpired() {
     const now = Date.now()
     for (const entry of await readdir(root, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue
+      if (!entry.isDirectory() || active.has(entry.name)) continue
       const expiry = /^(?:hom-(\d+)-[0-9a-f-]{36}|pending-hom-(\d+)-[a-zA-Z0-9]{6})$/.exec(entry.name)
       if (expiry && Number(expiry[1] ?? expiry[2]) <= now) {
         await rm(join(root, entry.name), { force: true, recursive: true }).catch(report)
@@ -190,8 +193,20 @@ export async function createUploadStore(settings: UploadSettings, report: (error
       await rename(directory, destination)
       directory = destination
       signal.throwIfAborted()
-      for (const file of content.files) file.fileKey = `${folder}/${file.fileKey}`
-      return { content, discard: () => rm(destination, { force: true, recursive: true }) }
+      active.add(folder)
+      return {
+        content,
+        async *input(signal: AbortSignal) {
+          for (let index = 0; index < content.files.length; index++) {
+            signal.throwIfAborted()
+            yield* createReadStream(join(destination, String(index)), { signal, highWaterMark: rpcPayloadLimit() })
+          }
+        },
+        discard() {
+          active.delete(folder)
+          return rm(destination, { force: true, recursive: true })
+        },
+      }
     } catch (error) {
       await rm(directory, { force: true, recursive: true }).catch(report)
       if (timeout.aborted && signal.reason === timeout.reason) {

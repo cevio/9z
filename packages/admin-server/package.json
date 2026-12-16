@@ -58,6 +58,8 @@
     "@ainess/rsc": "4.0.0",
     "@ainess/runtime": "4.0.0",
     "@deepseek-ai/cordis": "4.1.0",
+    "@dnd-kit/react": "0.5.4",
+    "cn": "0.5.2",
     "ioredis": "6.1.1",
     "lucide-react": "1.89.0",
     "react": "19.3.1",

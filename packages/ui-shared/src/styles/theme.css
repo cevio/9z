@@ -7,54 +7,148 @@
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   --color-site-mark: #ef5725;
   --color-site-current: #f4602a;
-  --text-site-name: 1.65rem;
+  --text-site-name: 1.375rem;
   --text-home-heading: 1.56rem;
   --text-home-heading-sm: 1.375rem;
   --text-home-copy-sm: 0.975rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-surface: var(--surface);
-  --color-card: var(--surface);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--popover, var(--surface));
-  --color-popover-foreground: var(--popover-foreground, var(--foreground));
-  --color-accent: var(--accent, var(--muted));
-  --color-accent-foreground: var(--accent-foreground, var(--foreground));
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar, var(--background));
-  --color-sidebar-foreground: var(--sidebar-foreground, var(--foreground));
-  --color-sidebar-primary: var(--sidebar-primary, var(--primary));
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground, var(--primary-foreground));
-  --color-sidebar-accent: var(--sidebar-accent, var(--muted));
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground, var(--foreground));
-  --color-sidebar-border: var(--sidebar-border, var(--border));
-  --color-sidebar-ring: var(--sidebar-ring, var(--ring));
-  --color-destructive: var(--destructive);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-surface: var(--surface);
+  --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
-[data-ui-theme="site"] {
-  --background: #fafaf9;
-  --foreground: #191918;
-  --surface: #fff;
-  --primary: #1c1c1a;
-  --primary-foreground: var(--surface);
-  --secondary: var(--muted);
-  --secondary-foreground: var(--foreground);
-  --muted: color-mix(in oklch, var(--foreground) 6%, var(--background));
-  --muted-foreground: #646462;
-  --border: #dcdcd8;
-  --input: var(--border);
-  --ring: #50504b;
-  --destructive: #a3302b;
-  --radius: 8px;
+[data-ui-theme="site"],
+[data-ui-theme="control"] {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --surface: var(--card);
+}
+
+[data-ui-theme="site"].dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* Keep browser defaults outside the shared controls and their portals. */
+@layer base {
+  :where([data-ui-theme="site"], [data-ui-theme="control"]) {
+    font-family: var(--font-sans);
+  }
+
+  :where([data-slot], [data-sidebar]),
+  :where([data-slot], [data-sidebar])::before,
+  :where([data-slot], [data-sidebar])::after {
+    box-sizing: border-box;
+    border: 0 solid var(--border);
+    margin: 0;
+    padding: 0;
+  }
+
+  :where(button, input, textarea, select):where([data-slot], [data-sidebar]) {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+  }
+
+  :where(a[data-slot], a[data-sidebar]) {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :where(ol, ul)[data-slot] {
+    list-style: none;
+  }
+
+  :where(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
+    [data-slot="dropdown-menu-content"]
+  ) {
+    color: var(--foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot] {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+  }
 }

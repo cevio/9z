@@ -1,21 +1,30 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath } from 'node:fs/promises'
+import { registerHooks } from 'node:module'
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { gatewayService, type PageResponse, type ViewSlot, type ViewTarget } from '@9z/gateway-shared'
-import { loadPublishedRscBuild, rscBuildDirectory } from '@9z/rsc-shared'
+import { loadPublishedRscBuild } from '@9z/rsc-shared'
+import type { BuildIdentity } from '@9z/rsc-shared/artifacts'
+import { createRscResolver } from '@9z/rsc-shared/resolver'
+import { SiteIcon } from '@9z/ui-shared/site-icon'
 import type { HttpService } from '@ainess/http'
-import type { RscRenderStream } from '@ainess/rsc'
+import type { RscRenderer, RscRenderStream } from '@ainess/rsc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
-import { createMicroRscRenderer } from '@ainess/rsc/micro'
 import { startRscArtifactWorker } from '@ainess/rsc/worker'
 import { mountRscHostRenderer, type RscHostPageOptions, type RscHostRenderer } from '@ainess/rsc-host'
 import { waitForSignal } from '@ainess/runtime/abort'
 import type { Context } from '@deepseek-ai/cordis'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import type { GatewayViewMount } from '../app.js'
 import type { HomePageInput } from './home-page.js'
 import { homeEntryId, homePublicationFile } from './home-publication.js'
-import { withViewport } from './layout.js'
+import { withPageMetadata } from './layout.js'
 
 const clientPath = '/-/rsc/client'
 const assetsPath = '/-/rsc/assets'
+const iconHref = `data:image/svg+xml,${encodeURIComponent(renderToStaticMarkup(createElement(SiteIcon)))}`
 const browserDirectory = new URL('../browser/', import.meta.url)
 export const pageClient = {
   clientEntry: `${clientPath}/entry.js`,
@@ -53,54 +62,37 @@ function takePageStream(context: unknown, signal?: AbortSignal) {
   return open(signal)
 }
 
-type BuildIdentity = Pick<ViewTarget, 'moduleId' | 'buildId'>
-
-function providerBuilds(micro: Context['micro'], artifactDirectory: string, signal: AbortSignal) {
-  async function open(target: BuildIdentity) {
-    const directory = rscBuildDirectory(artifactDirectory, target)
-    const artifact = await openRscArtifact(directory, { signal }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT' || error.path !== directory) throw error
+async function providerBuilds(ctx: Context) {
+  const directory = join(homedir(), '.registry/cache/personal-website/rsc')
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const cacheUrl = pathToFileURL((await realpath(directory)) + sep).href
+  // Cached SSR modules live outside node_modules. Share the host's React instance even after an npm upgrade.
+  ctx.effect(() => {
+    const hooks = registerHooks({
+      resolve(specifier, context, next) {
+        if (context.parentURL?.startsWith(cacheUrl) && /^react(?:-dom)?(?:\/|$)/u.test(specifier)) {
+          return { shortCircuit: true, url: import.meta.resolve(specifier) }
+        }
+        return next(specifier, context)
+      },
     })
+    return () => hooks.deregister()
+  })
+  const remote = createRscResolver({ directory, discovery: ctx.registryClient.discovery })
+  ctx.effect(() => () => remote.close())
+  return async function resolve(target: BuildIdentity) {
+    if (target.moduleId === gatewayService) return
+    const artifact = await remote.resolve(target)
     if (!artifact) return
-    if (artifact.manifest.moduleId !== target.moduleId || artifact.manifest.buildId !== target.buildId) {
-      throw new TypeError(`Unexpected RSC build at ${directory}`)
-    }
-    const renderer = createMicroRscRenderer(micro, {
-      service: target.moduleId,
-      timeoutMs: false,
-      firstResponseTimeoutMs: 5_000,
-      readIdleTimeoutMs: 30_000,
-    })
     return {
       directory: artifact.root,
       artifact,
       renderer: {
-        async render(request: Parameters<typeof renderer.render>[0]) {
-          return takePageStream(request.context, request.signal) ?? renderer.render(request)
+        async render(request: Parameters<RscRenderer['render']>[0]) {
+          return takePageStream(request.context, request.signal) ?? remote.renderer(target).render(request)
         },
       },
     }
-  }
-
-  // The gateway's page ownership check and the host resolver share one verified artifact.
-  const builds = new Map<string, ReturnType<typeof open>>()
-  return async function resolve(target: BuildIdentity) {
-    if (target.moduleId === gatewayService) return
-    const key = `${target.moduleId}/${target.buildId}`
-    const existing = builds.get(key)
-    if (existing) return existing
-    const loading = open(target).then(
-      build => {
-        if (!build) builds.delete(key)
-        return build
-      },
-      error => {
-        builds.delete(key)
-        throw error
-      },
-    )
-    builds.set(key, loading)
-    return loading
   }
 }
 
@@ -138,9 +130,9 @@ declare module '@deepseek-ai/cordis' {
 export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
   return {
     name: 'gateway-web',
-    inject: ['http', 'micro', 'gatewaySettings'],
+    inject: ['http', 'registryClient'],
     async apply(ctx: Context) {
-      const { http, micro } = ctx
+      const { http } = ctx
       const home = await loadPublishedRscBuild(homePublicationFile, openRscArtifact, {
         service: gatewayService,
         entryId: homeEntryId,
@@ -151,7 +143,7 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
       const homeTarget = { moduleId: manifest.moduleId, buildId: manifest.buildId, entryId: homeEntryId }
       const lifetime = new AbortController()
       ctx.effect(() => () => lifetime.abort())
-      const resolve = providerBuilds(micro, ctx.gatewaySettings.initial.artifactDirectory, lifetime.signal)
+      const resolve = await providerBuilds(ctx)
       await mountBrowserAssets(ctx, http)
       const host = await mountRscHostRenderer(http, {
         builds: [
@@ -165,6 +157,7 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
             },
           },
         ],
+        maxInlineFlightBytes: 16 * 1024 * 1024,
         resolveBuild: resolve,
         assetsPath,
         signal: lifetime.signal,
@@ -215,7 +208,7 @@ export function gatewayWeb(viewMounts: readonly GatewayViewMount[]) {
             await host.renderPage(
               request,
               { title, lang, slots: [{ target, input: null, context }, ...fragments.map(toRenderSlot)] },
-              { ...page, layout: withViewport(page.layout) },
+              { ...page, layout: withPageMetadata(iconHref, page.layout) },
             )
           } catch (error) {
             request.res.off('close', closeOnResponse)

@@ -23,6 +23,15 @@
     ".": {
       "types": "./dist/app.d.ts",
       "default": "./dist/app.js"
+    },
+    "./testing": "./test/gateway.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/app.d.ts",
+        "default": "./dist/app.js"
+      }
     }
   },
   "scripts": {
@@ -33,6 +42,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/mcp-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
     "@9z/home-shared": "workspace:*",
     "@9z/rsc-shared": "workspace:*",

@@ -17,8 +17,11 @@ import FileText from 'lucide-react/icons/file-text'
 import Frame from 'lucide-react/icons/frame'
 import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import LayoutGrid from 'lucide-react/icons/layout-grid'
+import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
 import Users from 'lucide-react/icons/users'
 import type { NavigationEntry } from './navigation-links.js'
+
+export const overviewLabel = '编排'
 
 const navigationIcons = new Map([
   ['file-text', FileText],
@@ -48,16 +51,14 @@ export default function ControlNavigation({
   return (
     <nav aria-label="控制台菜单" className="flex flex-col gap-2">
       <SidebarGroup>
-        <SidebarGroupLabel>后台管理</SidebarGroupLabel>
+        <SidebarGroupLabel>后台</SidebarGroupLabel>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              render={<a href={overview} />}
-              aria-current={overviewCurrent ? 'page' : undefined}
-              tooltip="总览"
-            >
-              <LayoutGrid aria-hidden="true" />
-              <span>总览</span>
+            <SidebarMenuButton asChild tooltip={overviewLabel}>
+              <a href={overview} aria-current={overviewCurrent ? 'page' : undefined}>
+                <PanelsTopLeft aria-hidden="true" />
+                <span>{overviewLabel}</span>
+              </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
           {items.map(item => {
@@ -65,34 +66,33 @@ export default function ControlNavigation({
             if ('children' in item) {
               const Icon = publishedIcon ?? FileText
               return (
-                <Collapsible
-                  key={item.id}
-                  render={<SidebarMenuItem />}
-                  defaultOpen={item.id === openGroupId}
-                  className="group/collapsible"
-                >
-                  <CollapsibleTrigger render={<SidebarMenuButton tooltip={item.title} />}>
-                    <Icon aria-hidden="true" />
-                    <span>{item.title}</span>
-                    <ChevronRight
-                      className="ml-auto transition-transform duration-200 group-data-open/collapsible:rotate-90"
-                      aria-hidden="true"
-                    />
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub>
-                      {item.children.map(link => (
-                        <SidebarMenuSubItem key={link.id}>
-                          <SidebarMenuSubButton
-                            href={link.href}
-                            aria-current={link.id === activeId ? 'page' : undefined}
-                          >
-                            <span>{link.title}</span>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                      ))}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
+                <Collapsible key={item.id} asChild defaultOpen={item.id === openGroupId} className="group/collapsible">
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton tooltip={item.title}>
+                        <Icon aria-hidden="true" />
+                        <span>{item.title}</span>
+                        <ChevronRight
+                          className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
+                          aria-hidden="true"
+                        />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {item.children.map(link => (
+                          <SidebarMenuSubItem key={link.id}>
+                            <SidebarMenuSubButton
+                              href={link.href}
+                              aria-current={link.id === activeId ? 'page' : undefined}
+                            >
+                              <span>{link.title}</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
                 </Collapsible>
               )
             }
@@ -100,13 +100,11 @@ export default function ControlNavigation({
             const Icon = publishedIcon ?? (item.id.startsWith('playground/') ? Gamepad2 : Frame)
             return (
               <SidebarMenuItem key={item.id}>
-                <SidebarMenuButton
-                  render={<a href={item.href} />}
-                  aria-current={item.id === activeId ? 'page' : undefined}
-                  tooltip={item.title}
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{item.title}</span>
+                <SidebarMenuButton asChild tooltip={item.title}>
+                  <a href={item.href} aria-current={item.id === activeId ? 'page' : undefined}>
+                    <Icon aria-hidden="true" />
+                    <span>{item.title}</span>
+                  </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )

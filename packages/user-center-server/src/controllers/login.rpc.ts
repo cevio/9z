@@ -2,8 +2,7 @@ import { loginChallengeSchema, webAuthorizationRequest } from '@9z/auth-center-s
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { joinCookieHeaders } from '@9z/gateway-shared'
 import { authorizationClient } from '../clients/authorization-client.js'
-import { accountSubmission, respond, respondAuthorization } from '../http/account-route.js'
-import { clearedProfileCookie, grantedProfileHeaders } from '../http/profile-grant.js'
+import { accountSubmission, respondAuthorization } from '../http/account-route.js'
 import { accountSchemas } from '../models/account.model.js'
 
 const startLogin = webAuthorizationRequest.omit({ cookie: true })
@@ -25,19 +24,6 @@ export default accountSubmission('login', async (ctx, { body, headers }, call) =
 
   const { flow } = initial
   if (!initial.response) await authorize('inspect', flow)
-  const { identity, profileToken } = await ctx.models.userAccount.login(credentials, call)
-  if (profileToken) {
-    await authorize('hold', { flow, identity })
-    const grant = grantedProfileHeaders(profileToken)
-    return respond(
-      200,
-      { ok: true, profileRequired: true, loginChallenge: flow.challenge },
-      {
-        ...grant,
-        'set-cookie': [...(initial.response?.headers['set-cookie'] ?? []), ...grant['set-cookie']],
-      },
-    )
-  }
-  const response = await authorize('apply', { flow, identity })
-  return respondAuthorization(response, clearedProfileCookie)
+  const identity = await ctx.models.userAccount.login(credentials, call)
+  return respondAuthorization(await authorize('apply', { flow, identity }))
 })

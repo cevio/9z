@@ -1,14 +1,20 @@
 # @9z/gateway-shared
 
-共享 HOM 和页面流协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。Gateway 根据 HTTP 路由直接调用服务声明的具名方法。
+共享 HOM 和页面流协议。Zod Schema 支持 Ainess Model 使用的 Standard Schema。Gateway 根据 HTTP 路由直接调用服务声明的具名方法。`joinCookieHeaders` 按原顺序合并 Cookie 请求头，`readCookie` 返回首个同名值。Cookie 的命名和凭证校验由各业务服务负责。
+
+`readRpcReplicas(addresses, deadline, read)` 并行读取一组内部 RPC 副本。调用方提供本次读取的截止信号，在 `read(peer, signal)` 中用传入的信号请求和校验数据。结果按地址顺序返回。任一读取失败时取消其余读取，保留原错误，逐个关闭连接，不重试。
 
 ## 具名 Controller
 
 服务在 `controllers/` 中通过 `definePublicHOMController()` 声明 `*.rpc.ts` API，通过 `definePageController()` 声明 `*.rsc.ts` 或 `*.rsc.tsx` 页面。两者使用 `publicHOMControllers({ directory, inject })` 装配，由原生 `microListener` 监听。Gateway 通过内部 `hom.list` 查询显式声明的公开方法。普通 RPC 继续供服务间调用。
 
+HOM 默认沿用 `RpcMode.Unary`。可能返回长 JSON 的公开 API 在 `definePublicHOMController` 中指定 `mode: RpcMode.ServerStream`，处理函数仍返回 `encodeHomResponse` 的结果。`publicHOMControllers` 在内部 `hom.list` 中保留页面和普通 API 的名称字符串，用 `{ name, mode: RpcMode.ServerStream }` 标明分帧 API。`listPublicHOMMethods` 返回值仍为方法名数组。`findPublicHOMRpc` 根据清单选择 `request` 或 `stream`，单次请求只执行一次，取消信号沿用调用方传入的 `signal`。只有收齐字节并解码后才发送 HTTP 响应。升级时先更新读取清单的 Gateway 和页面转发方，再上线分帧 API。
+
 Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'` 和 `kind: 'hom'`。Controller 从 `call.data` 取得已校验的请求及原始请求地址 `requestTarget`。浏览器和服务通过 `@9z/gateway-shared/paths` 生成页面地址 `/{namespace}/{...paths}` 和 API 地址 `/-/{namespace}/{...paths}`。
 
-`path` 是 namespace 分隔符之后的原始字符串，保留重复斜杠及转义。完整的 `requestTarget` 保留查询串，`rawQuery` 与 `headers` 以数组保留重复值。上传请求使用带文件引用的 `upload`，普通 JSON 请求可以携带 `body`。
+`path` 是 namespace 分隔符之后的原始字符串，保留重复斜杠及转义。完整的 `requestTarget` 保留查询串，`rawQuery` 与 `headers` 以数组保留重复值。上传请求使用 `upload`，普通 JSON 请求可以携带 `body`。
+
+有文件的 API 声明 `RpcMode.ClientStream`，`hom.list` 以 `{ name, mode: RpcMode.ClientStream }` 公布。Gateway 只在 `upload.fields` 和 `upload.files` 发送表单与文件信息。每个文件包含 `fieldName`、`originalName`、可选 `mediaType` 和 `sizeBytes`。`call.input` 按文件顺序发送字节，不传服务器路径。先校验字段、文件数量和业务上限，再按各自 `sizeBytes` 读取。需要一次接收整个有界内容时可用 `readUpload(input, size)`，长短不符会拒绝。取消由信号传递，响应仍为单帧。Gateway 在调用结束后移除本机暂存。
 
 需要限制浏览器来源的 Controller 可调用 `allowsSameOriginRequest(request.headers)`。无 `Origin` 和 `Sec-Fetch-Site` 时允许调用。有来源信息时，要求唯一的 `Sec-Fetch-Site: same-origin`，如带有 `Origin`，它也必须唯一且为规范的来源地址。
 
@@ -31,3 +37,7 @@ pnpm --filter @9z/gateway-shared build
 pnpm --filter @9z/gateway-shared typecheck
 pnpm --filter @9z/gateway-shared test
 ```
+
+## 插件内部方法
+
+插件或目录服务调用 `provideInternalMethods(api, methods)`，将 `readonly RpcMethod[]` 绑定到当前实例的 API 对象或函数。该函数返回原 API，供 `ctx.provide` 或 `defineService.setup` 直接使用。应用在 `publicHOMControllers` 的 `inject` 中声明提供方。装配器加载文件后，只收集所声明服务上的方法，校验重名及保留名称，交给同一个 Micro 监听器。冲突阻止启动。内部方法不进入 `hom.list`。Cordis 按依赖关系卸载，重新装配时从新实例收集方法。

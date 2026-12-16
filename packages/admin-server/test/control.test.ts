@@ -126,10 +126,11 @@ test('control streams the authorized overview through its page method and shares
   while (published.length < 2 && Date.now() < publicationDeadline) await delay(25)
   assert.equal(published.length, 2)
   assert.deepEqual(published[0], published[1])
-  assert.equal(published[0].namespace, 'control')
-  assert.equal(published[0].entries.length, 1)
-  assert.equal(published[0].entries[0].title, '后台管理')
-  assert.equal(published[0].entries[0].path, 'overview')
+  assert.deepEqual(published[0], {
+    namespace: 'control',
+    revision: 2,
+    entries: [{ id: 'control', title: '后台', path: 'overview' }],
+  })
 
   const userId = randomUUID()
   const verifiedCookie = 'unrelated=1; session=verified-test'
@@ -279,7 +280,7 @@ test('control streams the authorized overview through its page method and shares
   const overview = await requestOverview()
   assert.equal(overview.status, 200)
   assert.ok('target' in overview)
-  assert.equal(overview.title, '后台管理')
+  assert.equal(overview.title, '后台')
   assert.equal(overview.target.entryId, 'shell')
   const publicationFile = new URL('../dist/rsc-publication.json', import.meta.url)
   const publication = await readFile(publicationFile, 'utf8')
@@ -317,7 +318,10 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewHtml.stdout, /data-slot="sidebar-inner"/u)
   assert.match(overviewHtml.stdout, /<a\b(?=[^>]*aria-current="page")[^>]*href="\/control\/overview"/u)
   assert.doesNotMatch(overviewHtml.stdout, /导航示例|data-slot="sidebar-menu-sub-button"/u)
-  assert.match(overviewHtml.stdout, /data-slot="breadcrumb-page"[^>]*>总览</u)
+  assert.match(overviewHtml.stdout, /data-slot="breadcrumb-page"[^>]*>编排</u)
+  assert.match(overviewHtml.stdout, /data-slot="sidebar-group-label"[^>]*>后台</u)
+  assert.match(overviewHtml.stdout, /href="\/control\/overview"[^>]*><svg\b[^>]*\blucide-panels-top-left\b/u)
+  assert.match(overviewHtml.stdout, /<\/svg><span>编排<\/span><\/a>/u)
   assert.match(overviewHtml.stdout, /aria-label="账户菜单"/u)
   assert.match(overviewHtml.stdout, />管理员示例<\//u)
   assert.match(overviewHtml.stdout, /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
@@ -326,7 +330,9 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewHtml.stdout, /首页编排/u)
   assert.match(overviewHtml.stdout, /已保存的文案/u)
   assert.match(overviewHtml.stdout, /添加内容/u)
-  assert.match(overviewHtml.stdout, /保存更改/u)
+  assert.match(overviewHtml.stdout, /已保存/u)
+  assert.match(overviewHtml.stdout, /aria-label="首页画布"/u)
+  assert.doesNotMatch(overviewHtml.stdout, /查看首页|保存更改/u)
   isAdmin = false
   const revoked = await requestOverview()
   assert.equal(revoked.status, 403)

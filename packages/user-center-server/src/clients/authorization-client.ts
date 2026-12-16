@@ -1,11 +1,8 @@
 import {
   type AuthorizationFailure,
-  authCenter,
-  decodeAuthorizationResult,
-  encodeAuthorizationCommand,
+  requestAuthorization,
   type WebAuthorizationAction,
   type WebAuthorizationInput,
-  webAuthorizationMethod,
 } from '@9z/auth-center-shared'
 import type { MicroClient } from '@ainess/micro'
 import { RpcError } from '@ainess/rpc'
@@ -14,21 +11,6 @@ export class AuthorizationCallError extends Error {
   constructor(readonly failure: AuthorizationFailure) {
     super(failure.message)
     this.name = 'AuthorizationCallError'
-  }
-}
-
-async function requestAuthorization<A extends WebAuthorizationAction>(
-  micro: MicroClient,
-  action: A,
-  input: WebAuthorizationInput<A>,
-  signal?: AbortSignal,
-) {
-  const command = encodeAuthorizationCommand(action, input)
-  const reply = await micro.request(authCenter, webAuthorizationMethod, command, { signal })
-  try {
-    return decodeAuthorizationResult(action, reply)
-  } catch (cause) {
-    throw new RpcError('INTERNAL', 'Invalid authorization response', { cause })
   }
 }
 

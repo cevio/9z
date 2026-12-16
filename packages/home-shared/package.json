@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./account-menu": {
+      "types": "./dist/account-menu.d.ts",
+      "default": "./dist/account-menu.js"
+    },
     "./home-layout": {
       "types": "./dist/home-layout.d.ts",
       "default": "./dist/home-layout.js"
@@ -23,11 +27,20 @@
     "prepack": "node -e \"for (const entry of Object.values(require('./package.json').exports)) for (const target of Object.values(entry)) require('node:fs').accessSync(target)\""
   },
   "dependencies": {
+    "@9z/auth-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
+    "@9z/ui-shared": "workspace:*",
+    "@9z/user-center-shared": "workspace:*",
     "@ainess/rpc": "4.0.0",
+    "lucide-react": "1.89.0",
     "zod": "4.6.7"
   },
+  "peerDependencies": {
+    "react": "19.3.1"
+  },
   "devDependencies": {
-    "@types/node": "26.6.11"
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "react": "19.3.1"
   }
 }

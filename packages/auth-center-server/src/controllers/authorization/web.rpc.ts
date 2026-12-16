@@ -28,8 +28,6 @@ const web: MicroControllerModule = ctx => ({
           return encodeAuthorizationResult(action, await auth.check(input, call))
         case 'inspect':
           return encodeAuthorizationResult(action, await auth.inspect(input, call))
-        case 'hold':
-          return encodeAuthorizationResult(action, await auth.hold(input, call))
         case 'apply':
           return encodeAuthorizationResult(action, await auth.apply(input, call))
         case 'identity':

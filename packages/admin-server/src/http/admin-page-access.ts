@@ -1,9 +1,4 @@
-import {
-  authCenter,
-  decodeAuthorizationResult,
-  encodeAuthorizationCommand,
-  webAuthorizationMethod,
-} from '@9z/auth-center-shared'
+import { requestAuthorization } from '@9z/auth-center-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import { type DeniedPageResponse, joinCookieHeaders, type PageCall } from '@9z/gateway-shared'
 import { getUserAdminStatus } from '@9z/user-center-shared/users'
@@ -34,18 +29,7 @@ export async function adminAccess(micro: Context['micro'], cookies: string[] | u
 }
 
 async function verifyIdentity(micro: Context['micro'], cookie: string, signal: AbortSignal) {
-  const reply = await micro.request(
-    authCenter,
-    webAuthorizationMethod,
-    encodeAuthorizationCommand('identity', { cookie }),
-    { signal },
-  )
-  let result: ReturnType<typeof decodeAuthorizationResult<'identity'>>
-  try {
-    result = decodeAuthorizationResult('identity', reply)
-  } catch (cause) {
-    throw new RpcError('INTERNAL', 'Invalid authorization response', { cause })
-  }
+  const result = await requestAuthorization(micro, 'identity', { cookie }, signal)
   if (!result.ok) throw new RpcError('INTERNAL', 'Authorization service could not verify the session')
   return result.value?.userId
 }

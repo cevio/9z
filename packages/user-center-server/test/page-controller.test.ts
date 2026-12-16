@@ -9,13 +9,15 @@ import {
   encodeHomRequest,
   encodeJson,
   encodeViewRequest,
+  findPublicHOMRpc,
   publicHOMControllers,
   publicHOMMethodsOperation,
 } from '@9z/gateway-shared'
 import { loadPublishedRscEntry } from '@9z/rsc-shared'
-import { userCenter } from '@9z/user-center-shared'
-import type { MicroClient } from '@ainess/micro'
-import { RpcError, RpcPeer, RpcServer } from '@ainess/rpc'
+import { userCenter, userCenterUsersListPath, userScopesPath } from '@9z/user-center-shared'
+import { getUserScopes } from '@9z/user-center-shared/scopes'
+import { createMicroClient, type MicroClient } from '@ainess/micro'
+import { RpcError, RpcPeer, RpcServer, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 
 test('the internal account lookup reads only the identity verified by Auth Center', async () => {
@@ -71,7 +73,61 @@ test('the internal account lookup reads only the identity verified by Auth Cente
   }
 })
 
-test('the published User Center users list renders user identities, account actions and bounded page links', async () => {
+test('permissions combine individually valid catalogs larger than one RPC frame', async t => {
+  await using cleanup = new AsyncDisposableStack()
+  const ctx = new Context()
+  cleanup.defer(() => ctx.fiber.dispose())
+  const userId = 'f1da2fde-3ebf-42da-97f7-127b15c8c103'
+  const catalogs = ['blog', 'docs'].map(namespace => ({
+    namespace,
+    title: namespace,
+    revision: 1,
+    permissions: [
+      {
+        scope: `${namespace}:read`,
+        title: '查看',
+        description: 'a'.repeat(rpcPayloadLimit() / 2),
+        risk: 'normal',
+        delegable: true,
+      },
+    ],
+  }))
+  assert.ok(catalogs.every(catalog => encodeJson(catalog).length < rpcPayloadLimit()))
+  const snapshot = { catalogs, version: 1, scopes: catalogs.map(item => item.permissions[0].scope) }
+  ctx.provide('micro', { request: async () => encodeAuthorizationResult('identity', { userId, authTime: 1 }) })
+  ctx.provide('models', {
+    userScopes: { effective: async () => catalogs, inspect: async () => snapshot },
+  } as unknown as Context['models'])
+  const directory = new URL('../dist/controllers/', import.meta.url)
+  await ctx.plugin(publicHOMControllers({ directory, inject: ['micro', 'models'] })).await()
+  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
+  cleanup.defer(() => server.close())
+  const micro = createMicroClient({ discovery: { pick: async () => server.address } })
+  cleanup.defer(() => micro.close())
+  await t.test('internal query', async () => {
+    assert.deepEqual(await getUserScopes(micro, userId), catalogs)
+  })
+  await t.test('public admin response', async () => {
+    const call = await findPublicHOMRpc(micro, { namespace: userCenter, operation: 'users.scopes' })
+    assert.ok(call)
+    const response = await call(
+      encodeHomRequest({
+        namespace: userCenter,
+        method: 'GET',
+        path: userScopesPath,
+        requestId: 'catalog',
+        requestTarget: `/-/user-center/users/scopes?userId=${userId}`,
+        rawQuery: { userId: [userId] },
+        headers: { cookie: ['session=verified'] },
+      }),
+      decodeHomResponse,
+    )
+    assert.equal(response.status, 200)
+    assert.deepEqual(response.body, snapshot)
+  })
+})
+
+test('the published users list renders account cards, management triggers and bounded page links', async () => {
   const publication = new URL('../dist/rsc-publication.json', import.meta.url)
   const view = await loadPublishedRscEntry(publication, {
     service: userCenter,
@@ -87,14 +143,8 @@ test('the published User Center users list renders user identities, account acti
       navigation: [
         {
           namespace: userCenter,
-          revision: 1,
-          entries: [
-            {
-              id: 'users',
-              title: '用户',
-              children: [{ id: 'users-list', title: '用户列表', path: 'users/list' }],
-            },
-          ],
+          revision: 3,
+          entries: [{ id: 'users', title: '用户', icon: 'users', path: userCenterUsersListPath }],
         },
       ],
       list: {
@@ -139,9 +189,7 @@ test('the published User Center users list renders user identities, account acti
   const output = Buffer.concat(chunks).toString('utf8')
   assert.match(output, /用户列表/u)
   assert.match(output, /member@example\.test/u)
-  assert.match(output, /"src":"https:\/\/example\.test\/member\.png"/u)
-  assert.match(output, /"data-slot":"table"/u)
-  assert.match(output, /"data-slot":"table-head"/u)
+  assert.ok(output.includes('https://example.test/member.png'))
   assert.match(output, /"overview":"\/control\/overview"/u)
   assert.match(output, /"href":"\/control\/user-center\/users\/list"/u)
   assert.match(output, /"activePath":"\/control\/user-center\/users\/list"/u)
@@ -170,38 +218,33 @@ test('the published User Center users list renders user identities, account acti
     { cwd: new URL('../', import.meta.url), encoding: 'utf8', input: output, timeout: 5_000 },
   )
   assert.equal(html.status, 0, html.stderr)
-  const tableContainer = html.stdout.match(/<div\b[^>]*\bdata-slot="table-container"[^>]*>/u)?.[0]
-  assert.ok(tableContainer)
-  assert.doesNotMatch(tableContainer, /\bborder(?=\s|")/u)
-  const headings = Array.from(html.stdout.matchAll(/<th\b[^>]*>([^<]+)<\/th>/gu), match => match[1])
-  assert.deepEqual(headings, ['用户', '角色', '注册时间', '状态', '操作'])
-  const row = (email: string) => {
-    const result = html.stdout.match(/<tr\b[^>]*>.*?<\/tr>/gsu)?.find(item => item.includes(`>${email}</span>`))
-    assert.ok(result, `Expected a user row for ${email}`)
-    return result
-  }
-  assert.match(row(account.email), />正常<\/td>/u)
-  assert.match(row(account.email), /当前账号/u)
-  assert.doesNotMatch(row(account.email), /role="switch"/u)
-  assert.match(
-    row('member@example.test'),
-    /data-slot="avatar".*>成员<\/span><span\b[^>]*>member@example\.test<\/span>/su,
-  )
-  assert.match(row('disabled@example.test'), /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
-  assert.match(row('disabled@example.test'), />未填写<\/span>/u)
-  for (const [email, checked, status] of [
-    ['member@example.test', false, '正常'],
-    ['disabled@example.test', true, '已禁用'],
+  assert.doesNotMatch(html.stdout, /<table\b|role="switch"/u)
+  assert.doesNotMatch(html.stdout, /按注册时间倒序|lucide-arrow-down-wide-narrow/u)
+  assert.match(html.stdout, /aria-label="共 45 位用户"/u)
+  const cards = html.stdout.match(/<section\b[^>]*data-slot="card"[^>]*>.*?<\/section>/gsu) ?? []
+  assert.equal(cards.length, 3)
+  const [current, member, disabled] = cards
+  assert.match(current, />我<\/span>/u)
+  assert.match(current, />管理员<\/span>/u)
+  assert.match(member, />成员<\/span>/u)
+  assert.match(member, />普通用户<\/span>/u)
+  assert.match(disabled, />未填写<\/span>/u)
+  for (const [card, email, status] of [
+    [current, account.email, '正常'],
+    [member, 'member@example.test', '正常'],
+    [disabled, 'disabled@example.test', '已禁用'],
   ] as const) {
-    const html = row(email)
-    assert.ok(html.includes(`>${status}</td>`))
-    const control = html.match(/<[^>]*\brole="switch"[^>]*>/u)?.[0]
-    assert.ok(control, `Expected an account switch for ${email}`)
-    assert.ok(control.includes(`aria-checked="${checked}"`))
-    assert.ok(control.includes('aria-label="禁用账号"'))
-    const emailLabel = html.match(/<span\b[^>]*\bid="(user-email-[a-f0-9-]+)"[^>]*>/u)?.[1]
-    assert.ok(emailLabel && control.includes(`aria-describedby="${emailLabel}"`))
+    assert.match(card, /data-slot="avatar-fallback"[^>]*><svg\b[^>]*\blucide-user-round\b/u)
+    assert.ok(card.includes(`>${email}<`))
+    assert.ok(card.includes(`>${status}</span>`))
+    assert.match(card, /<time\b[^>]*dateTime="2025-02-02T10:00:00.000Z"[^>]*>.*2025-02-02.*18:00.*<\/time>/iu)
+    const action = card.match(/<button\b[^>]*>/u)?.[0]
+    assert.ok(action?.includes(`aria-label="管理 ${email}"`))
+    assert.ok(action?.includes('aria-haspopup="dialog"'))
+    assert.match(card, /\blucide-settings-2\b/u)
   }
+  assert.match(html.stdout, /aria-label="上一页"/u)
+  assert.match(html.stdout, /aria-label="下一页"/u)
 })
 
 test('the Admin users list preserves authorization service transport failures', async () => {
@@ -234,7 +277,7 @@ test('the Admin users list preserves authorization service transport failures', 
   }
 })
 
-test('each account page streams Flight and has a separate submission API', async t => {
+test('account forms stream Flight and use their declared submission APIs', async t => {
   await using cleanup = new AsyncDisposableStack()
   const ctx = new Context()
   cleanup.defer(() => ctx.fiber.dispose())
@@ -253,10 +296,12 @@ test('each account page streams Flight and has a separate submission API', async
   const methods = decodeJson(await client.request(publicHOMMethodsOperation))
   assert.ok(Array.isArray(methods))
 
+  assert.ok(methods.includes('view.profile') && methods.includes('profile'))
+  assert.ok(!methods.includes('view.complete-profile') && !methods.includes('complete-profile'))
+
   const pages = {
     login: '登录账号',
     register: '注册账号',
-    profile: '完善资料',
     'forgot-password': '找回密码',
   }
   for (const [path, title] of Object.entries(pages)) {

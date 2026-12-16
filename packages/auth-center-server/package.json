@@ -40,6 +40,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/mcp-shared": "workspace:*",
     "@9z/auth-center-shared": "workspace:*",
     "@9z/user-center-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",

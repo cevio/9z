@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { request, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,8 @@ import { MIMEType } from 'node:util'
 import { http, httpListener } from '@ainess/http'
 import { httpControllers } from '@ainess/http/controllers'
 import type { MicroClient } from '@ainess/micro'
-import { RpcError, rpcPayloadLimit } from '@ainess/rpc'
+import { buffer } from 'node:stream/consumers'
+import { RpcMode, RpcError, rpcPayloadLimit } from '@ainess/rpc'
 import { Context } from '@deepseek-ai/cordis'
 import type { z } from 'zod'
 import {
@@ -28,12 +29,13 @@ interface Call {
   operation: string
   data: HomRequest
   signal?: AbortSignal
+  input?: AsyncIterable<Uint8Array>
 }
 
 const publishedMethods = [
   'posts',
   'posts.archive',
-  'posts.cover',
+  { name: 'posts.cover', mode: RpcMode.ClientStream },
   'posts.drafts.item-42',
   'plain',
   'duplicate',
@@ -55,7 +57,13 @@ async function start(
     async request(namespace, operation, payload, options) {
       if (operation === publicHOMMethodsOperation) return encodeJson(publishedMethods)
       assert.ok(payload)
-      const call = { namespace, operation, data: decodeHomRequest(payload), signal: options?.signal }
+      const call = {
+        namespace,
+        operation,
+        data: decodeHomRequest(payload),
+        signal: options?.signal,
+        input: options?.input?.(options.signal ?? new AbortController().signal),
+      }
       calls.push(call)
       return reply?.(call) ?? encodeHomResponse({ status: 202, body: { accepted: true } })
     },
@@ -77,7 +85,7 @@ async function start(
       apply: scope => {
         scope.provide('micro', client)
         const upload = gatewayIngressSettingsSchema.parse({ uploadDirectory: directory, ...settings })
-        scope.provide('gatewaySettings', { initial: { upload, artifactDirectory: directory } })
+        scope.provide('gatewaySettings', { initial: { upload } })
       },
     })
     .await()
@@ -181,6 +189,16 @@ test('forwards the exact micro path and request target with parsed JSON and end-
   assert.ok(call.signal)
   assert.equal(call.data.kind, 'hom')
   for (const name of ['version', 'context'] as const) assert.equal(Object.hasOwn(call.data, name), false)
+})
+
+test('a Connection option cannot remove the only Authorization header and leave the Cookie', async t => {
+  const { calls, port } = await start(t, () => ({}))
+  const response = await send(port, '/-/blog/posts', {
+    method: 'GET',
+    headers: { cookie: 'session=fixture', authorization: 'Bearer invalid', connection: 'Authorization' },
+  })
+  assert.equal(response.status, 400)
+  assert.equal(calls.length, 0)
 })
 
 test('preserves absent and null bodies, rejects malformed or oversized inputs, and returns 404 for unclaimed paths', async t => {
@@ -336,13 +354,13 @@ test('limits the complete serialized HOM envelope and maps transport or malforme
 })
 
 test('writes file parts before dispatch, preserves repeated fields, and reclaims the staged reference', async t => {
-  const { calls, port, directory } = await start(t, storage => ({
+  const { calls, port, directory } = await start(t, () => ({
     settings: { uploadTtlMs: 250 },
     async reply(call) {
       const upload = call.data.upload
       assert.ok(upload)
-      const [file] = upload.files
-      assert.equal(await readFile(join(storage, file.fileKey), 'utf8'), 'hello')
+      assert.ok(call.input)
+      assert.equal((await buffer(call.input)).toString(), 'hello')
       return encodeHomResponse({ status: 200 })
     },
   }))
@@ -361,13 +379,34 @@ test('writes file parts before dispatch, preserves repeated fields, and reclaims
   assert.deepEqual({ ...upload.fields }, { label: ['one', 'two'] })
   assert.deepEqual(upload.files[0], {
     fieldName: 'cover',
-    fileKey: upload.files[0].fileKey,
     originalName: 'cover.txt',
     mediaType: 'text/plain',
     sizeBytes: 5,
   })
-  assert.match(upload.files[0].fileKey, /^[^/]+\/[^/]+$/)
   await until(async () => (await readdir(directory)).length === 0)
+})
+
+test('only a published upload handler receives file bytes, in part order, even after the cleanup deadline', async t => {
+  const { calls, port, directory } = await start(t, () => ({
+    settings: { uploadTtlMs: 30 },
+    async reply({ data, input }) {
+      assert.deepEqual(
+        data.upload?.files.map(file => file.sizeBytes),
+        [1, 0, 2],
+      )
+      assert.ok(input)
+      await new Promise(resolve => setTimeout(resolve, 90))
+      assert.equal((await buffer(input)).toString(), 'abc')
+      return encodeHomResponse({ status: 200 })
+    },
+  }))
+  const form = new FormData()
+  for (const value of ['a', '', 'bc']) form.append('content', new Blob([value]), 'x')
+  const post = (target: string) => fetch(`http://127.0.0.1:${port}/-/blog/${target}`, { method: 'POST', body: form })
+  assert.equal((await post('posts')).status, 400)
+  assert.equal(calls.length, 0)
+  assert.equal((await post('posts/cover')).status, 200)
+  await until(async () => !(await readdir(directory)).length)
 })
 
 test('removes incomplete multipart writes on overflow, malformed input, and client abort', async t => {
@@ -410,7 +449,7 @@ test('discards staged files if the parsed upload metadata cannot fit in a HOM fr
   assert.equal(calls.length, 0)
 })
 
-test('cancels a downstream call while retaining dispatched upload files', { timeout: 5000 }, async t => {
+test('cancels a downstream call and reclaims the Gateway staging directory', { timeout: 5000 }, async t => {
   const { calls, port, directory } = await start(t, () => ({
     async reply(call) {
       assert.ok(call.signal)
@@ -422,7 +461,7 @@ test('cancels a downstream call while retaining dispatched upload files', { time
     host: '127.0.0.1',
     port,
     method: 'POST',
-    path: '/-/blog/posts',
+    path: '/-/blog/posts/cover',
     headers: { 'content-type': 'multipart/form-data; boundary=test' },
   })
   t.after(() => {
@@ -439,8 +478,7 @@ test('cancels a downstream call while retaining dispatched upload files', { time
   upload.destroy()
   await until(() => call.signal?.aborted === true)
   assert.ok(call.data.upload)
-  const file = call.data.upload.files[0]
-  assert.equal(await readFile(join(directory, file.fileKey), 'utf8'), 'ready')
+  await until(async () => (await readdir(directory)).length === 0)
 })
 
 async function until(predicate: () => boolean | Promise<boolean>) {

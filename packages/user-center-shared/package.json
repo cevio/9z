@@ -7,6 +7,10 @@
     "dist"
   ],
   "exports": {
+    "./scopes": {
+      "types": "./dist/scopes.d.ts",
+      "default": "./dist/scopes.js"
+    },
     ".": {
       "types": "./dist/routes.d.ts",
       "default": "./dist/routes.js"

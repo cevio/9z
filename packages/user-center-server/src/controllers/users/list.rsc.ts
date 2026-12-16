@@ -37,7 +37,7 @@ export default definePageController(ctx => async ({ data, signal }) => {
   const { target, render } = ctx.userCenterView.adminUsers
   return {
     status: 200,
-    title: '用户列表 · 后台管理',
+    title: '用户列表 · 后台',
     target,
     async openStream() {
       const navigation = await listAdminNavigation(ctx.micro, { signal })

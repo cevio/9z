@@ -14,6 +14,13 @@ export function decodeJson(bytes: Uint8Array): unknown {
   return JSON.parse(utf8.decode(bytes)) as unknown
 }
 
+export async function* rpcFrames(bytes: Uint8Array, limit: number, signal: AbortSignal) {
+  for (let offset = 0; offset < bytes.byteLength; offset += limit) {
+    signal.throwIfAborted()
+    yield bytes.subarray(offset, offset + limit)
+  }
+}
+
 function codec<Output>(schema: z.ZodType<Output>) {
   return {
     encode(value: Output) {
@@ -31,6 +38,15 @@ export type FieldValues = Record<string, string[]>
 
 export function joinCookieHeaders(values?: readonly string[]): string {
   return values?.join('; ') ?? ''
+}
+
+export function readCookie(cookie: string | null, name: string): string | undefined {
+  const prefix = `${name}=`
+  return cookie
+    ?.split(';')
+    .map(value => value.trim())
+    .find(value => value.startsWith(prefix))
+    ?.slice(prefix.length)
 }
 
 export function allowsSameOriginRequest({ origin, 'sec-fetch-site': site }: FieldValues) {
@@ -70,21 +86,19 @@ const request = {
   requestId: z.string().min(1),
 }
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: File keys must use portable path components.
-const uploadKeySegment = /^[^<>:"\\|?*\u0000-\u001f\u007f]+$/u
-const deviceName = /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³])(?:\.|$)/iu
-const uploadFileKey = z
-  .string()
-  .refine(
-    key =>
-      key
-        .split('/')
-        .every(segment => uploadKeySegment.test(segment) && !/[. ]$/u.test(segment) && !deviceName.test(segment)),
-    'Expected a portable path relative to the shared upload directory',
-  )
+export async function readUpload(input: AsyncIterable<Uint8Array>, size: number) {
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for await (const frame of input) {
+    if (offset + frame.byteLength > size) throw new RangeError('Invalid upload length')
+    bytes.set(frame, offset)
+    offset += frame.byteLength
+  }
+  if (offset !== size) throw new RangeError('Invalid upload length')
+  return bytes
+}
 
 const uploadFile = z.strictObject({
-  fileKey: uploadFileKey,
   fieldName: z.string(),
   originalName: z.string(),
   mediaType: z.string().optional(),

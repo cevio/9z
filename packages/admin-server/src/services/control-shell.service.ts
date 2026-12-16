@@ -1,14 +1,16 @@
 import { adminNavigationService } from '@9z/admin-shared'
-import { loadPublishedRscEntries } from '@9z/rsc-shared'
+import { loadPublishedRscProvider } from '@9z/rsc-shared'
 import { defineService, type InferService } from '@ainess/framework'
 import { pageErrorEntryId, rscPublicationFile, shellEntryId } from '../views/rsc-publication.js'
 
-export const controlOverviewTitle = '后台管理'
+export const controlOverviewTitle = '后台'
 
 const service = defineService('controlShell', {
-  async setup(_ctx, { signal }) {
-    const entry = await loadPublishedRscEntries(rscPublicationFile, { service: adminNavigationService, signal })
-    return { overview: entry(shellEntryId), pageError: entry(pageErrorEntryId) }
+  setup(_ctx, { signal }) {
+    return loadPublishedRscProvider(rscPublicationFile, { service: adminNavigationService, signal }, entry => ({
+      overview: entry(shellEntryId),
+      pageError: entry(pageErrorEntryId),
+    }))
   },
 })
 

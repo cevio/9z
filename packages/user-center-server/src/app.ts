@@ -7,6 +7,7 @@ import { microListener, microWithRegistry } from '@ainess/micro'
 import { models } from '@ainess/model'
 import { registry, type RpcAddress } from '@ainess/registry-client'
 import { typeormFromConfig } from '@ainess/typeorm/config-center'
+import { userScopeEntity } from './entities/user-scope.js'
 import { userEntity } from './entities/user.js'
 import { accountSchemas } from './models/account.model.js'
 import { publishAdminNavigation } from './services/admin-navigation.js'
@@ -28,6 +29,11 @@ export function createUserCenterApp(address: RpcAddress) {
             'models',
             'models.userAccount',
             ...Object.keys(accountSchemas).map(operation => `models.userAccount.${operation}`),
+            'scopeDirectory',
+            'models.userScopes',
+            'models.userScopes.inspect',
+            'models.userScopes.change',
+            'models.userScopes.effective',
             'models.userProfile',
             'models.userProfile.getProfile',
             'models.userProfile.getAccount',
@@ -39,7 +45,7 @@ export function createUserCenterApp(address: RpcAddress) {
       use(ioredisFromConfig(redisSubscription)),
       use(typeormFromConfig(typeormSubscription), {
         type: 'postgres',
-        entities: [userEntity],
+        entities: [userEntity, userScopeEntity],
         installExtensions: false,
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),

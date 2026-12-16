@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { provideInternalMethods } from '@9z/gateway-shared'
 import { namespaceSchema } from '@9z/gateway-shared/protocol'
 import type { RscRenderer, RscTarget } from '@ainess/rsc'
 import { openRscArtifact } from '@ainess/rsc/artifact'
 import { isRscIdentifier, type RscManifest } from '@ainess/rsc/manifest'
 import { loadRscRenderer } from '@ainess/rsc/modules'
 import { z } from 'zod'
+import { rscArtifactMethods } from './artifacts.js'
 
 const root = 'rsc/'
 const publicationSchema = z.strictObject({
@@ -22,14 +23,6 @@ const publicationSchema = z.strictObject({
 
 type Publication = z.infer<typeof publicationSchema>
 type PublicationOptions = { service?: string; signal?: AbortSignal }
-
-/** Resolves a build with already validated Ainess identifiers under the configured artifact directory. */
-export function rscBuildDirectory(
-  artifactDirectory: string,
-  { moduleId, buildId }: { moduleId: string; buildId: string },
-) {
-  return join(artifactDirectory, moduleId, buildId)
-}
 
 export async function readRscPublication(
   file: URL | string,
@@ -61,22 +54,36 @@ export async function loadPublishedRscBuild<T extends { manifest: RscManifest }>
   return build
 }
 
-export async function loadPublishedRscEntries(
-  file: URL,
-  { service, signal }: { service: string; signal?: AbortSignal },
-) {
-  const { manifest, render } = await loadPublishedRscBuild(file, loadRscRenderer, { service, signal })
-  return (entryId: string): RscRenderer & { target: RscTarget } => {
+type PublishedEntry = RscRenderer & { target: RscTarget }
+
+async function loadPublishedRenderer(file: URL, { service, signal }: { service: string; signal?: AbortSignal }) {
+  const { root, manifest, render } = await loadPublishedRscBuild(
+    file,
+    async (root, options) => ({ root, ...(await loadRscRenderer(root, options)) }),
+    { service, signal },
+  )
+  const entry = (entryId: string): PublishedEntry => {
     requireEntry(manifest, entryId)
     return { target: { moduleId: service, buildId: manifest.buildId, entryId }, render }
   }
+  return { root, manifest, entry }
+}
+
+export async function loadPublishedRscProvider<T extends object>(
+  file: URL,
+  { service, signal }: { service: string; signal?: AbortSignal },
+  create: (entry: (entryId: string) => PublishedEntry) => T,
+): Promise<T> {
+  const { entry, ...artifact } = await loadPublishedRenderer(file, { service, signal })
+  signal?.throwIfAborted()
+  return provideInternalMethods(create(entry), rscArtifactMethods(artifact))
 }
 
 export async function loadPublishedRscEntry(
   file: URL,
   { service, entryId, signal }: { service: string; entryId: string; signal?: AbortSignal },
-): Promise<RscRenderer & { target: RscTarget }> {
-  const entry = await loadPublishedRscEntries(file, { service, signal })
+): Promise<PublishedEntry> {
+  const { entry } = await loadPublishedRenderer(file, { service, signal })
   return entry(entryId)
 }
 

@@ -15,14 +15,55 @@ export const homeContentSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('link'), href: address, text }),
 ])
 
-export const homeBlockSchema = z.discriminatedUnion('kind', [
+export const homeLocalBlockSchema = z.discriminatedUnion('kind', [
   ...homeContentSchema.options,
+  z.strictObject({
+    kind: z.literal('columns'),
+    columns: z
+      .array(
+        z.strictObject({
+          width: z.number().positive(),
+          blocks: z.array(homeContentSchema),
+        }),
+      )
+      .min(2)
+      .max(4)
+      .refine(
+        columns => Math.abs(columns.reduce((total, column) => total + column.width, 0) - 100) < 0.001,
+        '各栏宽度之和须为 100%。',
+      ),
+  }),
+])
+
+export type HomeLocalBlock = z.infer<typeof homeLocalBlockSchema>
+
+export const homeBlockSchema = z.discriminatedUnion('kind', [
+  ...homeLocalBlockSchema.options,
   z.strictObject({ kind: z.literal('rsc'), namespace: z.string().min(1), id: z.string().min(1) }),
 ])
 
 export type HomeBlock = z.infer<typeof homeBlockSchema>
 export type HomeContribution = { namespace: string; id: string; title: string }
 export type HomeContent = z.infer<typeof homeContentSchema>
+
+// Headings start a section. Column rows and service slots stand on their own.
+export function homeSections<T extends Pick<HomeBlock, 'kind'>>(blocks: readonly T[]): T[][] {
+  const sections: T[][] = []
+  let current: T[] | undefined
+  for (const block of blocks) {
+    if (block.kind === 'columns' || block.kind === 'rsc') {
+      sections.push([block])
+      current = undefined
+    } else {
+      if (!current || block.kind === 'heading') {
+        current = []
+        sections.push(current)
+      }
+      current.push(block)
+    }
+  }
+  return sections
+}
 
 export function contributionKey({ namespace, id }: Pick<HomeContribution, 'namespace' | 'id'>) {
   return JSON.stringify([namespace, id])

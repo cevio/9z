@@ -1,6 +1,6 @@
-# RSC 发布共享包
+# RSC 发布与分发
 
-- 本包维护 RSC 提供方发布清单的校验、读写、产物加载和打包选择。服务包分别拥有本服务的标识、页面入口、构建过程和渲染生命周期。
-- 使用 Ainess 的清单标识校验和产物读取接口。部署工具和 Gateway 共用版本目录的路径规则。
-- `src/publication.ts` 提供发布方和消费方共用的接口。变更校验或打包选择时运行本包测试，验证 Gateway 构建并检查受影响服务的实际归档。逐包比对归档中的发布清单和 `dist/rsc/`，只保留该服务清单指定的构建。Gateway 只包含本地首页构建。
-- `scripts/publish.ts` 是工作区部署入口，调用 `scripts/publish-rsc-build.ts` 验证并原子发布单个服务的不可变构建。部署脚本使用 Ainess 构建工具的开发依赖，通过本包的 CLI 测试验证。
+- `src/publication.ts` 维护发布清单、渲染器和打包选择。页面服务拥有模块标识与入口，使用包内清单一次绑定渲染器和内部产物接口。
+- `src/artifacts.ts` 维护 `rsc.artifact.describe` 和 `rsc.artifact.pull` 的内部 Micro 契约。`loadPublishedRscProvider` 将两个方法绑定到视图服务返回的 API。应用在 `publicHOMControllers` 的 `inject` 中声明该服务，监听前自动挂载。不得手写这两个 RPC 文件或加入公开 HOM 清单。只加载本地入口时使用 `loadPublishedRscEntry`。
+- `src/resolver.ts` 从 Registry 选择匹配版本的副本并管理并发、取消、Micro 客户端和缓存生命周期。`listRscBuilds` 核实全部在线副本的构建，部署切换决策由调用方负责。`src/cache.ts` 处理传输完整性、临时目录、原子发布和 Ainess 产物复验。Gateway 决定本站缓存位置和 SSR 依赖解析。
+- 从包公开入口验证完整传输、跨版本选择、校验失败、并发和关闭。运行 Gateway、用户中心和 Blog 的集成测试。逐包检查实际归档中的发布清单和 `dist/rsc/`，只保留该服务清单指定的构建。Gateway 只包含本地首页构建。

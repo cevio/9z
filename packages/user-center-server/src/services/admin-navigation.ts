@@ -6,15 +6,8 @@ import type { Context } from '@deepseek-ai/cordis'
 
 const snapshot: AdminNavigation = {
   namespace: userCenter,
-  revision: 2,
-  entries: [
-    {
-      id: 'users',
-      title: '用户',
-      icon: 'users',
-      children: [{ id: 'users-list', title: '用户列表', path: userCenterUsersListPath }],
-    },
-  ],
+  revision: 3,
+  entries: [{ id: 'users', title: '用户', icon: 'users', path: userCenterUsersListPath }],
 }
 
 async function publish(micro: Context['micro'], signal: AbortSignal) {

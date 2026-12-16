@@ -1,6 +1,6 @@
 ---
 name: ui-styling
-description: Create beautiful, accessible user interfaces with shadcn/ui components (Base UI, base-nova and Tailwind CSS in this repository), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.
+description: Create beautiful, accessible user interfaces with shadcn/ui components (Radix UI, New York and Tailwind CSS in this repository), Tailwind CSS utility-first styling, and canvas-based visual designs. Use when building user interfaces, implementing design systems, creating responsive layouts, adding accessible components (dialogs, dropdowns, forms, tables), customizing themes and colors, implementing dark mode, generating visual designs and posters, or establishing consistent styling patterns across applications.
 argument-hint: "[component or layout]"
 license: MIT
 metadata:
@@ -33,7 +33,7 @@ Use when:
 ## Core Stack
 
 ### Component Layer: shadcn/ui
-- Shared Base UI components with the `base-nova` style configured in `packages/ui-shared/components.json`. Compose triggers with `render` where supported.
+- Shared Radix UI components with the `new-york` style configured in `packages/ui-shared/components.json`. Compose triggers with `asChild` where supported.
 - Copy-paste distribution model (components live in your codebase)
 - TypeScript-first with full type safety
 - Composable primitives for complex UIs
@@ -133,7 +133,7 @@ Covers:
 See: `references/shadcn-accessibility.md`
 
 Covers:
-- Base UI accessibility and focus behavior
+- Radix UI accessibility and focus behavior
 - Keyboard navigation patterns
 - Focus management
 - Screen reader announcements
@@ -218,7 +218,7 @@ python scripts/tailwind_config_gen.py --colors brand:blue --fonts display:Inter
 1. **Component Composition**: Build complex UIs from simple, composable primitives
 2. **Utility-First Styling**: Use Tailwind classes directly; extract components only for true repetition
 3. **Mobile-First Responsive**: Start with mobile styles, layer responsive variants
-4. **Accessibility** — Use semantic HTML and verify keyboard and focus behavior in the composed Base UI controls.
+4. **Accessibility** — Use semantic HTML and verify keyboard and focus behavior in the composed Radix UI controls.
 5. **Design Tokens**: Use consistent spacing scale, color palettes, typography system
 6. **Theme coverage** — Check the supported light theme. Preserve upstream variants and add dark mode only when requested.
 7. **Performance**: Leverage automatic CSS purging, avoid dynamic class names
@@ -275,7 +275,7 @@ export function EmailField({ error }: { error?: string }) {
 
 - shadcn/ui Docs: https://ui.shadcn.com
 - Tailwind CSS Docs: https://tailwindcss.com
-- [Base UI composition](../shadcn/rules/base-vs-radix.md)
+- [Radix UI composition](../shadcn/rules/base-vs-radix.md)
 - Tailwind UI: https://tailwindui.com
 - Headless UI: https://headlessui.com
 - v0 (AI UI Generator): https://v0.dev

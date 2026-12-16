@@ -26,6 +26,7 @@
 > [!IMPORTANT]
 > **严格遵守。页面优先直接使用项目的 shadcn/ui 组件。已有组件能满足需求时，直接复用。**
 
+- 全站通过 `@9z/ui-shared` 使用 Radix UI 和 New York 风格的 shadcn/ui 组件。后台布局对齐官方 `sidebar-07`，沿用站点的实际导航和账号功能。
 - 所有页面都按此规则使用组件，包括直接返回 Flight 的 RSC 页面。通过共享 UI 包的公开入口使用组件，优先用组件提供的属性、变体、尺寸和组合方式完成布局与交互。根据官方 registry 和项目 UI 技能选型，共享包缺少合适组件时从官方 registry 引入。
 - 保留组件的基础样式与交互状态。统一的颜色、圆角和控件尺寸由共享主题维护，页面布局优先使用 Tailwind 工具类。仅在组件、主题和工具类均无法满足已确认设计时新增自定义 CSS。
 - 站内退出登录入口统一使用确认弹窗，用户确认后才发起退出请求。
@@ -37,7 +38,7 @@
 
 | 领域 | 职责 |
 | --- | --- |
-| 用户中心 | 负责账号、密码校验、注册、资料补全和邮箱找回密码，向授权中心提交已验证的身份。 |
+| 用户中心 | 负责账号、密码校验、注册、个人资料编辑和邮箱找回密码，向授权中心提交已验证的身份。 |
 | 授权中心 | 按场景协调授权，负责续接流程和 Web 会话，向其他领域提供已验证的会话身份。访问具体资源的权限由资源所属领域在服务端判断。 |
 | 个人博客 | 负责文章编辑、发布和公开阅读。博客 Model 校验管理操作权限，并按文章发布状态判断公开可见性。 |
 | 游戏开发 Playground | 展示个人游戏开发项目和实验，按项目提供演示或试玩。浏览器实验管理自己的输入、运行循环和资源，在退出时清理。 |
@@ -74,14 +75,18 @@
 - Micro 使用 Ainess 原生 `microListener`。监听地址优先读取 `MICRO_HOST`，省略时由 Ainess 自动选 IP。端口由系统分配。服务 YAML 无需填写 Micro 监听参数。
 - 应用入口用 `@ainess/framework` 的 `defineApp()` 和 `use()` 装配。目录服务和 `plugins` 就绪后，框架按声明顺序启动 `entries`。通过 `running.stop()` 停机，由框架先排空入口，再释放根 `Context`。
 - 使用 `@deepseek-ai/cordis` 的 `Context`、`Service` 和 `Fiber` 管理插件。领域服务可以通过 `defineService()` 提供。提供方维护服务注册名、`Context` 类型扩展和公开契约。消费方用 `inject` 声明依赖并从 `ctx` 获取服务。直接挂载插件时，调用 `ctx.plugin()` 返回的 Fiber 的 `await()` 等待就绪。创建连接、定时器等外部资源的插件用 `ctx.effect()` 登记清理。
-- HTTP、页面和 Micro Controller 共用 `src/controllers/`，分别使用 `*.controller.ts`、`*.rsc.ts` 或 `*.rsc.tsx`、`*.rpc.ts`。装配指向同一个构建目录 `controllers/`，按后缀加载。同一路径可同时拥有一个页面和一个 API。
+- HTTP、页面、Micro 和 MCP Controller 共用 `src/controllers/`，分别使用 `*.controller.ts`、`*.rsc.ts` 或 `*.rsc.tsx`、`*.rpc.ts`、`*.mcp.ts`。装配指向同一个构建目录 `controllers/`，按后缀加载。同一路径可同时拥有一个页面和一个 API。
+- **MCP Controller 按资源分组。** 各服务在 `src/controllers/(mcp)/<资源>/<操作>.mcp.ts` 中默认导出一个 `@9z/mcp-shared` 的 `defineMCP({ kind, name, description, scope, input, handle })`，支持 `tool`、`resource` 和 `prompt`。资源额外声明 `uri`。例如 Blog 的 `(mcp)/posts/read.mcp.ts` 提供 `blog_posts_read`。分组不改变工具名、资源 URI 或 HTTP 地址。
+- **MCP 内部方法自动挂载。** 业务服务装配 `mcpControllers`，由 Ainess Loader 递归加载业务定义，并自动提供 `mcp.route`、`mcp.provider` 和 Registry 路由。Auth Center 单独装配 `mcpOAuth` 提供 `mcp.oauth`。在 `publicHOMControllers` 的 `inject` 中声明所用插件。三个方法均不手写 RPC 文件，不进入 `hom.list`。重名阻止启动。Gateway 根据名称或 URI 核实路由和目标权限，冲突时拒绝。见 [MCP 分组与自动挂载](docs/mcp-oauth.md#13-编写-mcp-controller)。
+- **RSC 产物接口自动挂载。** 页面服务在视图服务中用 `@9z/rsc-shared` 的 `loadPublishedRscProvider(file, { service, signal }, create)` 创建页面入口，将视图服务列入 `publicHOMControllers` 的 `inject`。共享包自动提供 `rsc.artifact.describe` 和 `rsc.artifact.pull`，两者只供内部 Micro 调用。无需为它们编写 Controller。业务专用渲染方法由页面服务独立声明。见 [RSC 构建与装配](packages/rsc-shared/README.md#构建与装配)。
+- 上传文件只在 Gateway 本机暂存，接收服务在公开 HOM 中声明 `RpcMode.ClientStream`，按上传元数据读取文件字节，不接收本机路径。
 - **必须遵守 Gateway 的文件路由映射。** 页面只使用 `/{namespace}/{...paths}`，优先调用该服务的 `view.` 加点分路径。API 和上传使用 `/-/{namespace}/{...paths}`，调用该服务的点分路径。服务名取 URL 中的 `namespace`。例如 `/auth-center/abc/def/ghj` 调用 `auth-center` 的 `view.abc.def.ghj`，对应 `controllers/abc/def/ghj.rsc.ts(x)`，`/-/auth-center/abc/def/ghj` 调用 `abc.def.ghj`，对应 `controllers/abc/def/ghj.rpc.ts`。未显式公开页面作用域的服务只使用具名页面方法。
 - **页面作用域由接收请求的服务显式公开。** 具名页面未匹配时，通用页面适配可以将嵌套路径交给作用域。作用域所在服务负责授权、决定是否继续分流，并在每跳消费一个命名空间。独立的 `@9z/page-routing-shared` 维护路径和来源链的纯规则，Micro 调用与 Flight 归属校验由协议适配层完成。
 - **严格遵守 HOM Controller 公开入口规则。** 经 Gateway 转发的页面用 `definePageController()` 声明，公开 API 用 `definePublicHOMController()` 声明，两者由 `@9z/gateway-shared` 的 `publicHOMControllers()` 装配并发布到同一份公开清单。Gateway 按入口检查清单和方法类型，携带 `view` 或 `hom` 请求类型。普通 RPC 默认仅供微服务内部调用。公开页面由所属服务完成鉴权和渲染，返回页面状态，可附对应的 Flight 流或跳转。Gateway 处理 HTTP 响应和 RSC 宿主装配。本地首页同样由 `index.rsc.ts` 生成 Flight，通过本地 HTTP Controller 装配。
 - **严格遵守 Gateway 页面归属。** 页面所属服务负责页面布局、组件、鉴权和页面级错误，在原有命名页面方法上返回原始状态及相应的 Flight 流。Gateway 的运行时代码、站点装配和浏览器入口仅依赖通用协议与组件，通过公开清单调用页面方法，并依据发布清单挂载已构建的资源。禁止在这些入口导入 Admin、User Center、Auth Center 或其他业务服务的页面组件、布局、错误页和鉴权逻辑，禁止按业务服务名挂载这些内容。Gateway 直接映射未匹配路由和传输失败的 HTTP 状态。
 - Admin 在服务装配层为本服务页面统一校验会话和当前 `is_admin`。其他业务服务的后台页面在所属服务校验会话、管理员权限和业务访问权限，并可以在构建时复用 Admin 的公开外壳 `@9z/admin-server/layout`。页面 Controller 返回所属服务自己的 Flight 流。
 - **严格遵守 Gateway 前缀与 Micro 命名的边界。** `/-` 用于 Gateway 的 HTTP API、上传和 RSC 资源，`view.` 保留给页面 Micro 方法。旧的 `/~/…` 页面地址返回 404。首页和后台导航的 Controller 放在所属服务的 `src/controllers/navigation/`，方法名分别为 `navigation.home.*` 和 `navigation.*`。
-- 微服务通过 `@9z/admin-shared` 向 Admin 的内部 `navigation.publish` 发布后台导航快照。一级条目通过 `path` 声明直达页面，或通过非空的 `children` 声明折叠分组。二级条目是服务内页面链接，ID 在同一服务快照内唯一。Admin 在 `/control/{namespace}/{...paths}` 先鉴权、校验已发布路径，再按服务名和剩余路径调用发布服务的页面。总览由 Admin 在 `/control/overview` 提供。
+- 微服务通过 `@9z/admin-shared` 向 Admin 的内部 `navigation.publish` 发布后台导航快照。一级条目通过 `path` 声明直达页面，或通过非空的 `children` 声明折叠分组。二级条目是服务内页面链接，ID 在同一服务快照内唯一。Admin 在 `/control/{namespace}/{...paths}` 先鉴权、校验已发布路径，再按服务名和剩余路径调用发布服务的页面。「编排」页由 Admin 在 `/control/overview` 提供。
 - 后台导航发布方编写 `path` 时使用服务内相对路径，各路径段之间只写一个 `/`，末尾不加 `/`。例如写成 `users/list`，避免 `users//list` 和 `users/list/`。这是发布方的开发规范，运行时不额外校验或改写路径。
 - 页面和 API 优先共用 `@ainess/http` 入口。本站页面由所属服务用 `@ainess/rsc-build` 的 `buildRscModule()` 独立构建。Gateway 用 `@ainess/rsc-host` 的 `mountRscHostRenderer()` 装配宿主，通过 `resolveBuild` 按 `moduleId` 和 `buildId` 加载页面或资源请求所需的构建。
 - 接入 Ainess 时，先查本地技能随附的包参考与可运行示例，再核对实际依赖版本的公开导出。需要进一步定位包手册时查阅对应版本的 `llms.txt`。[Ainess 项目技能](.agents/skills/ainess/SKILL.md)
@@ -127,7 +132,7 @@
 - 根目录统一用 Biome 做代码与格式检查。用 `pnpm format` 格式化，用 `pnpm lint` 检查源码、脚本、测试和项目配置。
 - 根目录的 `pnpm test` 先执行 lint，再按依赖顺序构建各包并运行类型检查和测试。可单独运行 `pnpm build`。测试通过构建后的公开入口导入代码，单独运行 `pnpm typecheck` 前先完成构建。涉及运行时入口或插件装配时，按包级指引验证实际启动、依赖注入和停机清理。验收结论以实际命令输出为依据。
 - 本次变更涉及的测试被跳过时，在已授权的隔离环境中补齐条件并运行。仍无法执行的项目列为未验证，说明缺失条件及影响。
-- 生成 RSC 产物的服务包在常规 `build` 开始时删除本包的 `dist/`，再由本次构建生成产物。Gateway 只构建和打包本地首页。页面服务在实例接收流量前，将发布清单指定的构建独立发布到共享目录，以 `<moduleId>/<buildId>` 保存。Gateway 依据页面响应携带的构建标识按需加载，新增服务和升级服务复用现有 Gateway。
+- 生成 RSC 产物的服务包在常规 `build` 开始时删除本包的 `dist/`，再由本次构建生成产物。Gateway 只构建和打包本地首页。页面服务随 npm 包交付发布清单指定的构建，启动时将渲染器与内部 `rsc.artifact.describe`、`rsc.artifact.pull` 绑定到同一版本。Gateway 按 `moduleId`、`buildId` 从 Registry 中匹配的实例按需拉取，校验后缓存到本机。新增服务和升级服务复用现有 Gateway。没有缓存且旧版本全部下线时，旧资源返回 404，由用户手动刷新。
 - 从工作区根目录完成构建后再打包。包的 `files` 仅列出安装所需的运行产物、类型声明和必要的许可声明。打包时启用生命周期脚本，服务的 `prepack` 按各自清单选取 RSC 产物。源码、构建脚本、测试、开发配置和开发指引留在仓库。
 - 按变更验证受影响的公开入口。用户中心覆盖登录和受限操作，博客覆盖公开阅读和草稿可见性，Playground 在浏览器验证进入、交互和退出，辅助服务从实际消费方验证调用与失败处理。
 

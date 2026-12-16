@@ -1,11 +1,14 @@
 import type { ViewSlot } from '@9z/gateway-shared'
-import { resolveHome, type HomeContent } from '@9z/home-shared'
+import { resolveHome, resolveHomeAccount, type HomeLocalBlock } from '@9z/home-shared'
 import type { Context } from '@deepseek-ai/cordis'
 
 export default function homepage(ctx: Context) {
-  return async ({ signal }: { signal?: AbortSignal }) => {
-    const { title, footer, links, blocks } = await resolveHome(ctx.micro, { signal })
-    const page = ctx.gatewayView.prepareHome({ title, links })
+  return async ({ cookie, signal }: { cookie: string; signal?: AbortSignal }) => {
+    const [{ title, footer, links, blocks }, account] = await Promise.all([
+      resolveHome(ctx.micro, { signal }),
+      resolveHomeAccount(ctx.micro, cookie, { signal }),
+    ])
+    const page = ctx.gatewayView.prepareHome({ title, links, account })
     const resolved = await Promise.all(
       blocks.map(async block => {
         if (block.kind !== 'rsc') return block
@@ -15,10 +18,10 @@ export default function homepage(ctx: Context) {
 
     // One local render per uninterrupted run of native content. RSC slots stay independently refreshable.
     const fragments: ViewSlot[] = []
-    let local: HomeContent[] = []
+    let local: HomeLocalBlock[] = []
     function flush() {
       if (!local.length) return
-      fragments.push({ target: page.target, input: { blocks: local } })
+      fragments.push({ target: page.target, input: { blocks: local, first: fragments.length === 0 } })
       local = []
     }
     for (const item of resolved) {

@@ -1,31 +1,41 @@
 import { gatewayIngressPrefix } from '@9z/gateway-shared/paths'
 import { hydrateRscHostPage } from '@ainess/rsc-host/browser'
-import { homeLayout, withViewport } from './layout.js'
+import { homeLayout, withPageMetadata } from './layout.js'
+
+let pending: { controller: AbortController; receivedPage: boolean } | undefined
+
+// The host writes its own head before React streams the metadata ahead of the page root.
+const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+if (icon) document.head.append(icon)
 
 const root = await hydrateRscHostPage({
   resolveLayout({ path }) {
-    return withViewport(path === '/' ? homeLayout : undefined)
+    if (pending) pending.receivedPage = true
+    return withPageMetadata(icon?.href, path === '/' ? homeLayout : undefined)
   },
 })
 
 let displayed = location.pathname + location.search
-let pending: AbortController | undefined
 
 async function navigate(url: URL, mode: 'push' | 'pop') {
-  pending?.abort()
+  pending?.controller.abort()
   const path = url.pathname + url.search
   if (mode === 'pop' && path === displayed) return
 
   const controller = new AbortController()
-  pending = controller
+  const navigation = { controller, receivedPage: false }
+  pending = navigation
   try {
     await root.navigate(url, { signal: controller.signal })
   } catch {
-    if (controller.signal.aborted) return
+    // A versioned asset can disappear after Flight metadata arrives. Leave the current document intact.
+    if (controller.signal.aborted || navigation.receivedPage) return
     // The browser follows HTTP redirects and renders non-Flight error responses.
     if (mode === 'push') location.assign(url)
     else location.reload()
     return
+  } finally {
+    if (pending === navigation) pending = undefined
   }
 
   displayed = path
@@ -58,4 +68,4 @@ document.addEventListener('click', event => {
 })
 
 window.addEventListener('popstate', () => void navigate(new URL(location.href), 'pop'))
-window.addEventListener('pagehide', () => pending?.abort())
+window.addEventListener('pagehide', () => pending?.controller.abort())

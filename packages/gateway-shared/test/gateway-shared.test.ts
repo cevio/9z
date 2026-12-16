@@ -21,6 +21,7 @@ import {
   encodeViewRequest,
   findPublicHOMRpc,
   forwardScopedPage,
+  listPublicHOMMethods,
   namespaceSchema,
   openPublicPage,
   publicHOMControllers,
@@ -65,6 +66,15 @@ test('same-origin checks allow headerless clients and require unambiguous browse
   assert.equal(allowsSameOriginRequest({ ...site, origin: ['https://site.example/page'] }), false)
 })
 
+test('the shared cookie reader preserves exact names, empty values and header order for authorization callers', async () => {
+  const { joinCookieHeaders, readCookie } = await import('../dist/index.js')
+  const cookies = joinCookieHeaders(['oldflow=no; flow_id=no;  flow=a=b ', 'flow=second; empty='])
+  assert.equal(readCookie(cookies, 'flow'), 'a=b')
+  assert.equal(readCookie(cookies, 'empty'), '')
+  assert.equal(readCookie(cookies, 'missing'), undefined)
+  assert.equal(readCookie(null, 'flow'), undefined)
+})
+
 test('View and bodyless HOM carry different ingress kinds regardless of the raw URL', () => {
   const view = encodeViewRequest(request)
   const hom = encodeHomRequest(request)
@@ -85,7 +95,7 @@ test('HOM and view codecs preserve wire data and reject incompatible shapes', ()
     method: 'POST',
     upload: {
       fields: { topic: ['a', 'b'] },
-      files: [{ fileKey: 'temporary/f-1', fieldName: 'cover', originalName: '图像.png', sizeBytes: 5 }],
+      files: [{ fieldName: 'cover', originalName: '图像.png', sizeBytes: 5 }],
     },
   }
   assert.deepEqual(decodeHomRequest(encodeHomRequest(upload)), upload)
@@ -102,33 +112,21 @@ test('HOM and view codecs preserve wire data and reject incompatible shapes', ()
   assert.equal(namespaceSchema.safeParse('blog%2Fposts').success, false)
 })
 
-test('HOM upload file keys stay relative to the shared staging directory', () => {
-  const upload = (fileKey: string): HomRequest => ({
-    ...request,
-    kind: 'hom',
-    upload: { fields: {}, files: [{ fileKey, fieldName: 'sample', originalName: 'sample.txt', sizeBytes: 1 }] },
-  })
-  const safe = upload('hom-900000-c155c638-5636-45a1-9dd0-51fb28498c08/cbf73f35-80cc-432d-92f3-0e0acf24257b')
-  assert.deepEqual(decodeHomRequest(encodeHomRequest(safe)), safe)
-  const named = upload('temporary/图像 01.png')
-  assert.deepEqual(decodeHomRequest(encodeHomRequest(named)), named)
-  for (const key of [
-    '/fixtures/item.txt',
-    '../fixtures/item.txt',
-    'stage/../item.txt',
-    'stage/./item.txt',
-    'stage//item.txt',
-    'stage/.. /item.txt',
-    'stage/NUL.txt',
-    'stage/COM¹',
-    'stage/LPT².txt',
-    'C:item.txt',
-    'C:/fixtures/item.txt',
-    'stage\\item.txt',
-  ]) {
-    assert.throws(() => encodeHomRequest(upload(key)), { name: 'ZodError' }, key)
-    assert.throws(() => decodeHomRequest(encodeJson(upload(key))), { name: 'ZodError' }, key)
+test('HOM rejects local staging paths and validates the byte count of uploaded content', async () => {
+  const file = { fieldName: 'sample', originalName: 'sample.txt', sizeBytes: 1 }
+  assert.throws(() =>
+    decodeHomRequest(
+      encodeJson({ ...request, kind: 'hom', upload: { fields: {}, files: [{ ...file, fileKey: 'local/file' }] } }),
+    ),
+  )
+  const { readUpload } = await import('../dist/index.js')
+  async function* bytes() {
+    yield Uint8Array.of(1)
+    yield Uint8Array.of(2)
   }
+  assert.deepEqual([...(await readUpload(bytes(), 2))], [1, 2])
+  await assert.rejects(readUpload(bytes(), 1), /length/)
+  await assert.rejects(readUpload(bytes(), 3), /length/)
 })
 
 test('view redirects accept only Set-Cookie and no-store headers', async () => {
@@ -179,6 +177,72 @@ async function fixtures(t: TestContext, declarations: Record<string, string>) {
   )
   return root
 }
+
+test('public streamed HOM replies keep one JSON value across RPC frames and reject page and internal calls', async t => {
+  const library = JSON.stringify(new URL('../dist/index.js', import.meta.url).href)
+  const directory = await fixtures(t, {
+    'posts/read.rpc.js': `import { definePublicHOMController, encodeHomResponse } from ${library}
+      export default definePublicHOMController(() => ({ mode: ${RpcMode.ServerStream}, handle({data}) {
+        return encodeHomResponse({status:200, body:{path:data.path, text:'文'.repeat(80000)}})
+      } }))`,
+    'posts/upload.rpc.js': `import {definePublicHOMController,encodeHomResponse,readUpload} from ${library}
+     export default definePublicHOMController(()=>({mode:${RpcMode.ClientStream}, async handle({input,data}){
+      const bytes=await readUpload(input,data.upload.files[0].sizeBytes)
+      return encodeHomResponse({status:201,body:{length:bytes.length}})
+     }}))`,
+    'internal.rpc.js': `export default () => ({ mode: ${RpcMode.ServerStream}, async *handle({data}) { yield data } })`,
+  })
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(publicHOMControllers({ directory })).await()
+  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: ctx.microControllers })
+  t.after(() => server.close())
+  const client = await RpcPeer.connect(server.address)
+  try {
+    const micro = {
+      request: (
+        _namespace: string,
+        operation: string,
+        data?: Uint8Array,
+        options?: Parameters<typeof client.request>[2],
+      ) => client.request(operation, data, options),
+      stream: (_namespace: string, operation: string, data?: Uint8Array) => client.stream(operation, data),
+    }
+    assert.deepEqual(await listPublicHOMMethods(micro, 'blog'), ['posts.read', 'posts.upload'])
+    const upload = await findPublicHOMRpc(micro, { namespace: 'blog', operation: 'posts.upload' })
+    assert.ok(upload)
+    const payload = encodeHomRequest({
+      ...request,
+      upload: { fields: {}, files: [{ fieldName: 'content', originalName: 'a.md', sizeBytes: 100000 }] },
+    })
+    const sent = await upload(payload, decodeHomResponse, async function* () {
+      yield new Uint8Array(50000)
+      yield new Uint8Array(50000)
+    })
+    assert.deepEqual(sent, { status: 201, body: { length: 100000 } })
+    const route = { namespace: 'blog', operation: 'posts.read' }
+    const forward = await findPublicHOMRpc(micro, route)
+    assert.ok(forward)
+    const result = await forward(encodeHomRequest(request), decodeHomResponse)
+    assert.deepEqual(result, { status: 200, body: { path: request.path, text: '文'.repeat(80000) } })
+    await assert.rejects(forward(encodeViewRequest(request), decodeHomResponse), { code: 'NOT_FOUND' })
+    assert.equal(await findPublicHOMRpc(micro, { ...route, operation: 'internal' }), undefined)
+    await assert.rejects(client.stream('internal', encodeHomRequest(request)).next(), { code: 'NOT_FOUND' })
+    assert.deepEqual((await client.stream('internal', Uint8Array.of(42)).next()).value, Buffer.from([42]))
+  } finally {
+    await client.close()
+  }
+})
+
+test('the public catalogue reserves hom.list before the listener starts', async t => {
+  const directory = await fixtures(t, {
+    'hom/list.rpc.js': `export default () => ({ mode: ${RpcMode.Unary}, handle: () => new Uint8Array() })`,
+  })
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await assert.rejects(ctx.plugin(publicHOMControllers({ directory })).await(), /hom\.list/)
+  assert.equal(ctx.get('microControllers'), undefined)
+})
 
 test('the public catalogue comes from file-loaded declarations and internal handlers reject Gateway requests', async t => {
   const library = JSON.stringify(new URL('../dist/index.js', import.meta.url).href)
@@ -281,6 +345,7 @@ test('a page and a HOM controller at the same path register separate methods and
     assert.deepEqual(decodeJson(await client.request(publicHOMMethodsOperation)), ['posts.latest', page.operation])
     assert.deepEqual(decodeHomResponse(await client.request('posts.latest', encodeHomRequest(input))), { status: 201 })
     await assert.rejects(client.stream(page.operation, encodeHomRequest(input)).next(), { code: 'NOT_FOUND' })
+    await assert.rejects(client.stream(page.operation, Uint8Array.of(0xff)).next(), { code: 'INVALID_ARGUMENT' })
     assert.equal(await findPublicHOMRpc(micro, page), undefined)
     const response = await openPublicPage(micro, page, encodeViewRequest(input))
     assert.equal(response.status, 200)

@@ -1,5 +1,6 @@
 export enum AuthorizationScene {
   Web = 'web',
+  MCP = 'mcp',
 }
 
 export const authCenter = 'auth-center'
@@ -16,4 +17,7 @@ export function authStartLocation(scene: AuthorizationScene, returnTo?: string) 
 
 export function authContinueLocation(returnTo = '/') {
   return !returnTo || returnTo === '/' ? authContinuePath : `${authContinuePath}?${new URLSearchParams({ returnTo })}`
+}
+export function mcpLocation(step: 'start' | 'continue', request: string) {
+  return `/${authCenter}/${step}?${new URLSearchParams({ scene: AuthorizationScene.MCP, request })}`
 }

@@ -12,7 +12,9 @@
 - 页面通过 `@9z/gateway-shared` 声明 `view.start` 和 `view.continue`，退出登录通过 HOM Controller 声明 `logout`，按请求中显式携带的入口种类处理。
 - `src/services/auth-center.service.ts` 协调授权。`src/adapters/` 定义统一授权出口、Web 参数校验及响应转换。`src/stores/web-store.ts` 管理 Redis 续接状态、会话、过期和撤销。
 - 适配器基类的 `logout()` 统一编排退出。场景通过 `logoutInput()` 提供撤销命令，通过注入的撤销操作处理会话，并通过 `logoutReturn()` 映射结果。基类应用统一的响应默认值。
-- 用户中心完成账号验证并通过内部 RPC 提交可信身份。用户 ID 和认证时间由用户中心服务端生成。会话凭证通过 Cookie 交付。资料补全沿用原浏览器和原认证身份。
-- `readEpoch` 和 `revoke` 管理 Web 认证证明的 Redis 凭据标记。会话与续接使用标记区分密码重置前后的认证。`identity` 通过 Web 适配器的 `check()` 读取已验证身份，缺少有效会话时返回 `null`。
+- 用户中心完成账号验证并通过内部 RPC 提交可信身份。用户 ID 和认证时间由用户中心服务端生成。会话凭证通过 Cookie 交付。
+- `readEpoch` 和 `revoke` 管理 Redis 凭据标记。`src/stores/credentials.ts` 维护 Web 和 OAuth 共用的版本判定、摘要与 OAuth 期限，标记保留时间覆盖最长凭据寿命和续接。`identity` 通过 Web 适配器的 `check()` 读取已验证身份，缺少有效会话时返回 `null`。
 - Registry 登记、Micro 调用、停机注销和浏览器入口由[用户中心的 Gateway 集成测试](../user-center-server/AGENTS.md)覆盖，需设置 `USER_CENTER_PG_TEST_URL`。
 - 涉及 Redis 的改动分别验证单节点和实际集群。本包存储测试默认启动本机 `redis-server`。集群测试按 [README.md](README.md#验证) 设置 `AUTH_CENTER_TEST_REDIS_NODES`，值为逗号分隔的本机端口列表。
+
+- Auth Center 在已有 start 和 continue 处理 `scene=mcp`，`mcpOAuth` 自动挂载内部 `mcp.oauth`，将已解析的请求和取消信号交给 `models.oauth.protocol`，`authorization.access` 验证访问凭证。Web 登录仅传递服务端绑定的续接地址。账号权限由 User Center 实时查询，同意和凭证归授权中心。`delegablePermissions` 计算可委托范围，`consentOptions` 只在展示时计算勾选项。验权和换码遵循用户实际批准的权限。Web 单独登录不展示权限列表。通过本包存储测试和 Blog 整站用例验证。

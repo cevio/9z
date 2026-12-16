@@ -5,12 +5,13 @@ import type {} from '@ainess/ioredis'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type {} from '@ainess/typeorm'
 import type { Context } from '@deepseek-ai/cordis'
-import { In, IsNull, QueryFailedError } from 'typeorm'
+import { In, QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { authorizationClient } from '../clients/authorization-client.js'
 import { userEntity } from '../entities/user.js'
 import {
   normalizeAccountEmail,
+  profileLimits,
   verificationCodeLength,
   verificationCodeMessage,
   verificationCodePattern,
@@ -22,7 +23,6 @@ import type {} from '../services/user-profile-cache.service.js'
 const verificationTtlMs = 600_000
 const verificationCooldownMs = 60_000
 const verificationAttempts = 5
-export const profileTtlSeconds = 900
 const loginWindowMs = 900_000
 const loginAttempts = 10
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }
@@ -43,28 +43,25 @@ const email = z
 const unicodeText = z.string().refine(value => !/[\ud800-\udfff]/u.test(value), '包含无效的 Unicode 字符。')
 const password = unicodeText.min(1, '请输入密码。').max(1024)
 const code = z.string().regex(new RegExp(`^${verificationCodePattern}$`, 'u'), verificationCodeMessage)
-export const profileTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u)
 const profileText = unicodeText.trim().refine(value => !value.includes('\0'), '资料不能包含空字符。')
 const optionalUrl = profileText
-  .max(2048)
+  .max(profileLimits.url)
   .pipe(z.union([z.literal(''), z.url({ protocol: /^https?$/u })]))
   .optional()
 
+const nickname = profileText.min(1, '请输入昵称。').max(profileLimits.nickname)
+
 export const profileFields = z.strictObject({
-  nick_name: profileText.min(1, '请输入昵称。').max(80),
+  nick_name: nickname,
   avatar_url: optionalUrl,
-  bio: profileText.max(500).optional(),
+  bio: profileText.max(profileLimits.bio).optional(),
   website_url: optionalUrl,
 })
 
 export const accountSchemas = {
   sendRegistrationCode: z.strictObject({ email }),
-  register: z.strictObject({ email, password, code }),
+  register: z.strictObject({ email, password, code, nick_name: nickname }),
   login: z.strictObject({ email, password }),
-  completeProfile: profileFields.extend({
-    token: profileTokenSchema,
-    expectedUserId: z.uuid().optional(),
-  }),
   updateProfile: profileFields.extend({ userId: z.uuid() }),
   setForbidden: userLookupSchema.extend({ actorId: userLookupSchema.shape.userId, forbidden: z.boolean() }),
   sendResetCode: z.strictObject({ email }),
@@ -177,10 +174,7 @@ if attempts == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return attempts
 `
 
-// Read the grant on the primary even when the cluster uses replica reads.
-const readProfileGrant = "return redis.call('GET', KEYS[1])"
-
-export function fingerprint(value: string) {
+function fingerprint(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
@@ -204,10 +198,6 @@ function invalidCode() {
 
 function invalidCredentials() {
   return new AccountError(401, '邮箱或密码不正确。', 'password')
-}
-
-function invalidGrant() {
-  return new AccountError(401, '资料填写链接已失效，请重新登录后完善资料。')
 }
 
 function derivePassword(value: string, salt: Buffer) {
@@ -302,19 +292,6 @@ function loginKey(address: string) {
   return `9z:user-center:login:${fingerprint(address)}`
 }
 
-function profileKey(token: string) {
-  return `9z:user-center:profile:${fingerprint(token)}`
-}
-
-async function issueProfileGrant(redis: Redis, id: string, passwordHash: string) {
-  const profileToken = randomBytes(32).toString('base64url')
-  const grant = `${id}:${fingerprint(passwordHash)}`
-  if ((await redis.set(profileKey(profileToken), grant, 'EX', profileTtlSeconds, 'NX')) !== 'OK') {
-    throw new Error('Unable to reserve a user-center profile grant')
-  }
-  return { profileToken }
-}
-
 const model = defineModel('userAccount', {
   sendRegistrationCode: defineModelOperation({
     schema: accountSchemas.sendRegistrationCode,
@@ -330,22 +307,17 @@ const model = defineModel('userAccount', {
   register: defineModelOperation({
     schema: accountSchemas.register,
     inject: ['typeorm', 'ioredis', 'userCenterSettings'],
-    async execute({ email, password, code }, { signal }, { typeorm, ioredis, userCenterSettings }) {
+    async execute({ email, password, code, nick_name }, { signal }, { typeorm, ioredis, userCenterSettings }) {
       signal?.throwIfAborted()
       return withVerifiedCode(ioredis, userCenterSettings.verificationSecret, 'register', email, code, async () => {
         signal?.throwIfAborted()
         const passwordHash = await hashPassword(password)
         signal?.throwIfAborted()
-        const id = randomUUID()
-        // Reserve the grant first so an unavailable Redis cannot leave a newly created account unable to continue.
-        const grant = await issueProfileGrant(ioredis, id, passwordHash)
         try {
-          signal?.throwIfAborted()
-          await typeorm.getRepository(userEntity).insert({ id, email, password_hash: passwordHash })
-          await ioredis.del(loginKey(email)).catch(() => undefined)
-          return grant
+          await typeorm
+            .getRepository(userEntity)
+            .insert({ id: randomUUID(), email, nick_name, password_hash: passwordHash })
         } catch (error) {
-          await ioredis.del(profileKey(grant.profileToken)).catch(() => undefined)
           if (
             error instanceof QueryFailedError &&
             (error.driverError as { constraint?: string }).constraint === 'users_email_unique'
@@ -354,6 +326,7 @@ const model = defineModel('userAccount', {
           }
           throw error
         }
+        await ioredis.del(loginKey(email)).catch(() => undefined)
       })
     },
   }),
@@ -378,44 +351,17 @@ const model = defineModel('userAccount', {
         // Read the epoch under the same row lock used by password reset and account disabling.
         const account = await transaction.getRepository(userEntity).findOne({
           where: { id: user.id, password_hash: user.password_hash },
-          select: { id: true, nick_name: true, forbidden: true },
+          select: { id: true, forbidden: true },
           lock: { mode: 'pessimistic_read' },
         })
         if (!account) throw invalidCredentials()
         if (account.forbidden) return null
         const credentialEpoch = await authorizationClient(micro, signal)('readEpoch', { userId: account.id })
-        return { nickName: account.nick_name, identity: { userId: account.id, authTime, credentialEpoch } }
+        return { userId: account.id, authTime, credentialEpoch }
       })
-      const grant =
-        current?.nickName === null ? await issueProfileGrant(ioredis, user.id, user.password_hash) : undefined
       await ioredis.del(key).catch(() => undefined)
       if (!current) throw new DisabledAccountError()
-      return { identity: current.identity, ...grant }
-    },
-  }),
-
-  completeProfile: defineModelOperation({
-    schema: accountSchemas.completeProfile,
-    inject: ['typeorm', 'ioredis', 'userProfileCache'],
-    async execute({ token, expectedUserId, ...profile }, { signal }, { typeorm, ioredis, userProfileCache }) {
-      signal?.throwIfAborted()
-      const key = profileKey(token)
-      const grant = await ioredis.eval(readProfileGrant, 1, key)
-      if (typeof grant !== 'string') throw invalidGrant()
-      const [id, credential] = grant.split(':', 2)
-      if (expectedUserId && id !== expectedUserId) throw invalidGrant()
-      const users = typeorm.getRepository(userEntity)
-      const user = await users.findOne({ where: { id }, select: { password_hash: true } })
-      if (!user || fingerprint(user.password_hash) !== credential) throw invalidGrant()
-      signal?.throwIfAborted()
-      const result = await users.update(
-        { id, password_hash: user.password_hash, nick_name: IsNull(), forbidden: false },
-        profileValues(profile),
-      )
-      // The guarded database update also makes other active grants for the same account single-use.
-      await ioredis.del(key).catch(() => undefined)
-      if (result.affected !== 1) throw invalidGrant()
-      await userProfileCache.refresh(id)
+      return current
     },
   }),
 

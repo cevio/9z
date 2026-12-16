@@ -1,9 +1,8 @@
 # shadcn/ui
 
-Upstream source for the Base Nova components and the New York [sidebar-07 block](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json) is available from the [shadcn/ui registry](https://ui.shadcn.com/docs/registry) under the [MIT License](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md).
+Upstream source for the Radix UI New York components and the [sidebar-07 block](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json) is available from the [shadcn/ui registry](https://ui.shadcn.com/docs/registry) under the [MIT License](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md).
 
-The confirmation component uses the [Base Nova Alert Dialog registry source](https://ui.shadcn.com/r/styles/base-nova/alert-dialog.json).
-The toggle component uses the [Base Nova Switch registry source](https://ui.shadcn.com/r/styles/base-nova/switch.json).
+The [Item](https://ui.shadcn.com/r/styles/new-york-v4/item.json), [Resizable](https://ui.shadcn.com/r/styles/new-york-v4/resizable.json), [Alert Dialog](https://ui.shadcn.com/r/styles/new-york-v4/alert-dialog.json), [Switch](https://ui.shadcn.com/r/styles/new-york-v4/switch.json), [Input OTP](https://ui.shadcn.com/r/styles/new-york-v4/input-otp.json) and [login-05](https://ui.shadcn.com/r/styles/new-york-v4/login-05.json) components use the same registry and license.
 
 MIT License
 

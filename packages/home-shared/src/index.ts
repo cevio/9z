@@ -1,11 +1,15 @@
+import { authCenter, authLogoutOperation, authStartLocation, AuthorizationScene } from '@9z/auth-center-shared/scene'
 import { decodeJson, encodeJson, namespaceSchema, viewTargetSchema, gatewayService } from '@9z/gateway-shared'
-import type { RpcCallOptions } from '@ainess/rpc'
+import { gatewayHomPath } from '@9z/gateway-shared/paths'
+import { userCenterPagePath } from '@9z/user-center-shared'
+import { getUserAccount, type UserAccount } from '@9z/user-center-shared/users'
+import { type RpcCallOptions, RpcError } from '@ainess/rpc'
 import { z } from 'zod'
 import {
   contributionKey,
   type HomeLayout,
   homeLayoutSchema,
-  homeContentSchema,
+  homeLocalBlockSchema,
   homeSaveResultSchema,
 } from './home-layout.js'
 export {
@@ -13,6 +17,7 @@ export {
   homeLayoutSchema,
   type HomeBlock,
   type HomeContent,
+  type HomeLocalBlock,
   type HomeContribution,
   type HomeLayout,
   type HomeSaveResult,
@@ -127,7 +132,7 @@ export const homePageSchema = z.strictObject({
   links: z.array(z.strictObject({ key: z.string(), title: z.string(), href: z.string() })),
   blocks: z.array(
     z.discriminatedUnion('kind', [
-      ...homeContentSchema.options,
+      ...homeLocalBlockSchema.options,
       z.strictObject({ kind: z.literal('rsc'), namespace: namespaceSchema, target: viewTargetSchema }),
     ]),
   ),
@@ -137,4 +142,44 @@ export type HomePageData = z.infer<typeof homePageSchema>
 export async function resolveHome(micro: MicroRequest, options?: CallOptions) {
   const reply = await micro.request(homeService, homeResolveMethod, undefined, options)
   return homePageSchema.parse(decodeJson(reply))
+}
+
+export function homeMemberProfile({ nick_name, email, avatar_url }: UserAccount) {
+  return {
+    name: nick_name ?? email.split('@', 1)[0],
+    email,
+    avatarUrl: avatar_url,
+    profileHref: userCenterPagePath('profile'),
+  }
+}
+
+export function homeMemberAccount(account: UserAccount) {
+  const query = new URLSearchParams({ scene: AuthorizationScene.Web })
+  return {
+    kind: 'member' as const,
+    ...homeMemberProfile(account),
+    logoutHref: `${gatewayHomPath(authCenter, authLogoutOperation)}?${query}`,
+  }
+}
+
+export type HomeAccount =
+  | { kind: 'guest'; loginHref: string }
+  | ReturnType<typeof homeMemberAccount>
+  | { kind: 'unavailable' }
+
+// Keep per-request identity and actions out of Home's shared layout and navigation cache.
+export async function resolveHomeAccount(
+  micro: MicroRequest,
+  cookie: string,
+  options?: CallOptions,
+): Promise<HomeAccount> {
+  try {
+    const account = cookie && (await getUserAccount(micro, cookie, options))
+    if (!account) return { kind: 'guest', loginHref: authStartLocation(AuthorizationScene.Web) }
+    return homeMemberAccount(account)
+  } catch (error) {
+    options?.signal?.throwIfAborted()
+    if (!(error instanceof RpcError)) throw error
+    return { kind: 'unavailable' }
+  }
 }

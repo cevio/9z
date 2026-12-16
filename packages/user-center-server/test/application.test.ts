@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { createHomeApp } from '@9z/home-server'
@@ -22,7 +22,7 @@ import { RpcError } from '@ainess/rpc'
 import pg from 'pg'
 import { chromium } from 'playwright-core'
 import { createUserCenterApp } from '../dist/app.js'
-import { startTestGateway } from './support/gateway.ts'
+import { startTestGateway } from '@9z/gateway-server/testing'
 import { listenSmtp } from './support/smtp.ts'
 
 const host = '127.0.0.1'
@@ -102,6 +102,15 @@ function loginFlowCookie(response: Response, loginChallenge: string) {
   return cookiePair(value)
 }
 
+async function launchChrome(probe: TestContext) {
+  const browser = await chromium.launch({ channel: 'chrome' }).catch(error => {
+    if (!error.message.includes("Chromium distribution 'chrome' is not found")) throw error
+    probe.skip('Google Chrome is required for browser navigation')
+  })
+  if (browser) probe.after(() => browser.close())
+  return browser
+}
+
 test('the Gateway serves and completes the user center workflow', { skip: !databaseUrl }, async t => {
   const cleanup = new AsyncDisposableStack()
   t.after(() => cleanup.disposeAsync())
@@ -144,18 +153,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
 
   const smtp = await listenSmtp()
   cleanup.defer(() => smtp.close())
-  const artifactDirectory = join(directory, 'rsc')
-  await mkdir(artifactDirectory)
-  await symlink(new URL('../../gateway-server/node_modules/', import.meta.url), join(artifactDirectory, 'node_modules'))
-  const publisher = fileURLToPath(new URL('../../rsc-shared/scripts/publish.ts', import.meta.url))
-  for (const service of ['admin-server', 'auth-center-server', 'user-center-server']) {
-    const publication = fileURLToPath(new URL(`../../${service}/dist/rsc-publication.json`, import.meta.url))
-    const result = spawnSync(process.execPath, [publisher, publication, artifactDirectory], { encoding: 'utf8' })
-    assert.equal(result.status, 0, result.error?.message ?? result.stderr)
-  }
   await writeFile(
     join(directory, 'gateway.config.yaml'),
-    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') }, rsc: { artifactDirectory } }),
+    JSON.stringify({ http: { port: 0, uploadDirectory: join(directory, 'uploads') } }),
   )
   await writeFile(
     join(directory, 'redis.config.yaml'),
@@ -192,15 +192,15 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     )
     return result.rows.map(row => row.tablename)
   }
-  assert.deepEqual(await tables(), ['users'])
+  assert.deepEqual(await tables(), ['user_scopes', 'users'])
   const home = await createHomeApp(registry.address).start()
   cleanup.defer(() => home.stop())
   const initialTables = await tables()
   const admin = await createAdminApp(registry.address).start()
   cleanup.defer(() => admin.stop())
-  const origin = await startTestGateway(registry.address, cleanup)
+  const origin = await startTestGateway(registry.address, cleanup, directory)
 
-  await t.test('publishes the users menu to Admin and redirects guests who open the Admin list', async () => {
+  await t.test('publishes a direct users link to Admin and redirects guests who open the Admin list', async () => {
     const timeout = AbortSignal.timeout(5000)
     let snapshot = (await listAdminNavigation(userQueries)).find(record => record.namespace === userCenter)
     while (!snapshot) {
@@ -211,15 +211,8 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     }
     assert.deepEqual(snapshot, {
       namespace: userCenter,
-      revision: 2,
-      entries: [
-        {
-          id: 'users',
-          title: '用户',
-          icon: 'users',
-          children: [{ id: 'users-list', title: '用户列表', path: userCenterUsersListPath }],
-        },
-      ],
+      revision: 3,
+      entries: [{ id: 'users', title: '用户', icon: 'users', path: userCenterUsersListPath }],
     })
 
     const url = `${usersListPath}?page=2`
@@ -240,8 +233,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
 
   const pages = {
     login: { title: '登录账号', inputs: ['email'], password: true },
-    register: { title: '注册账号', inputs: ['email', 'code'], password: true },
-    profile: { title: '完善资料', inputs: ['nick_name', 'avatar_url', 'website_url'], password: false },
+    register: { title: '注册账号', inputs: ['nick_name', 'email'], password: true },
     'forgot-password': { title: '找回密码', inputs: ['email'], password: false },
   }
   for (const [path, { title, inputs, password }] of Object.entries(pages)) {
@@ -253,9 +245,12 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.doesNotMatch(html, /<(?:header|nav)[ >]/u)
     assert.match(html, /<form\b[^>]*\bmethod="post"/u)
     assert.match(html, /\bdata-ui-theme="site"/u)
+    assert.match(html, /<svg\b[^>]*\blucide-gallery-vertical-end\b/u, path)
+    assert.ok(html.includes('data-slot="form-page-header"'), path)
+    assert.ok(!html.includes('user-center-page'), path)
     assert.match(html, /\bdata-slot="field-group"/u)
     assert.match(html, /\bdata-slot="field-label"/u)
-    assert.match(html, /<button\b(?=[^>]*\btype="submit")(?=[^>]*\bdata-slot="button")/u)
+    assert.match(html, /<button\b(?=[^>]*\btype="submit")(?=[^>]*\bdata-size="default")(?=[^>]*\bdata-slot="button")/u)
     assert.match(
       html,
       /<button\b(?=[^>]*\btype="submit")(?=[^>]*\sdisabled="")/u,
@@ -270,19 +265,17 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       assert.match(html, /<input\b(?=[^>]*\bname="password")(?=[^>]*\bdata-slot="input-group-control")/u)
     }
     if (path === 'register') {
-      assert.match(html, /<input\b(?=[^>]*\bname="code")(?=[^>]*\bautocomplete="one-time-code")/iu)
-    }
-    if (path === 'profile') {
-      assert.match(html, /<textarea\b(?=[^>]*\bname="bio")(?=[^>]*\bdata-slot="textarea")/u)
-      const requiredFields = [
-        ...html.matchAll(/<(?:input|textarea)\b(?=[^>]*\brequired="")(?=[^>]*\bname="([^"]+)")/gu),
-      ]
-      assert.deepEqual(
-        requiredFields.map(([, name]) => name),
-        ['nick_name'],
+      assert.match(
+        html,
+        /<input\b(?=[^>]*\bname="code")(?=[^>]*\bautocomplete="one-time-code")(?=[^>]*\bdata-input-otp)/iu,
       )
+      assert.equal(html.match(/data-slot="input-otp-group"/gu)?.length, 2)
+      assert.equal(html.match(/data-slot="input-otp-slot"/gu)?.length, 6)
+      assert.ok(html.includes('已有账号？'))
+      assert.match(html, /<input\b(?=[^>]*name="nick_name")(?=[^>]*required="")(?=[^>]*maxLength="80")/iu)
     }
     if (path === 'login') {
+      assert.match(html, /<button\b[^>]*\btype="submit"[^>]*><svg\b[^>]*\bdata-slot="spinner"/u)
       const stylesheets = [
         ...html.matchAll(/<link\b[^>]*\bdata-ainess-rsc-style[^>]*\bhref="(\/-\/rsc\/assets\/[^"\s]+\.css)"/gu),
       ]
@@ -299,13 +292,12 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal((await fetch(`${origin}/user-center/unknown`)).status, 404)
   assert.equal((await fetch(`${origin}/~${loginPath}`, { redirect: 'manual' })).status, 404)
 
-  const post = async (path: string, body: object, cookie?: string, profileTag?: string) => {
+  const post = async (path: string, body: object, cookie?: string) => {
     const response = await fetch(`${origin}/-/user-center/${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         ...(cookie && { cookie }),
-        ...(profileTag && { 'if-match': profileTag }),
       },
       body: JSON.stringify(body),
     })
@@ -353,11 +345,10 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(userCenterPeers.length, 1)
   assert.deepEqual(await observer.discovery.list({ service: 'auth-center' }), [])
   await assertAuthorizationUnavailable()
-  for (const page of ['login', 'profile']) {
-    const response = await get(`/user-center/${page}`, `${sessionCookieName}=stale`)
-    assert.equal(response.status, 200)
-    assert.match(await response.text(), /<form\b/u)
-  }
+  const loggedOut = await get(loginPath, `${sessionCookieName}=stale`)
+  assert.equal(loggedOut.status, 200)
+  assert.match(await loggedOut.text(), /<form\b/u)
+  assert.equal((await get('/user-center/complete-profile')).status, 404)
 
   let stopAuthCenter = await startTestAuthCenter(registry.address, cleanup)
   const authCenterPeers = await observer.discovery.list({ service: 'auth-center' })
@@ -370,6 +361,16 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   })
   assert.equal(privateRoute.status, 404)
   assert.deepEqual(privateRoute.headers.getSetCookie(), [])
+
+  await t.test('profile requires Web login and returns to the private profile page', async () => {
+    const path = '/user-center/profile'
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(`${origin}${path}?returnTo=/other`, { method, redirect: 'manual' })
+      assert.equal(response.status, 302)
+      assert.equal(response.headers.get('location'), authStartLocation(AuthorizationScene.Web, path))
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+    }
+  })
 
   const guestStart = await get(authStartWithReturnTo)
   assert.equal(guestStart.status, 302)
@@ -387,33 +388,100 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(responseCookie(guestStart, sessionCookieName), undefined)
   assert.equal((await get(startLogin.pathname + startLogin.search, flow.flowCookie)).status, 200)
 
-  await t.test('a late registration response does not redirect after going back to login', async probe => {
-    const browser = await chromium.launch({ channel: 'chrome' }).catch(error => {
-      if (!error.message.includes("Chromium distribution 'chrome' is not found")) throw error
-      probe.skip('Google Chrome is required for browser navigation')
-    })
+  await t.test('login validation, OTP entry and stale registration responses after back navigation', async probe => {
+    const browser = await launchChrome(probe)
     if (!browser) return
-    probe.after(() => browser.close())
     const page = await browser.newPage()
     const login = page.getByRole('button', { name: '登录', exact: true })
     await page.goto(origin + loginPath)
     await login.waitFor()
-    await page.getByRole('link', { name: '注册账号' }).click()
+    const form = page.locator('form')
+    const email = form.getByLabel('邮箱', { exact: true })
+    const password = form.getByLabel('密码', { exact: true })
+    const register = form.locator('[data-slot="field-description"]').getByRole('link', { name: '注册账号' })
+    assert.equal(await form.getByRole('heading', { name: '登录账号' }).count(), 1)
+    assert.equal(await register.count(), 1)
+    assert.equal(await login.getAttribute('data-size'), 'default')
+    assert.equal(await email.getAttribute('autocomplete'), 'username')
+    assert.equal(await password.getAttribute('autocomplete'), 'current-password')
+    await login.click()
+    await form.getByText('请填写邮箱。').waitFor()
+    assert.equal(await email.getAttribute('aria-invalid'), 'true')
+    await email.fill('late@example.com')
+    await login.click()
+    await form.getByText('请填写密码。').waitFor()
+    assert.equal(await password.getAttribute('aria-invalid'), 'true')
+    const reveal = form.getByRole('button', { name: '显示密码' })
+    await reveal.click()
+    assert.equal(await password.getAttribute('type'), 'text')
+    await reveal.click()
+    assert.equal(await password.getAttribute('type'), 'password')
+
+    await register.click()
+    await page.locator('#register-nickname').fill('测试读者')
     await page.locator('#register-email').fill('late@example.com')
     await page.locator('#register-password').fill('example-password')
-    await page.locator('#register-code').fill('123456')
-
     const registration = `${origin}/-/user-center/register`
+    await page.route(registration, route => route.fulfill({ json: { ok: true }, headers: { 'retry-after': '60' } }), {
+      times: 1,
+    })
+    await page.getByRole('button', { name: '发送验证码' }).click()
+    await page.getByText('验证码已发送，请查收邮件。').waitFor()
+    const code = form.getByLabel('邮箱验证码', { exact: true })
+    assert.ok(await code.evaluate(input => input === document.activeElement))
+    await page.keyboard.type('0x12')
+    assert.equal(await code.inputValue(), '012')
+    await form.getByRole('button', { name: '注册并继续' }).click()
+    await form.getByText('请输入 6 位数字验证码。').waitFor()
+    assert.equal(await code.getAttribute('aria-invalid'), 'true')
+    assert.equal(await form.locator('[data-slot="input-otp-slot"][aria-invalid=true]').count(), 6)
+    await page.locator('#register-email').fill('other@example.com')
+    assert.equal(await code.inputValue(), '')
+    assert.equal(
+      await form
+        .locator('[data-slot="input-otp-slot"]')
+        .allTextContents()
+        .then(values => values.join('')),
+      '',
+    )
+    await code.fill('001234')
+
     await page.route(registration, async route => {
+      assert.equal(route.request().postDataJSON().nick_name, '测试读者')
+      assert.equal(route.request().postDataJSON().code, '001234')
       await page.goBack()
       await login.waitFor()
-      await route.fulfill({ json: { ok: true }, headers: { etag: `"${'a'.repeat(64)}"` } })
+      await route.fulfill({ json: { ok: true } })
     })
     const response = page.waitForResponse(registration)
     await page.getByRole('button', { name: '注册并继续' }).click()
     await (await response).finished()
     await page.waitForLoadState('networkidle')
     assert.equal(page.url(), origin + loginPath)
+    assert.equal(await page.getByText('注册成功').count(), 0)
+
+    await page.getByRole('link', { name: '忘记密码？' }).click()
+    await page.route(`${origin}/-/user-center/forgot-password`, route => route.fulfill({ json: { ok: true } }))
+    await form.getByLabel('注册邮箱').fill('test@example.com')
+    await form.getByRole('button', { name: '发送验证码' }).click()
+    await form.getByRole('heading', { name: '设置新密码' }).waitFor()
+    assert.equal(await form.locator('[data-slot="input-otp-slot"]').count(), 6)
+    await code.fill('002345')
+    await page.setViewportSize({ width: 320, height: 640 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await form.getByRole('button', { name: '更换邮箱' }).click()
+    await form.getByRole('button', { name: '发送验证码' }).click()
+    await code.waitFor()
+    assert.equal(await code.inputValue(), '')
+    await code.fill('002345')
+    await form.getByLabel('新密码', { exact: true }).fill('new-password')
+    await form.getByLabel('确认新密码').fill('not-the-same')
+    await form.getByRole('button', { name: '重置密码' }).click()
+    await form.getByText('两次输入的新密码需要一致。').waitFor()
+    await form.getByLabel('确认新密码').fill('new-password')
+    await form.getByRole('button', { name: '重置密码' }).click()
+    await page.getByRole('heading', { name: '密码已重置' }).waitFor()
+    assert.equal(await page.getByRole('link', { name: '返回登录' }).count(), 1)
   })
 
   const fixture = await get(`${authStartPath}?scene=fixture&target=fixture`)
@@ -470,7 +538,8 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const email = `accounts-${schema}@example.com`
   const password = 'example-password'
   const wrongCode = (code: string) => (code === '000000' ? '999999' : '000000')
-  assert.deepEqual(Object.values(AuthorizationScene), ['web'])
+  assert.deepEqual(Object.values(AuthorizationScene), ['web', 'mcp'])
+  assert.equal((await post('login', { scene: AuthorizationScene.MCP, params: { returnTo } })).status, 400)
   const unknownScene = await post('login', { scene: 'unknown', params: { returnTo } })
   assert.equal(unknownScene.status, 400)
   assert.equal((await unknownScene.json()).field, 'scene')
@@ -493,8 +562,22 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(blockedRegistrationMail.status, 429)
   const remainingWait = Number(blockedRegistrationMail.headers.get('retry-after'))
   assert.ok(remainingWait > 0 && remainingWait <= registrationWait)
-  assert.ok((await post('register', { email, password, code: wrongCode(registrationCode) })).status >= 400)
-  const registered = await post('register', { email, password, code: registrationCode })
+  const nickname = '示例用户'
+  const registration = { email, password, code: registrationCode }
+  for (const input of [
+    registration,
+    { ...registration, nick_name: '  ' },
+    { ...registration, nick_name: 'a'.repeat(81) },
+  ]) {
+    const rejected = await post('register', input)
+    assert.equal(rejected.status, 400)
+    assert.equal((await rejected.json()).field, 'nick_name')
+  }
+  assert.equal(
+    (await post('register', { ...registration, nick_name: nickname, code: wrongCode(registrationCode) })).status,
+    400,
+  )
+  const registered = await post('register', { ...registration, nick_name: `  ${nickname}  ` })
   assert.equal(registered.status, 200)
   const registeredUser = await db.query<{ id: string; is_admin: boolean }>(
     `SELECT id, is_admin FROM "${schema}".users WHERE email = $1`,
@@ -502,9 +585,9 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   )
   assert.equal(registeredUser.rows[0]?.is_admin, false)
   const { id: userId } = registeredUser.rows[0]
-  const emptyProfile = {
+  const registeredProfile = {
     userId,
-    nick_name: null,
+    nick_name: nickname,
     avatar_url: null,
     bio: null,
     website_url: null,
@@ -514,12 +597,12 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     const missingUser = { userId: randomUUID() }
     assert.equal(await getUserProfile(userQueries, missingUser), null)
     assert.equal(await getUserAdminStatus(userQueries, missingUser.userId), false)
-    assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), emptyProfile)
+    assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), registeredProfile)
     await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [
       'Only in PostgreSQL',
       userId,
     ])
-    assert.deepEqual(await getUserProfile(userQueries, { userId }), emptyProfile)
+    assert.deepEqual(await getUserProfile(userQueries, { userId }), registeredProfile)
     assert.equal(await getUserAdminStatus(userQueries, userId), true)
     await assert.rejects(userQueries.request(userCenter, userProfileMethod, Buffer.from('{"userId":"invalid"}')), {
       code: 'INVALID_ARGUMENT',
@@ -539,38 +622,24 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       assert.equal((await fetch(`${origin}${path}?userId=${userId}`)).status, 404)
     }
   })
-  assert.equal(responseCookie(registered, sessionCookieName), undefined)
-  const received = registered.headers.get('set-cookie')
-  assert.ok(received)
-  assert.match(received, /HttpOnly/u)
-  assert.match(received, /SameSite=Strict/u)
-  const cookie = received.split(';', 1)[0]
+  assert.deepEqual(await registered.json(), { ok: true })
+  assert.deepEqual(registered.headers.getSetCookie(), [])
+  assert.equal(registered.headers.get('etag'), null)
 
   const otherEmail = `second-${schema}@example.com`
   assert.equal((await post('register', { email: otherEmail })).status, 200)
-  const otherRegistration = await post('register', { email: otherEmail, password, code: deliveredCode() })
+  const otherRegistration = await post('register', {
+    email: otherEmail,
+    password,
+    code: deliveredCode(),
+    nick_name: '另一位用户',
+  })
   assert.equal(otherRegistration.status, 200)
-  const otherCookie = otherRegistration.headers.get('set-cookie')?.split(';', 1)[0]
-  assert.ok(otherCookie)
-  const originalTag = registered.headers.get('etag')
-  const otherTag = otherRegistration.headers.get('etag')
-  assert.ok(originalTag && otherTag)
-  assert.match(originalTag, /^"[0-9a-f]{64}"$/u)
-  assert.notEqual(originalTag, otherTag)
-  assert.equal((await post('profile', { nick_name: '旧页面的资料' }, otherCookie, originalTag)).status, 401)
-  const otherRow = await db.query(`SELECT nick_name FROM "${schema}".users WHERE email = $1`, [otherEmail])
-  assert.equal(otherRow.rows[0]?.nick_name, null)
-
   const resumed = await post('login', { email, password })
   assert.equal(resumed.status, 200)
-  const resumedLogin = await resumed.json()
-  assert.equal(resumedLogin.ok, true)
-  assert.equal(resumedLogin.profileRequired, true)
-  assert.ok(typeof resumedLogin.loginChallenge === 'string' && resumedLogin.loginChallenge.length > 0)
-  const oldGrant = responseCookie(resumed, 'user_center_profile')
-  const oldTag = resumed.headers.get('etag')
-  assert.ok(oldGrant && oldTag)
-  const oldProfileCookie = `${cookiePair(oldGrant)}; ${loginFlowCookie(resumed, resumedLogin.loginChallenge)}`
+  assert.deepEqual(await resumed.json(), { ok: true, redirectTo: continuePath })
+  const beforeReset = responseCookie(resumed, sessionCookieName)
+  assert.ok(beforeReset)
   for (let attempt = 0; attempt < 10; attempt++) {
     assert.equal((await post('login', { email, password: 'wrong-password' })).status, 401)
   }
@@ -589,14 +658,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const reset = { email, code: resetCode, password: 'new-password' }
   assert.equal((await post('forgot-password', { ...reset, confirmation: 'mismatch' })).status, 400)
   assert.equal((await post('forgot-password', { ...reset, confirmation: 'new-password' })).status, 200)
-  const staleProfile = await post(
-    'profile',
-    { nick_name: '旧凭证', loginChallenge: resumedLogin.loginChallenge },
-    oldProfileCookie,
-    oldTag,
-  )
-  assert.equal(staleProfile.status, 409)
-  assert.equal((await staleProfile.json()).code, 'login_expired')
+  assert.equal((await get(continuePath, cookiePair(beforeReset))).status, 302)
 
   const loginInput = { email, password: 'new-password', loginChallenge: flow.loginChallenge }
   const invalidFlow = await post('login', loginInput, otherFlow.flowCookie)
@@ -608,26 +670,18 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
 
   const recovered = await post('login', loginInput, flow.flowCookie)
   assert.equal(recovered.status, 200)
-  assert.deepEqual(await recovered.json(), { ok: true, profileRequired: true, loginChallenge: flow.loginChallenge })
-  assert.equal(responseCookie(recovered, sessionCookieName), undefined)
-  const profileGrant = responseCookie(recovered, 'user_center_profile')
-  const activeTag = recovered.headers.get('etag')
-  assert.ok(profileGrant && activeTag)
-  const activeCookie = cookiePair(profileGrant)
-  assert.match(profileGrant, /; Path=\/-\/user-center\/profile(?:;|$)/u)
-  assert.equal(recovered.headers.getSetCookie().filter(cookie => cookie.startsWith('user_center_profile=')).length, 1)
-  assert.equal((await post('profile', { nick_name: '缺少流程标记' }, activeCookie)).status, 401)
-  assert.equal((await post('profile', { nick_name: ' ' }, activeCookie, activeTag)).status, 400)
-  const profileInput = { nick_name: '示例用户', bio: '公开简介', loginChallenge: flow.loginChallenge }
-  const wrongProfileFlow = await post('profile', profileInput, `${activeCookie}; ${otherFlow.flowCookie}`, activeTag)
-  assert.ok(wrongProfileFlow.status >= 400 && wrongProfileFlow.status < 500)
-  assert.equal(responseCookie(wrongProfileFlow, sessionCookieName), undefined)
-  const profileWithFlow = `${activeCookie}; ${flow.flowCookie}`
-  const attemptedRoleEdit = await post('profile', { ...profileInput, is_admin: false }, profileWithFlow, activeTag)
-  assert.equal(attemptedRoleEdit.status, 400)
-  const completedProfile = await post('profile', profileInput, profileWithFlow, activeTag)
-  assert.equal(completedProfile.status, 200)
-  assert.deepEqual(await completedProfile.json(), { ok: true, redirectTo: continueWithReturnTo })
+  assert.deepEqual(await recovered.json(), { ok: true, redirectTo: continueWithReturnTo })
+  const sessionCookie = responseCookie(recovered, sessionCookieName)
+  assert.ok(sessionCookie)
+  assert.match(sessionCookie, /; Path=\/(?:;|$)/u)
+  assert.match(sessionCookie, /; HttpOnly(?:;|$)/u)
+  assert.match(sessionCookie, /; Secure(?:;|$)/u)
+  const session = cookiePair(sessionCookie)
+  const existingBio = '公开简介'
+  const profileInput = { expectedUserId: userId, nick_name: nickname, bio: existingBio }
+  assert.equal((await post('profile', { ...profileInput, is_admin: false }, session)).status, 400)
+  assert.equal((await post('profile', { ...profileInput, nick_name: ' ' }, session)).status, 400)
+  assert.equal((await post('profile', profileInput, session)).status, 200)
   assert.equal(await getUserAdminStatus(userQueries, userId), true)
   await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = false WHERE id = $2`, [
     'Changed outside User Center',
@@ -635,30 +689,23 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   ])
   try {
     assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), {
-      ...emptyProfile,
-      nick_name: profileInput.nick_name,
-      bio: profileInput.bio,
+      ...registeredProfile,
+      nick_name: nickname,
+      bio: existingBio,
       is_admin: true,
     })
     assert.equal(await getUserAdminStatus(userQueries, userId), false)
   } finally {
-    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [profileInput.bio, userId])
+    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [existingBio, userId])
   }
-  // A late save response must not erase a newer profile grant placed by another tab.
-  assert.equal(responseCookie(completedProfile, 'user_center_profile'), undefined)
-  const sessionCookie = responseCookie(completedProfile, sessionCookieName)
-  assert.ok(sessionCookie)
-  assert.match(sessionCookie, /; Path=\/(?:;|$)/u)
-  assert.match(sessionCookie, /; HttpOnly(?:;|$)/u)
-  assert.match(sessionCookie, /; Secure(?:;|$)/u)
-  const session = cookiePair(sessionCookie)
   await t.test('serves the owned users page in the Admin shell and rechecks the current role', async () => {
     const overview = await get('/control/overview', session)
     assert.equal(overview.status, 200)
     const overviewHtml = await overview.text()
     assert.match(overviewHtml, /data-site-layout="control"/u)
     assert.ok(usersMenuIcon.test(overviewHtml), 'Admin overview shows the published icon beside 用户')
-    assert.match(overviewHtml, /href="\/control\/user-center\/users\/list"/u)
+    const usersLink = /<a\b(?=[^>]*data-slot="sidebar-menu-button")[^>]*href="\/control\/user-center\/users\/list"/u
+    assert.match(overviewHtml, usersLink)
     assert.doesNotMatch(overviewHtml, /href="\/user-center\/users\/list"/u)
 
     const list = await get(usersListPath, session)
@@ -666,14 +713,27 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal(list.headers.get('cache-control'), 'no-store')
     const listHtml = await list.text()
     assert.match(listHtml, /data-site-layout="control"/u)
+    assert.match(listHtml, /<title>用户列表 · 后台<\/title>/u)
+    assert.match(listHtml, usersLink)
+    assert.doesNotMatch(listHtml, /data-slot="sidebar-menu-sub-button"/u)
     assert.ok(usersMenuIcon.test(listHtml), 'Admin users list shows the published icon beside 用户')
-    assert.match(listHtml, /data-slot="breadcrumb-page"[^>]*>用户列表<\//u)
+    assert.match(listHtml, /data-slot="breadcrumb-page"[^>]*>用户<\//u)
     assert.match(listHtml, /<a\b(?=[^>]*aria-current="page")[^>]*href="\/control\/user-center\/users\/list"[^>]*>/u)
     assert.match(listHtml, /<link\b[^>]*data-ainess-rsc-style[^>]*href="\/-\/rsc\/assets\/user-center\//u)
-    assert.match(listHtml, /<table\b/u)
-    assert.match(listHtml, /data-slot="table-container"/u)
-    assert.match(listHtml, /data-slot="pagination"/u)
-    assert.ok(listHtml.includes(email))
+    assert.match(listHtml, /data-slot="card"/u)
+    assert.doesNotMatch(listHtml, /<table\b|data-slot="pagination"/u)
+    assert.ok(listHtml.includes(`aria-label="管理 ${email}"`))
+    const scopeUrl = `/-/user-center/users/scopes?userId=${userId}`
+    assert.equal((await get(scopeUrl)).status, 401)
+    const crossSiteUpdate = await fetch(origin + scopeUrl, {
+      method: 'PATCH',
+      headers: { cookie: session, 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ userId, version: 0, add: [], remove: [] }),
+    })
+    assert.equal(crossSiteUpdate.status, 403)
+    const permissions = await get(scopeUrl, session)
+    assert.equal(permissions.status, 200)
+    assert.deepEqual(await permissions.json(), { version: 0, scopes: [], catalogs: [] })
     assert.doesNotMatch(listHtml, /password_hash/u)
     const emptyPage = await get(`${usersListPath}?page=2`, session)
     assert.equal(emptyPage.status, 200)
@@ -718,9 +778,16 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(authorized.status, 200)
   const continueHtml = await authorized.text()
   assert.match(continueHtml, /<h1\b[^>]*>已登录<\/h1>/u)
+  assert.match(continueHtml, /<svg\b[^>]*\blucide-gallery-vertical-end\b/u)
+  assert.ok(continueHtml.includes('点击「继续」返回之前的页面。'))
+  assert.ok(!continueHtml.includes('前往首页'))
+  assert.ok(!continueHtml.includes('lucide-arrow-right'))
   const continueLink = /<a\b[^>]*href="\/favorites"[^>]*>(.*?)<\/a>/su.exec(continueHtml)
   assert.ok(continueLink)
   assert.equal(continueLink[1].replace(/<[^>]*>/gu, '').trim(), '继续')
+  const homeContinue = await (await get(continuePath, session)).text()
+  assert.ok(homeContinue.includes('点击「继续」前往首页。'))
+  assert.match(homeContinue, /<a\b[^>]*href="\/"[^>]*>继续<\/a>/u)
   const unsafeContinue = await get(withReturnTo(continuePath, '//example.com/'), session)
   assert.equal(unsafeContinue.status, 404)
   assert.equal(unsafeContinue.headers.get('location'), null)
@@ -746,9 +813,6 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const replay = await post('login', loginInput, flow.flowCookie)
   assert.ok(replay.status >= 400 && replay.status < 500)
   assert.equal(responseCookie(replay, sessionCookieName), undefined)
-  assert.equal((await post('profile', { nick_name: '重复修改' }, cookie, originalTag)).status, 401)
-  assert.equal((await post('profile', { nick_name: '重复修改' }, activeCookie, activeTag)).status, 401)
-
   const continued = await post(
     'login',
     { ...loginInput, loginChallenge: otherFlow.loginChallenge },
@@ -854,10 +918,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(loggedIn.status, 200)
   assert.deepEqual(await loggedIn.json(), { ok: true, redirectTo: continuePath })
   assert.ok(responseCookie(loggedIn, sessionCookieName))
-  // A completed-account login must replace any earlier account's profile grant, even
-  // though the profile-only cookie did not accompany this login request.
-  const clearedGrant = responseCookie(loggedIn, 'user_center_profile')
-  assert.match(clearedGrant ?? '', /^user_center_profile=; Path=\/-\/user-center\/profile; Max-Age=0;/u)
+  assert.equal(responseCookie(loggedIn, 'user_center_profile'), undefined)
   const rows = await db.query(
     `SELECT email, password_hash, nick_name, avatar_url, bio, website_url FROM "${schema}".users WHERE email = $1`,
     [email],
@@ -865,17 +926,13 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   assert.equal(rows.rowCount, 1)
   const record = rows.rows[0]
   assert.equal(record.email, email)
-  assert.equal(record.nick_name, profileInput.nick_name)
+  assert.equal(record.nick_name, nickname)
   assert.notEqual(record.password_hash, 'new-password')
-  assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, profileInput.bio, null])
+  assert.deepEqual([record.avatar_url, record.bio, record.website_url], [null, existingBio, null])
   assert.deepEqual(await tables(), initialTables)
   assert.equal((await post('login', { email, password })).status, 401)
   assert.equal((await post('login', { email, password: 'new-password' })).status, 200)
 
-  const standaloneProfile = await post('profile', { nick_name: '另一位用户' }, otherCookie, otherTag)
-  assert.equal(standaloneProfile.status, 200)
-  assert.deepEqual(await standaloneProfile.json(), { ok: true })
-  assert.equal(responseCookie(standaloneProfile, sessionCookieName), undefined)
   const otherLogin = await post('login', { email: otherEmail, password })
   const otherSessionCookie = responseCookie(otherLogin, sessionCookieName)
   assert.ok(otherSessionCookie)
@@ -884,15 +941,18 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     ok: true,
     redirectTo: continueWithReturnTo,
   })
-  await t.test('opens and saves the signed-in user’s own profile without a registration grant', async () => {
+  await t.test('opens and saves only the signed-in user’s own profile', async () => {
     const profilePath = '/user-center/profile'
     const original = await get(`${profilePath}?userId=${userId}`, otherSession)
     assert.equal(original.status, 200)
     assert.equal(original.headers.get('cache-control'), 'no-store')
     const originalHtml = await original.text()
-    assert.match(originalHtml, /<h1\b[^>]*>修改个人信息<\/h1>/u)
+    assert.match(originalHtml, /<h1\b[^>]*>个人信息<\/h1>/u)
     assert.match(originalHtml, /<input\b(?=[^>]*name="nick_name")[^>]*value="另一位用户"/u)
-    assert.ok(!originalHtml.includes(profileInput.nick_name))
+    assert.ok(!originalHtml.includes(nickname))
+    assert.ok(originalHtml.includes(otherEmail))
+    assert.match(originalHtml, /id="home-navigation"/u)
+    assert.doesNotMatch(originalHtml, /data-slot="(?:sidebar|form-page-header)"/u)
 
     const {
       rows: [otherUser],
@@ -910,7 +970,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal((await post('profile', { ...updates, userId }, otherSession)).status, 400)
     assert.equal((await post('profile', { ...updates, is_admin: true }, otherSession)).status, 400)
     assert.equal((await post('profile', { ...updates, expectedUserId: userId }, otherSession)).status, 409)
-    assert.equal((await post('profile', updates, otherSession, otherTag)).status, 401)
+    assert.equal((await post('profile', { ...updates, loginChallenge }, otherSession)).status, 400)
     const crossSite = await fetch(`${origin}/-${profilePath}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: otherSession, 'sec-fetch-site': 'same-site' },
@@ -945,7 +1005,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       website_url: null,
       is_admin: false,
     })
-    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, profileInput.nick_name)
+    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, nickname)
   })
   await t.test('administrators can disable and restore another account, revoking its old sessions', async t => {
     const {
@@ -998,37 +1058,200 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.equal(fresh.status, 200)
     assert.ok(responseCookie(fresh, sessionCookieName))
 
-    await t.test('a pending profile login stays expired after the account is restored', async () => {
-      const pendingEmail = `pending-${schema}@example.com`
-      assert.equal((await post('register', { email: pendingEmail })).status, 200)
-      const registration = await post('register', { email: pendingEmail, password, code: deliveredCode() })
-      assert.equal(registration.status, 200)
-      const {
-        rows: [pendingUser],
-      } = await db.query<{ id: string }>(`SELECT id FROM "${schema}".users WHERE email = $1`, [pendingEmail])
-      const { loginChallenge, flowCookie } = await beginWebLogin(returnTo)
-      const login = await post('login', { email: pendingEmail, password, loginChallenge }, flowCookie)
-      assert.equal(login.status, 200)
-      assert.deepEqual(await login.json(), { ok: true, profileRequired: true, loginChallenge })
-      assert.equal(responseCookie(login, sessionCookieName), undefined)
-      const profileGrant = responseCookie(login, 'user_center_profile')
-      const tag = login.headers.get('etag')
-      assert.ok(profileGrant && tag)
-      const profileCookie = `${cookiePair(profileGrant)}; ${flowCookie}`
-      const input = { nick_name: '待补全用户', loginChallenge }
+    await t.test(
+      'account cards confirm changes, roll back failures and keep the current account protected',
+      async probe => {
+        const browser = await launchChrome(probe)
+        if (!browser) return
+        const page = await browser.newPage({ viewport: { width: 1920, height: 900 }, reducedMotion: 'reduce' })
+        page.setDefaultTimeout(6000)
+        const errors: string[] = []
+        page.on('pageerror', error => errors.push(error.message))
+        await page.setExtraHTTPHeaders({ cookie: session })
+        const writes: unknown[] = []
+        page.on('request', request => {
+          if (request.url() === origin + endpoint) writes.push(request.postDataJSON())
+        })
+        await page.goto(origin + usersListPath, { waitUntil: 'networkidle' })
+        const manage = (address: string) => page.getByRole('button', { name: `管理 ${address}`, exact: true })
+        const dialog = page.getByRole('dialog', { name: '账号管理' })
+        const member = page.getByRole('region', { name: otherEmail, exact: true })
+        const checkGrid = async (columns: number) => {
+          const available = await page.locator('#control-content').evaluate(element => {
+            const style = getComputedStyle(element)
+            return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+          })
+          const grid = await member.locator('..').evaluate(element => ({
+            width: element.clientWidth,
+            columns: getComputedStyle(element).gridTemplateColumns.split(' ').length,
+          }))
+          assert.deepEqual(grid, { width: available, columns })
+        }
+        for (const [width, columns] of [
+          [1024, 2],
+          [1440, 3],
+          [1536, 4],
+          [1920, 5],
+          [2560, 6],
+          [3840, 6],
+        ]) {
+          await page.setViewportSize({ width, height: 900 })
+          await checkGrid(columns)
+        }
+        const centerY = (element: Element) => {
+          const box = element.getBoundingClientRect()
+          return box.y + box.height / 2
+        }
+        assert.equal(
+          await member.locator('[data-slot="avatar"]').evaluate(centerY),
+          await manage(otherEmail).evaluate(centerY),
+        )
+        const close = async () => {
+          await page.keyboard.press('Escape')
+          await dialog.waitFor({ state: 'hidden' })
+        }
+        await manage(email).click()
+        await dialog.getByText('当前账号').waitFor()
+        await dialog.getByText('暂无可分配的权限。').waitFor()
+        assert.equal(await dialog.getByRole('button', { name: /禁用账号|恢复账号/ }).count(), 0)
+        await close()
+        await manage(otherEmail).focus()
+        await page.getByRole('tooltip', { name: '管理账号' }).last().waitFor()
+        await page.keyboard.press('Enter')
+        await dialog.getByTitle(otherEmail).waitFor()
+        const confirm = page.getByRole('alertdialog')
+        const disableButton = dialog.getByRole('button', { name: '禁用账号' })
+        await disableButton.click()
+        await confirm.getByRole('button', { name: '取消' }).click()
+        await confirm.waitFor({ state: 'hidden' })
+        assert.deepEqual(writes, [])
 
-      for (const forbidden of [true, false]) {
-        const changed = await change({ userId: pendingUser.id, forbidden }, session)
-        assert.equal(changed.status, 200)
-        assert.deepEqual(await changed.json(), { ok: true, forbidden })
-        const expired = await post('profile', input, profileCookie, tag)
-        assert.equal(expired.status, 409)
-        assert.equal((await expired.json()).code, 'login_expired')
-        assert.equal(responseCookie(expired, sessionCookieName), undefined)
-      }
-      assert.equal((await getUserProfile(userQueries, { userId: pendingUser.id }))?.nick_name, null)
-    })
+        await page.route(
+          origin + endpoint,
+          route => route.fulfill({ status: 403, json: { error: '没有管理权限。' } }),
+          {
+            times: 1,
+          },
+        )
+        await disableButton.click()
+        await confirm.getByRole('button', { name: '确认禁用' }).click()
+        await dialog.getByText('没有管理权限。').waitFor()
+        await dialog.getByText('正常', { exact: true }).waitFor()
+        await disableButton.click()
+        await confirm.getByRole('button', { name: '确认禁用' }).click()
+        await dialog.getByRole('button', { name: '恢复账号', disabled: false }).waitFor()
+        await close()
+        await member.getByText('已禁用').waitFor()
+        assert.equal(await manage(otherEmail).evaluate(element => document.activeElement === element), true)
+
+        await page.setViewportSize({ width: 320, height: 680 })
+        await page.reload({ waitUntil: 'networkidle' })
+        await member.getByText('已禁用').waitFor()
+        await checkGrid(1)
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await manage(otherEmail).click()
+        await dialog.getByText('暂无可分配的权限。').waitFor()
+        const restoreButton = dialog.getByRole('button', { name: '恢复账号' })
+        const saveButton = dialog.getByRole('button', { name: '保存权限' })
+        assert.equal(
+          await restoreButton.evaluate(button => Math.round(button.getBoundingClientRect().right)),
+          await saveButton.evaluate(button => Math.round(button.getBoundingClientRect().right)),
+        )
+        const blocked = dialog.getByText('已禁用', { exact: true })
+        assert.equal(await restoreButton.evaluate(centerY), await blocked.evaluate(centerY))
+        await restoreButton.click()
+        await confirm.getByRole('button', { name: '确认恢复' }).click()
+        await dialog.getByRole('button', { name: '禁用账号', disabled: false }).waitFor()
+        await close()
+        await member.getByText('正常', { exact: true }).waitFor()
+        assert.deepEqual(writes, [disable, disable, { ...disable, forbidden: false }])
+        assert.deepEqual(errors, [])
+      },
+    )
   })
+
+  await t.test(
+    'registration requires a nickname and the existing login returns to a standalone profile',
+    async probe => {
+      const browser = await launchChrome(probe)
+      if (!browser) return
+      const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+      page.setDefaultTimeout(7000)
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.message))
+      const address = 'reader@example.org'
+      const profileUrl = `${origin}/user-center/profile`
+      await page.goto(profileUrl)
+      await page.getByRole('link', { name: '注册账号' }).click()
+      const nickname = page.getByLabel('昵称', { exact: true })
+      await page.locator('#register-email').fill(address)
+      await page.locator('#register-password').fill(password)
+      await page.getByRole('button', { name: '发送验证码' }).click()
+      await page.getByText('验证码已发送，请查收邮件。').waitFor()
+      await page.getByLabel('邮箱验证码', { exact: true }).fill(deliveredCode())
+      const register = page.getByRole('button', { name: '注册并继续' })
+      await nickname.fill('   ')
+      await register.click()
+      await page.getByText('请填写昵称。').waitFor()
+      assert.ok(await nickname.evaluate(field => field === document.activeElement))
+      await nickname.fill('  读者  ')
+      await register.click()
+      await page.getByRole('heading', { name: '注册成功' }).waitFor()
+      assert.equal(new URL(page.url()).pathname, '/user-center/register')
+      await page.getByRole('link', { name: '前往登录' }).click()
+      await page.locator('#login-email').fill(address)
+      await page.locator('#login-password').fill(password)
+      await page.getByRole('button', { name: '登录', exact: true }).click()
+      await page.getByRole('link', { name: '继续', exact: true }).click()
+      await page.getByRole('heading', { name: '个人信息', exact: true }).waitFor()
+      assert.equal(page.url(), profileUrl)
+      assert.equal(await nickname.inputValue(), '读者')
+      const preview = page.getByRole('region', { name: '资料预览' })
+      const account = page.getByRole('button', { name: '账户菜单' })
+      const save = page.getByRole('button', { name: '保存更改' })
+      await preview.locator('[data-slot="avatar-fallback"] svg').waitFor()
+      await nickname.fill('  ')
+      await save.click()
+      assert.equal(await nickname.getAttribute('aria-invalid'), 'true')
+      assert.ok(await nickname.evaluate(field => field === document.activeElement))
+      await nickname.fill('新昵称')
+      await preview.getByText('新昵称').waitFor()
+      assert.equal(await account.textContent(), '读者')
+      await page.getByRole('button', { name: '还原' }).click()
+      assert.equal(await nickname.inputValue(), '读者')
+      await page.getByRole('button', { name: '更换头像' }).click()
+      const avatar = page.getByLabel('头像地址', { exact: true })
+      assert.ok(await avatar.evaluate(field => field === document.activeElement))
+      const broken = `${origin}/unavailable.png`
+      await page.route(broken, route => route.fulfill({ status: 404 }))
+      await avatar.fill(broken)
+      await avatar.blur()
+      await page.getByText('图片未能加载，暂时显示默认头像。').waitFor()
+      await preview.locator('[data-slot="avatar-fallback"] svg').waitFor()
+      await page.getByRole('button', { name: '清除头像' }).click()
+      await nickname.fill('Evio')
+      const bio = page.getByLabel('个人简介', { exact: true })
+      await bio.fill('在杭州写代码，也写博客。周末喜欢带着相机，沿着钱塘江慢慢走。')
+      const website = page.getByLabel('个人网站', { exact: true })
+      await website.fill('javascript:alert(1)')
+      await save.click()
+      assert.equal(await website.getAttribute('aria-invalid'), 'true')
+      assert.equal(await preview.getByRole('link').count(), 0)
+      await website.fill('https://www.zlooks.cn')
+      await save.click()
+      await page.getByText('已保存', { exact: true }).waitFor()
+      assert.equal(await account.textContent(), 'Evio')
+      await page.reload({ waitUntil: 'networkidle' })
+      assert.equal(await nickname.inputValue(), 'Evio')
+      assert.equal(await website.inputValue(), 'https://www.zlooks.cn')
+      assert.match(await bio.inputValue(), /杭州/u)
+      await page.setViewportSize({ width: 375, height: 812 })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      await page.getByRole('button', { name: '导航菜单' }).click()
+      await page.getByRole('menuitem', { name: '首页' }).waitFor()
+      assert.deepEqual(errors, [])
+    },
+  )
 
   assert.equal((await post('forgot-password', { email: otherEmail })).status, 200)
   const retryableReset = { ...reset, email: otherEmail, code: deliveredCode(), confirmation: reset.password }
@@ -1064,7 +1287,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   await assertAuthorizationUnavailable()
 
   await t.test('uses the configured PostgreSQL schema when Redis stays connected', async () => {
-    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, profileInput.nick_name)
+    assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, nickname)
     await db.query(`CREATE SCHEMA "${alternateSchema}"`)
     await db.query(`CREATE TABLE "${alternateSchema}".users (LIKE "${schema}".users INCLUDING ALL)`)
     await db.query(
@@ -1090,6 +1313,6 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       }
       await delay(25, undefined, { signal: timeout })
     }
-    assert.deepEqual(switchedProfile, { ...emptyProfile, nick_name: '另一资料库' })
+    assert.deepEqual(switchedProfile, { ...registeredProfile, nick_name: '另一资料库' })
   })
 })

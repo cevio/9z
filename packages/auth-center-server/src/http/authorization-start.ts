@@ -1,5 +1,5 @@
 import { authContinueLocation, type WebAuthorizationInput } from '@9z/auth-center-shared'
-import { AuthorizationScene } from '@9z/auth-center-shared/scene'
+import { AuthorizationScene, mcpLocation } from '@9z/auth-center-shared/scene'
 import { type FieldValues, joinCookieHeaders, type PageControllerResponse, type ViewRequest } from '@9z/gateway-shared'
 import { defineService, type InferService } from '@ainess/framework'
 import type { Context } from '@deepseek-ai/cordis'
@@ -52,5 +52,27 @@ export function createWebAuthorizationStart(loginEntry: LoginEntry): Authorizati
 declare module '@deepseek-ai/cordis' {
   interface Context {
     readonly authorizationStarts: InferService<ReturnType<typeof createAuthorizationStarts>>
+  }
+}
+export function mcpPageInput(request: ViewRequest) {
+  const refs = request.rawQuery.request
+  return { ref: refs?.length === 1 ? refs[0] : '', cookie: joinCookieHeaders(request.headers.cookie) }
+}
+export function createMcpStart(loginEntry: LoginEntry): AuthorizationStartHandler {
+  return async (ctx, request, signal) => {
+    const input = mcpPageInput(request)
+    const result = await ctx.models.oauth.start(input, { caller: null, signal })
+    const location =
+      result.kind === 'ready'
+        ? mcpLocation('continue', input.ref)
+        : loginEntry.location(result.flow.challenge, result.flow.returnTo)
+    return {
+      status: 302,
+      location,
+      headers: {
+        'cache-control': ['no-store'],
+        ...(result.kind === 'login_required' && { 'set-cookie': result.response.headers['set-cookie'] }),
+      },
+    }
   }
 }

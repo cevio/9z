@@ -12,6 +12,10 @@
     "THIRD_PARTY_LICENSES.md"
   ],
   "exports": {
+    "./checkbox-groups": {
+      "types": "./dist/components/checkbox-groups.d.ts",
+      "default": "./dist/components/checkbox-groups.js"
+    },
     "./avatar": {
       "types": "./dist/components/avatar.d.ts",
       "default": "./dist/components/avatar.js"
@@ -35,6 +39,14 @@
     "./input-group": {
       "types": "./dist/components/input-group.d.ts",
       "default": "./dist/components/input-group.js"
+    },
+    "./input-otp": {
+      "types": "./dist/components/input-otp.d.ts",
+      "default": "./dist/components/input-otp.js"
+    },
+    "./form-page": {
+      "types": "./dist/components/form-page.d.ts",
+      "default": "./dist/components/form-page.js"
     },
     "./textarea": {
       "types": "./dist/components/textarea.d.ts",
@@ -84,6 +96,22 @@
       "types": "./dist/components/sidebar.d.ts",
       "default": "./dist/components/sidebar.js"
     },
+    "./site-header": {
+      "types": "./dist/components/site-header.d.ts",
+      "default": "./dist/components/site-header.js"
+    },
+    "./site-intro": {
+      "types": "./dist/components/site-intro.d.ts",
+      "default": "./dist/components/site-intro.js"
+    },
+    "./site-icon": {
+      "types": "./dist/components/site-icon.d.ts",
+      "default": "./dist/components/site-icon.js"
+    },
+    "./checkbox": {
+      "types": "./dist/components/checkbox.d.ts",
+      "default": "./dist/components/checkbox.js"
+    },
     "./switch": {
       "types": "./dist/components/switch.d.ts",
       "default": "./dist/components/switch.js"
@@ -97,7 +125,43 @@
       "default": "./dist/build/tailwind.js"
     },
     "./theme.css": "./dist/styles/theme.css",
-    "./tailwind.css": "./dist/styles/tailwind.css"
+    "./tailwind.css": "./dist/styles/tailwind.css",
+    "./select": {
+      "types": "./dist/components/select.d.ts",
+      "default": "./dist/components/select.js"
+    },
+    "./dialog": {
+      "types": "./dist/components/dialog.d.ts",
+      "default": "./dist/components/dialog.js"
+    },
+    "./tabs": {
+      "types": "./dist/components/tabs.d.ts",
+      "default": "./dist/components/tabs.js"
+    },
+    "./spinner": {
+      "types": "./dist/components/spinner.d.ts",
+      "default": "./dist/components/spinner.js"
+    },
+    "./badge": {
+      "types": "./dist/components/badge.d.ts",
+      "default": "./dist/components/badge.js"
+    },
+    "./item": {
+      "types": "./dist/components/item.d.ts",
+      "default": "./dist/components/item.js"
+    },
+    "./resizable": {
+      "types": "./dist/components/resizable.d.ts",
+      "default": "./dist/components/resizable.js"
+    },
+    "./tooltip": {
+      "types": "./dist/components/tooltip.d.ts",
+      "default": "./dist/components/tooltip.js"
+    },
+    "./responsive-columns": {
+      "types": "./dist/components/responsive-columns.d.ts",
+      "default": "./dist/components/responsive-columns.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/styles', 'dist/styles', { recursive: true })\"",
@@ -105,10 +169,14 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
-    "tailwindcss": "4.3.5"
+    "input-otp": "1.5.0",
+    "lucide-react": "1.89.0",
+    "radix-ui": "1.8.4",
+    "react-resizable-panels": "4.27.3",
+    "tailwindcss": "4.3.5",
+    "tw-animate-css": "1.4.0"
   },
   "peerDependencies": {
     "react": "19.3.1",

@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { get as httpGet, maxHeaderSize } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { createHomeApp } from '@9z/home-server'
@@ -31,6 +31,7 @@ import {
   scopedPageMethod,
   type ViewTarget,
 } from '@9z/gateway-shared'
+import { rscArtifactMethods } from '@9z/rsc-shared/artifacts'
 import { loadPublishedRscBuild } from '@9z/rsc-shared'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { listenMicro } from '@ainess/micro'
@@ -47,24 +48,6 @@ import { createGatewayApp } from '../dist/app.js'
 import type {} from '../dist/views/rsc-host.js'
 
 const host = '127.0.0.1'
-
-async function publishFixture(publicationFile: URL, artifactDirectory: string) {
-  const artifact = await loadPublishedRscBuild(publicationFile, openRscArtifact)
-  const { moduleId, buildId } = artifact.manifest
-  await cp(artifact.root, join(artifactDirectory, moduleId, buildId), { recursive: true })
-  return artifact.manifest
-}
-
-async function expectAdminError(response: Response, status: number, heading: string) {
-  assert.equal(response.status, status)
-  assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
-  assert.equal(response.headers.get('cache-control'), 'no-store')
-  const html = await response.text()
-  assert.match(html, new RegExp(`<main\\b[^>]*\\bdata-page-error="${status}"`, 'u'))
-  assert.ok(html.includes(heading), `The Admin error page includes the status heading ${heading}`)
-  assert.match(html, /返回首页/u)
-  assert.doesNotMatch(html, /<header\b|data-site-layout="control"|data-slot="sidebar"/u)
-}
 
 async function expectNativeError(response: Response, status: number) {
   assert.equal(response.status, status)
@@ -97,11 +80,21 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   const registry = await RegistryServer.listen({ host, port: 0 })
   cleanup.push(() => registry.close())
   const configDirectory = join(directory, 'config')
-  const artifactDirectory = join(directory, 'rsc')
-  await Promise.all([mkdir(configDirectory), mkdir(artifactDirectory)])
+  const cache = (home: string) => join(directory, home, '.registry/cache/personal-website/rsc')
+  const startGateway = async (name: string, options?: Parameters<typeof createGatewayApp>[1]) => {
+    const saved = process.env.HOME
+    process.env.HOME = join(directory, name)
+    try {
+      return await createGatewayApp(registry.address, options).start()
+    } finally {
+      if (saved === undefined) delete process.env.HOME
+      else process.env.HOME = saved
+    }
+  }
+  await mkdir(configDirectory)
   const config = {
+    mcp: { origin: `http://${host}` },
     http: { port: 0, shutdownTimeoutMs: 75, uploadDirectory: join(directory, 'uploads') },
-    rsc: { artifactDirectory },
   }
   await writeFile(join(configDirectory, 'gateway.config.yaml'), JSON.stringify(config))
   if (databaseUrl) {
@@ -272,16 +265,36 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   })
   cleanup.push(() => provider.close())
 
-  const first = await createGatewayApp(registry.address).start()
-  const second = await createGatewayApp(registry.address).start()
+  // A cache may have unrelated packages higher up in the filesystem than Gateway itself.
+  const unrelatedReact = join(directory, 'node_modules/react')
+  await mkdir(unrelatedReact, { recursive: true })
+  await writeFile(join(unrelatedReact, 'index.js'), "throw new Error('SSR resolved another React runtime')")
+  const first = await startGateway('one')
+  const second = await startGateway('two')
   cleanup.push(() => Promise.all([first.stop(), second.stop()]))
   const peers = await providerRegistry.discovery.list({ service: 'gateway' })
   assert.equal(peers.length, 2)
   assert.ok(peers.every(peer => peer.host && peer.port > 0))
   const origin = `http://${host}:${second.ctx.http.address()?.port}`
+  await t.test('MCP and HOM reject ambiguous Authorization before forwarding credentials', async () => {
+    for (const path of ['/mcp', '/-/blog/posts']) {
+      for (const headers of [
+        ['Authorization', 'Bearer one', 'Authorization', 'Bearer two'],
+        ['Authorization', 'Bearer one', 'Connection', 'keep-alive, AuThOrIzAtIoN'],
+      ]) {
+        const status = await new Promise<number | undefined>((resolve, reject) => {
+          httpGet(origin + path, { headers: ['Host', host, ...headers], agent: false }, response => {
+            response.resume()
+            resolve(response.statusCode)
+          }).once('error', reject)
+        })
+        assert.equal(status, 400, path)
+      }
+    }
+  })
   await expectNativeError(await fetch(origin), 503)
   assert.equal((await fetch(`${origin}/blog/stream-check`)).status, 403)
-  assert.deepEqual(await readdir(artifactDirectory), [])
+  await assert.rejects(access(join(cache('one'), 'release-pages')), { code: 'ENOENT' })
 
   await t.test('serves a new page provider and an upgraded build without restarting Gateway', async probe => {
     const moduleId = 'release-pages'
@@ -290,11 +303,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     const firstOrigin = `http://${host}:${first.ctx.http.address()?.port}`
     const source = join(directory, 'release-page-source')
     await mkdir(source)
-    await symlink(
-      fileURLToPath(new URL('../node_modules', import.meta.url)),
-      join(directory, 'node_modules'),
-      'junction',
-    )
+    await symlink(fileURLToPath(new URL('../node_modules', import.meta.url)), join(source, 'node_modules'), 'junction')
     await writeFile(join(source, 'page.jsx'), "import Card from './card.jsx'; export default () => <Card />")
 
     async function publish(buildId: string) {
@@ -303,7 +312,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         `'use client'; import './card.css'; export default () => <h1>Release ${buildId}</h1>`,
       )
       await writeFile(join(source, 'card.css'), `h1 { --release: ${buildId}; }\n`)
-      const outputDir = join(artifactDirectory, moduleId, buildId)
+      const outputDir = join(source, 'dist', moduleId, buildId)
       const manifest = await buildRscModule({
         root: source,
         outputDir,
@@ -311,7 +320,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         buildId,
         entries: { overview: { source: 'page.jsx' } },
       })
-      const worker = await startRscArtifactWorker(await openRscArtifact(outputDir), { signal: probe.signal })
+      const artifact = await openRscArtifact(outputDir)
+      const worker = await startRscArtifactWorker(artifact, { signal: probe.signal })
       probe.after(() => worker.close())
       const target = { moduleId, buildId, entryId: 'overview' }
       const style = manifest.styles?.[0]
@@ -320,7 +330,15 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       assert.ok(browser)
       const path = `${assets}/${buildId}`
       const css = await readFile(join(outputDir, style), 'utf8')
-      return { worker, target, css, cssPath: `${path}/${style}`, browser, serverPath: `${path}/${server}` }
+      return {
+        worker,
+        methods: rscArtifactMethods(artifact),
+        target,
+        css,
+        cssPath: `${path}/${style}`,
+        browser,
+        serverPath: `${path}/${server}`,
+      }
     }
 
     async function listen(build: Awaited<ReturnType<typeof publish>>) {
@@ -330,6 +348,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         registry: providerRegistry,
         services: [moduleId, 'foreign-release-pages'],
         methods: [
+          ...build.methods,
           { name: publicHOMMethodsOperation, mode: RpcMode.Unary, handle: () => encodeJson(['view.overview']) },
           {
             name: 'view.overview',
@@ -372,6 +391,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     assert.equal(head.headers.get('content-length'), String(Buffer.byteLength(oldBuild.css)))
     assert.equal(await head.text(), '')
 
+    assert.deepEqual(await readdir(join(cache('one'), moduleId)), ['v1'])
+    await assert.rejects(access(join(cache('two'), moduleId)), { code: 'ENOENT' })
     const initial = await fetch(origin + pagePath)
     assert.equal(initial.status, 200)
     const initialHtml = await initial.text()
@@ -379,11 +400,20 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     assert.ok(initialHtml.includes(oldBuild.cssPath))
 
     const newBuild = await publish('v2')
-    await original.close()
     await listen(newBuild)
     const asset = await fetch(firstOrigin + newBuild.cssPath)
     assert.equal(asset.status, 200)
     assert.equal(await asset.text(), newBuild.css)
+    await original.close()
+    const cold = await startGateway('cold')
+    probe.after(() => cold.stop())
+    const fresh = `http://${host}:${cold.ctx.http.address()?.port}`
+    await expectNativeError(await fetch(fresh + oldBuild.cssPath), 404)
+    assert.match(await (await fetch(fresh + pagePath)).text(), /<h1>Release v2<\/h1>/u)
+    for (const operation of ['describe', 'pull']) {
+      const response = await fetch(`${origin}/-/release-pages/rsc/artifact/${operation}`, { method: 'POST' })
+      assert.equal(response.status, 404)
+    }
 
     const cancelled = new AbortController()
     const interruptedLookup = second.ctx.gatewayView.supports(newBuild.target, moduleId, cancelled.signal)
@@ -631,6 +661,12 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.equal(initialHome.status, 200, 'Gateway picks up Home after registration')
   const initialHtml = await initialHome.text()
   assert.match(initialHtml, /id="home-navigation"/u)
+  await t.test('a public home does not require the account provider', async () => {
+    assert.match(initialHtml, /href="\/auth-center\/start\?scene=web"/u)
+    const partial = await fetch(origin, { headers: { cookie: 'test=unavailable' } })
+    assert.equal(partial.status, 200)
+    assert.match(await partial.text(), /登录状态不可用/u)
+  })
   assert.doesNotMatch(initialHtml, /最新文章|海岸慢车|开源项目|去登录|搜索本站|添加内容/u)
 
   await t.test('serves Homepage HEAD without starting the renderer', async probe => {
@@ -677,6 +713,12 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.match(await homepageNavigation.text(), /"id":"home-navigation"/u)
   const viewport = /<meta\b[^>]*\bname="viewport"[^>]*\bcontent="width=device-width, initial-scale=1"[^>]*>/u
   assert.match(homeHtml, viewport)
+  await t.test('the home document uses the project icon in the browser tab', () => {
+    const icons = homeHtml.match(/<link\b[^>]*\brel="icon"[^>]*>/gu)
+    assert.ok(icons)
+    assert.equal(icons.length, 1)
+    assert.match(icons[0], /href="data:image\/svg\+xml,[^"]*lucide-gallery-vertical-end/u)
+  })
   const postsLink = homeHtml.match(/<a\b[^>]*\bhref="\/blog\/posts"[^>]*>/u)?.[0] ?? ''
   assert.match(postsLink, /data-slot="button-link"/u)
   assert.doesNotMatch(postsLink, /role="button"/u)
@@ -702,12 +744,17 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   const adminUserId = randomUUID()
   let role = true
   let roleLookupUnavailable = false
+  const authArtifact = await loadPublishedRscBuild(
+    new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
+    openRscArtifact,
+  )
   const authorization = await listenMicro({
     host,
     port: 0,
     registry: providerRegistry,
     services: ['auth-center'],
     methods: [
+      ...rscArtifactMethods(authArtifact),
       createRscRpcMethod({
         async render() {
           return {
@@ -758,7 +805,6 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   })
   cleanup.push(() => users.close())
 
-  await publishFixture(new URL('../../admin-server/dist/rsc-publication.json', import.meta.url), artifactDirectory)
   const admin = spawn(
     process.execPath,
     [
@@ -802,7 +848,20 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
 
   const homeWithControl = await fetch(origin)
   assert.equal(homeWithControl.status, 200)
-  assert.match(await homeWithControl.text(), /href="\/control\/overview"/u)
+  assert.match(await homeWithControl.text(), /href="\/control\/overview"[^>]*>后台<\/a>/u)
+  await t.test('HTML and Flight isolate the current account from public home data', async () => {
+    for (const accept of ['text/html', navigationMediaType]) {
+      const member = await fetch(origin, { headers: { ...adminHeaders, accept } })
+      assert.equal(member.headers.get('cache-control'), 'no-store')
+      const text = await member.text()
+      assert.match(text, /管理员示例/u)
+      assert.doesNotMatch(text, /test=session/u)
+      const guest = await fetch(origin, { headers: { accept } })
+      const anonymous = await guest.text()
+      assert.doesNotMatch(anonymous, /管理员示例|admin@example.com/u)
+      assert.match(anonymous, /auth-center\/start/u)
+    }
+  })
 
   const saveLayout = (body: unknown, headers: Record<string, string> = adminHeaders) =>
     fetch(`${origin}/-/control/overview`, {
@@ -830,6 +889,13 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       { kind: 'image', src: 'data:text/html,test', alt: 'demo' },
       { kind: 'rsc', namespace: 'control', id: 'control' },
       { kind: 'rsc', namespace: 'blog', id: 'future' },
+      {
+        kind: 'columns',
+        columns: [
+          { width: 50, blocks: [{ kind: 'rsc', namespace: 'blog', id: 'future' }] },
+          { width: 50, blocks: [] },
+        ],
+      },
     ]) {
       assert.equal((await saveLayout({ ...empty, blocks: [block] })).status, 400)
     }
@@ -837,10 +903,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   })
 
   await t.test('only selected contributions render, in the saved order and at their current build', async probe => {
-    const manifest = await publishFixture(
-      new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
-      artifactDirectory,
-    )
+    const { manifest } = authArtifact
     const snapshot = {
       namespace: 'auth-center',
       revision: 1,
@@ -925,13 +988,28 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     }
   })
 
+  async function expectAdminError(probe: TestContext, path: string, status: number, heading: string) {
+    const errors = probe.mock.method(console, 'error')
+    const response = await fetch(origin + path, { headers: adminHeaders })
+    assert.equal(response.status, status)
+    assert.match(response.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const html = await response.text()
+    const messages = errors.mock.calls.map(call => call.arguments.join(' ')).join('\n')
+    assert.doesNotMatch(messages, /unique "key" prop/u)
+    assert.match(html, new RegExp(`<main\\b[^>]*\\bdata-page-error="${status}"`, 'u'))
+    assert.ok(html.includes(heading), `The Admin error page includes the status heading ${heading}`)
+    assert.match(html, /返回首页/u)
+    assert.doesNotMatch(html, /<header\b|data-site-layout="control"|data-slot="sidebar"/u)
+  }
+
   const anonymous = await fetch(origin + overviewPath, { redirect: 'manual' })
   assert.equal(anonymous.status, 302)
   assert.match(anonymous.headers.get('location') ?? '', /^\/auth-center\/start\?/u)
-  await t.test('renders the Admin error page when an authenticated user lacks access', async () => {
+  await t.test('renders the Admin error page when an authenticated user lacks access', async probe => {
     role = false
     try {
-      await expectAdminError(await fetch(origin + overviewPath, { headers: adminHeaders }), 403, '没有访问权限')
+      await expectAdminError(probe, overviewPath, 403, '没有访问权限')
       const head = await fetch(origin + overviewPath, { headers: adminHeaders, method: 'HEAD' })
       assert.equal(head.status, 403)
       assert.match(head.headers.get('content-type') ?? '', /^text\/html(?:;|$)/u)
@@ -950,10 +1028,10 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       role = true
     }
   })
-  await t.test('renders an Admin page error when the role lookup service is unavailable', async () => {
+  await t.test('renders an Admin page error when the role lookup service is unavailable', async probe => {
     roleLookupUnavailable = true
     try {
-      await expectAdminError(await fetch(origin + overviewPath, { headers: adminHeaders }), 503, '服务暂时不可用')
+      await expectAdminError(probe, overviewPath, 503, '服务暂时不可用')
     } finally {
       roleLookupUnavailable = false
     }
@@ -977,7 +1055,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.equal(overview.status, 200, `${overviewHtml}\n${adminErrors}`)
   assert.equal(overview.headers.get('cache-control'), 'no-store')
   assert.match(overviewHtml, viewport)
-  assert.match(overviewHtml, /<title>后台管理<\/title>/u)
+  assert.match(overviewHtml, /<title>后台<\/title>/u)
   assert.match(overviewHtml, /data-site-layout="control"/u)
   assert.match(overviewHtml, /<h1\b[^>]*>控制台<\/h1>/u)
   assert.match(overviewHtml, /data-slot="sidebar-gap"/u)
@@ -993,8 +1071,8 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.match(overviewHtml, /<button\b[^>]*\bdata-slot="sidebar-trigger"/u)
   const overviewLink = overviewHtml.match(/<a\b(?=[^>]*data-slot="sidebar-menu-button")[^>]*aria-current="page"[^>]*>/u)
   assert.ok(overviewLink)
-  assert.doesNotMatch(overviewLink[0], /\sdata-active=/u)
-  assert.match(overviewHtml, /<[^>]+\bdata-slot="breadcrumb-page"[^>]*>总览<\//u)
+  assert.match(overviewLink[0], /\sdata-active="false"/u)
+  assert.match(overviewHtml, /<[^>]+\bdata-slot="breadcrumb-page"[^>]*>编排<\//u)
   assert.match(overviewHtml, /<main\b[^>]*data-slot="sidebar-inset"/u)
   assert.match(overviewHtml, /首页编排/u)
   assert.match(overviewHtml, /<link\b[^>]*\bdata-ainess-rsc-style\b[^>]*\bhref="\/-\/rsc\/assets\/control\//u)
@@ -1031,34 +1109,222 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
         .getByRole('link')
         .evaluateAll(links => links.map(a => a.getAttribute('href')))
       assert.deepEqual(desktopLinks, ['/', overviewPath])
-      assert.deepEqual(await header.boundingBox(), { x: 200, y: 0, width: 1040, height: 92 })
+      assert.deepEqual(await header.boundingBox(), { x: 240, y: 0, width: 960, height: 88 })
+      assert.equal(await header.locator('svg.lucide-gallery-vertical-end').count(), 1)
+      const account = header.getByRole('button', { name: '账户菜单' })
+      assert.match((await account.textContent()) ?? '', /管理员示例/u)
+      assert.equal((await navigation.locator('..').boundingBox())?.height, 40)
+      await account.click()
+      const profile = page.getByRole('menuitem', { name: '个人资料' })
+      assert.equal(await profile.getAttribute('href'), '/user-center/profile')
+      await page.getByRole('menuitem', { name: '退出登录' }).click()
+      const confirm = page.getByRole('alertdialog')
+      await confirm.getByRole('button', { name: '取消' }).click()
+      await confirm.waitFor({ state: 'hidden' })
+      assert.ok(await account.evaluate(el => el === document.activeElement))
       assert.ok(await menu.isHidden())
-      const current = navigation.locator('[aria-current="page"] span')
+      const current = navigation.locator('[aria-current="page"] [aria-hidden="true"]')
       assert.equal(await current.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 96, 42)')
       assert.equal(await page.locator('main').textContent(), '')
       assert.equal(await page.locator('footer a').getAttribute('href'), '#top')
       assert.ok(await page.locator('header#top').isVisible())
 
       await page.setViewportSize({ width: 390, height: 844 })
-      assert.deepEqual(await header.boundingBox(), { x: 18, y: 0, width: 354, height: 76 })
+      assert.deepEqual(await header.boundingBox(), { x: 22, y: 0, width: 346, height: 80 })
+      assert.ok(await account.isVisible())
       assert.ok(await navigation.getByRole('link', { name: '首页' }).isHidden())
       await menu.press('Enter')
-      const sheet = page.getByRole('dialog', { name: '站点导航' })
+      const sheet = page.getByRole('menu')
       await sheet.waitFor()
       assert.deepEqual(
-        await sheet.getByRole('link').evaluateAll(links => links.map(a => a.getAttribute('href'))),
+        await sheet.getByRole('menuitem').evaluateAll(links => links.map(a => a.getAttribute('href'))),
         desktopLinks,
       )
       await page.keyboard.press('Escape')
       await sheet.waitFor({ state: 'hidden' })
       assert.ok(await menu.evaluate(el => el === document.activeElement))
       await menu.click()
-      await sheet.getByRole('link', { name: '后台管理' }).click()
+      await sheet.getByRole('menuitem', { name: '后台', exact: true }).click()
       await page.locator('[data-site-layout="control"]').waitFor()
       await page.goBack()
       await menu.waitFor()
       assert.ok(await sheet.isHidden())
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.close()
+    })
+
+    await probe.test('the editor and its preview use the live header without leaving the draft', async t => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, reducedMotion: 'reduce' })
+      t.after(() => page.close())
+      page.setDefaultTimeout(5000)
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([cookie])
+      const headerStyle = (root: Locator) =>
+        root.locator('[data-slot="home-menu"]').evaluate(node => {
+          const style = getComputedStyle(node)
+          return {
+            height: style.height,
+            radius: style.borderRadius,
+            account: node.querySelector(':scope > button[aria-haspopup="menu"]')?.textContent,
+            links: Array.from(node.querySelectorAll('nav a'), link => ({
+              href: link.getAttribute('href'),
+              label: link.textContent,
+              current: link.getAttribute('aria-current'),
+              color: getComputedStyle(link).color,
+              size: getComputedStyle(link).fontSize,
+            })),
+          }
+        })
+      await page.goto(origin, { waitUntil: 'networkidle' })
+      const live = await headerStyle(page.locator('header'))
+      await page.goto(origin + overviewPath, { waitUntil: 'networkidle' })
+      const canvas = page.getByRole('region', { name: '首页画布' })
+      const preview = page.getByRole('dialog', { name: '首页预览' })
+      const open = page.getByRole('button', { name: '预览', exact: true })
+      await canvas.getByRole('button', { name: '编辑站点名称' }).dblclick()
+      await page.getByLabel('站点名称', { exact: true }).fill('Zlooks.Hub')
+      await page.keyboard.press('Enter')
+      for (const root of [canvas, preview]) {
+        if (root === preview) await open.click()
+        await root.waitFor()
+        assert.equal(await root.locator('[data-slot="home-menu"]').count(), 1)
+        assert.deepEqual(await headerStyle(root), live)
+        assert.equal(await root.locator('header svg.lucide-gallery-vertical-end').count(), 1)
+        const current = root.locator('nav [aria-current="page"] [aria-hidden="true"]')
+        assert.equal(await current.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 96, 42)')
+        const links = root.getByRole('navigation', { name: '站点导航' }).getByRole('link')
+        assert.equal(await links.count(), live.links.length)
+        for (const link of await links.all()) assert.equal(await link.getAttribute('target'), '_blank')
+        const account = root.getByRole('button', { name: '首页账号' })
+        assert.match((await account.textContent()) ?? '', /管理员示例/u)
+        await account.press('Enter')
+        const menu = page.getByRole('menu')
+        await menu.getByText('admin@example.com').waitFor()
+        const profile = menu.getByRole('menuitem', { name: '个人资料' })
+        assert.equal(await profile.getAttribute('href'), '/user-center/profile')
+        assert.equal(await profile.getAttribute('target'), '_blank')
+        assert.equal(await menu.getByText('退出登录').count(), 0)
+        await page.keyboard.press('Escape')
+        await menu.waitFor({ state: 'hidden' })
+        assert.ok(await root.isVisible())
+      }
+      await page.setViewportSize({ width: 320, height: 740 })
+      for (const root of [preview, canvas]) {
+        const toggle = root.getByRole('button', { name: '导航菜单' })
+        await toggle.click()
+        const menu = page.getByRole('menu')
+        await menu.waitFor()
+        assert.deepEqual(
+          await menu.getByRole('menuitem').evaluateAll(links => links.map(a => a.getAttribute('href'))),
+          live.links.map(item => item.href),
+        )
+        assert.equal(await menu.locator('a:not([target="_blank"])').count(), 0)
+        await page.keyboard.press('Escape')
+        await menu.waitFor({ state: 'hidden' })
+        const brand = root.getByText('Zlooks.Hub', { exact: true })
+        const size = await brand.evaluate(el => ({
+          height: el.clientHeight,
+          line: Number.parseFloat(getComputedStyle(el).lineHeight),
+        }))
+        assert.equal(size.height, size.line, 'the site name fits on one line with the compact menu')
+        assert.ok(await root.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth))
+        if (root === preview) {
+          await page.keyboard.press('Escape')
+          await preview.waitFor({ state: 'hidden' })
+        }
+      }
+      assert.equal(page.url(), origin + overviewPath)
+      assert.ok(await page.getByRole('button', { name: '保存更改' }).isEnabled())
+      assert.notEqual((await getHomeLayout(first.ctx.micro)).title, 'Zlooks.Hub')
+    })
+
+    await probe.test('the New York sidebar collapses to icons, restores focus and becomes a mobile drawer', async t => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+      t.after(() => page.close())
+      page.setDefaultTimeout(5000)
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([cookie])
+      await page.goto(origin + overviewPath, { waitUntil: 'networkidle' })
+      const toggle = page.getByRole('button', { name: '切换侧栏' }).first()
+      const panel = page.locator('[data-slot="sidebar-container"]')
+      const account = page.getByRole('button', { name: '账户菜单' })
+      assert.equal((await panel.boundingBox())?.width, 256)
+      const site = page.getByRole('button', { name: '个人网站' })
+      const projectIcon = 'svg.lucide-gallery-vertical-end'
+      assert.equal(await site.locator(projectIcon).count(), 1)
+      await site.click()
+      const siteLink = page.getByRole('menuitem', { name: '个人网站' })
+      await siteLink.waitFor()
+      assert.equal(await siteLink.locator(projectIcon).count(), 1)
+      await page.keyboard.press('Escape')
+      await siteLink.waitFor({ state: 'hidden' })
+      assert.equal(await account.getAttribute('data-state'), 'closed')
+      await account.press('Enter')
+      await page.getByRole('menuitem', { name: '退出登录' }).click()
+      const confirmation = page.getByRole('alertdialog', { name: '退出登录？' })
+      await confirmation.waitFor()
+      await page.waitForFunction(() => document.activeElement?.textContent === '取消')
+      await page.route('**/-/auth-center/logout?*', route => route.fulfill({ status: 503 }))
+      const confirm = confirmation.getByRole('button', { name: '确认退出' })
+      await confirm.click()
+      await confirmation.getByText('退出登录失败，请重试。').waitFor()
+      assert.ok(await confirm.isEnabled())
+      await page.keyboard.press('Escape')
+      await confirmation.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '账户菜单')
+      await page.keyboard.press('Control+b')
+      await page.waitForFunction(
+        () => document.querySelector('[data-slot="sidebar-container"]')?.getBoundingClientRect().width === 48,
+      )
+      assert.equal((await panel.boundingBox())?.width, 48)
+      assert.ok(await site.locator(projectIcon).isVisible())
+      await account.hover()
+      const overview = page.locator('[data-sidebar="menu-button"][aria-current="page"]')
+      await overview.hover()
+      await page.getByRole('tooltip', { name: '编排' }).waitFor()
+      await page.locator('[data-slot="sidebar-trigger"]').click()
+      await page.waitForFunction(
+        () => document.querySelector('[data-slot="sidebar"]')?.getAttribute('data-state') === 'expanded',
+      )
+      await page.setViewportSize({ width: 390, height: 844 })
+      await panel.waitFor({ state: 'detached' })
+      await toggle.press('Enter')
+      const drawer = page.getByRole('dialog', { name: '控制台导航' })
+      await drawer.getByRole('link', { name: '编排' }).waitFor()
+      assert.equal((await drawer.boundingBox())?.width, 288)
+      assert.ok(await site.locator(projectIcon).isVisible())
+      await page.keyboard.press('Escape')
+      await drawer.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-slot') === 'sidebar-trigger')
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    })
+
+    await probe.test('missing versioned assets leave refresh to the user', async () => {
+      const page = await browser.newPage()
+      await page.context().addCookies([cookie])
+      await page.goto(origin, { waitUntil: 'networkidle' })
+      const documents: string[] = []
+      page.on('request', request => {
+        if (request.isNavigationRequest()) documents.push(request.url())
+      })
+      const css = '**/-/rsc/assets/control/**/*.css'
+      await page.route(css, route => route.fulfill({ status: 404, body: 'Not Found' }))
+      const link = page.locator(`#home-navigation a[href="${overviewPath}"]`)
+      const failed = page.waitForResponse(response => response.status() === 404 && response.url().endsWith('.css'))
+      await link.click()
+      await failed
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('link[rel="stylesheet"][href*="/rsc/assets/control/"]') || location.pathname !== '/',
+      )
+      await page.waitForLoadState('networkidle')
+      assert.deepEqual(documents, [])
+      assert.equal(page.url(), `${origin}/`)
+      await page.unroute(css)
+      await page.reload({ waitUntil: 'networkidle' })
+      await link.click()
+      await page.locator('[data-site-layout="control"]').waitFor()
+      assert.deepEqual(documents, [`${origin}/`])
       await page.close()
     })
 
@@ -1096,6 +1362,9 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       await overviewLink.waitFor()
       await page.goForward()
       await consolePage.waitFor()
+      const tabIcon = page.locator('head link[rel="icon"]')
+      assert.equal(await page.locator('link[rel="icon"]').count(), 1)
+      assert.ok((await tabIcon.getAttribute('href'))?.includes('lucide-gallery-vertical-end'))
       assert.deepEqual(documents, [])
       assert.deepEqual(flights, [origin + overviewPath, `${origin}/`, origin + overviewPath])
       assert.deepEqual(gatewayScripts(), homeScripts)
@@ -1103,7 +1372,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       await page.getByRole('button', { name: '添加内容', exact: true }).click()
       await page.getByText('暂无服务发布的区块').waitFor()
       await page.keyboard.press('Escape')
-      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+      await page.getByText('暂无服务发布的区块').waitFor({ state: 'hidden' })
       await page.goBack()
       await overviewLink.waitFor()
       await page.context().clearCookies()
@@ -1113,131 +1382,256 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       await page.close()
     })
 
-    await probe.test('edits native blocks, arranges a read-only service, previews and saves', async editor => {
-      const page = await browser.newPage()
-      page.on('pageerror', error => errors.push(error.message))
-      await page.context().addCookies([cookie])
-      const manifest = await loadPublishedRscBuild(
-        new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
-        openRscArtifact,
-      )
-      const { moduleId, buildId, entries } = manifest.manifest
-      const snapshot = {
-        namespace: moduleId,
-        revision: 6,
-        entries: [{ id: 'experiment', title: '互动实验', rsc: { moduleId, buildId, entryId: entries[0] } }],
-      }
-      await registerFrontNavigation(second.ctx.micro, snapshot)
-      editor.after(() => registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 7, entries: [] }))
-      await page.goto(origin + overviewPath, { waitUntil: 'networkidle' })
-      const button = (name: string) => page.getByRole('button', { name, exact: true })
-      const sheet = page.getByRole('dialog')
-      const add = async (kind: string) => {
-        await button('添加内容').click()
-        await sheet.getByRole('button', { name: kind, exact: true }).click()
-      }
-      const apply = async () => {
-        await button('确定').click()
-        await sheet.waitFor({ state: 'hidden' })
-      }
-      assert.ok(await button('保存更改').isDisabled())
-      await page.setViewportSize({ width: 375, height: 812 })
-      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-      assert.ok(await fits())
-      await button('编辑站点名称').click()
-      await page.getByLabel('站点名称', { exact: true }).fill('编排站点')
-      await apply()
-      await button('编辑页脚').click()
-      await page.getByLabel('页脚文案').fill('自定义页脚')
-      await apply()
-      await add('标题')
-      await page.getByLabel('标题文本').fill('编排标题')
-      await apply()
-      assert.ok(await button('上移标题').isDisabled())
-      await add('互动实验')
-      await sheet.waitFor({ state: 'hidden' })
-      const block = page.getByRole('listitem').filter({ hasText: '互动实验' })
-      assert.equal(await block.getByRole('button', { name: /编辑/u }).count(), 0)
-      assert.ok(await fits())
-      await page.setViewportSize({ width: 1280, height: 800 })
-      await add('段落')
-      await page.getByLabel('段落文本').fill('第一版')
-      await apply()
-      await button('编辑段落').click()
-      await page.getByLabel('段落文本').fill('编排段落')
-      await apply()
-      await button('下移标题').press('Enter')
-      const rows = page.getByRole('list', { name: '正文区块' }).getByRole('listitem')
-      assert.match((await rows.first().textContent()) ?? '', /互动实验/u)
-      await button('拖动标题').dragTo(button('拖动互动实验'))
-      assert.match((await rows.first().textContent()) ?? '', /编排标题/u)
-      await add('链接')
-      await page.getByLabel('链接文字').fill('我的文章')
-      await page.getByLabel('链接地址').fill('javascript:alert(1)')
-      await button('确定').click()
-      await sheet.getByText(/站内路径/u).waitFor()
-      await page.getByLabel('链接地址').fill('/blog/posts')
-      await apply()
-      await add('图片')
-      await page.route('**/image.svg', route =>
-        route.fulfill({
-          contentType: 'image/svg+xml',
-          body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>',
-        }),
-      )
-      await page.getByLabel('图片地址').fill('/image.svg')
-      await page.getByLabel('替代文本').fill('插图')
-      await apply()
-      assert.equal(await page.getByRole('img', { name: '插图' }).getAttribute('src'), '/image.svg')
-      await button('移除图片').click()
-      await button('预览').click()
-      const appearance = (root: Locator) =>
-        Promise.all(
-          ['编排标题', '编排段落', '我的文章'].map(text =>
-            root.getByText(text, { exact: true }).evaluate(element => {
-              const { fontFamily, fontSize, lineHeight, color } = getComputedStyle(element)
-              return { fontFamily, fontSize, lineHeight, color, icon: !!element.querySelector('svg') }
-            }),
-          ),
+    await probe.test(
+      'edits inline, arranges and resizes columns, then previews and saves a full-width service',
+      async editor => {
+        const page = await browser.newPage()
+        page.on('pageerror', error => errors.push(error.message))
+        await page.context().addCookies([cookie])
+        const manifest = await loadPublishedRscBuild(
+          new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
+          openRscArtifact,
         )
-      const preview = await appearance(page.getByRole('list', { name: '正文区块' }))
-      assert.ok(await block.isVisible())
-      assert.equal(await block.getByRole('button').count(), 0)
-      assert.doesNotMatch(await (await fetch(origin)).text(), /编排标题|首页服务区块/u)
-      await button('返回编辑').click()
-      await button('保存更改').click()
-      await page.getByText('已保存', { exact: true }).waitFor()
-      await page.reload({ waitUntil: 'networkidle' })
-      await page.getByText('编排段落', { exact: true }).waitFor()
-      const home = await browser.newPage()
-      home.on('pageerror', error => errors.push(error.message))
-      await home.goto(origin, { waitUntil: 'networkidle' })
-      assert.equal(await home.title(), '编排站点')
-      assert.equal(await home.locator('header h1').textContent(), '编排站点')
-      assert.equal((await home.locator('main h2').boundingBox())?.y, 120)
-      assert.equal(await home.locator('main p').evaluate(el => getComputedStyle(el).color), 'rgb(100, 100, 98)')
-      assert.deepEqual(preview, await appearance(home.locator('main')))
-      assert.match((await home.locator('footer').textContent()) ?? '', /自定义页脚/u)
-      assert.match(
-        (await home.locator('main').textContent()) ?? '',
-        /编排标题[\s\S]*首页服务区块[\s\S]*编排段落[\s\S]*我的文章/u,
-      )
-      await home.close()
-      await button('移除互动实验').click()
-      await button('保存更改').click()
-      await page.getByText('已保存', { exact: true }).waitFor()
-      assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
-      const current = await getHomeLayout(first.ctx.micro)
-      assert.equal((await saveLayout({ ...current, title: '其他窗口的新站名' })).status, 200)
-      await button('移除链接').click()
-      await button('保存更改').click()
-      await page.getByText(/首页已有更新/u).waitFor()
-      assert.equal((await getHomeLayout(second.ctx.micro)).title, '其他窗口的新站名')
-    })
+        const { moduleId, buildId, entries } = manifest.manifest
+        const snapshot = {
+          namespace: moduleId,
+          revision: 6,
+          entries: [{ id: 'experiment', title: '互动实验', rsc: { moduleId, buildId, entryId: entries[0] } }],
+        }
+        await registerFrontNavigation(second.ctx.micro, snapshot)
+        editor.after(() => registerFrontNavigation(second.ctx.micro, { ...snapshot, revision: 7, entries: [] }))
+        await page.goto(origin + overviewPath, { waitUntil: 'networkidle' })
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        page.setDefaultTimeout(6000)
+        const menu = (name: string) => page.getByRole('menuitem', { name, exact: true })
+        const action = async (kind: string, name: string) => {
+          await button(`${kind}操作`).click()
+          await menu(name).click()
+        }
+        const add = async (kind: string) => {
+          await button('添加内容').click()
+          await button(kind).click()
+        }
+        const apply = async () => {
+          await button('完成编辑').click()
+          await button('完成编辑').waitFor({ state: 'hidden' })
+        }
+        const drag = async (from: Locator, to: Locator, x = 0.5, y = 0.5) => {
+          const start = await from.boundingBox()
+          const end = await to.boundingBox()
+          assert.ok(start && end)
+          await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+          await page.mouse.down()
+          await page.mouse.move(end.x + end.width * x, end.y + end.height * y, { steps: 20 })
+          await page.locator('[data-insertion]').first().waitFor()
+          await page.mouse.up()
+          await page.locator('[data-insertion]').waitFor({ state: 'hidden' })
+        }
+        assert.equal(await button('保存更改').count(), 0)
+        assert.equal(await button('查看首页').count(), 0)
+        await page.setViewportSize({ width: 375, height: 812 })
+        const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+        assert.ok(await fits())
+        await add('三栏布局')
+        await page.getByText('窄屏纵排').waitFor()
+        assert.equal(await page.locator('[data-col]').count(), 3)
+        await action('分栏', '移除整行')
+        await button('编辑站点名称').dblclick()
+        assert.equal(await page.getByRole('dialog').count(), 0)
+        await page.getByLabel('站点名称', { exact: true }).fill('编排站点')
+        await page.keyboard.press('Enter')
+        await button('编辑页脚').dblclick()
+        await page.getByLabel('页脚文案').fill('自定义页脚')
+        await apply()
+        await add('标题')
+        await page.getByLabel('标题文本').fill('编排标题')
+        await apply()
+        await button('标题操作').click()
+        assert.ok(await menu('上移').isDisabled())
+        await page.keyboard.press('Escape')
+        await add('互动实验')
+        const rows = page.getByRole('list', { name: '正文区块' }).getByRole('listitem')
+        const block = rows.filter({ hasText: '互动实验' })
+        assert.equal(await block.getByRole('button', { name: /编辑/u }).count(), 0)
+        await button('互动实验操作').click()
+        assert.equal(await menu('转为分栏').count(), 0)
+        await page.keyboard.press('Escape')
+        assert.ok(await fits())
+        await page.setViewportSize({ width: 1440, height: 1000 })
+        await add('段落')
+        await page.getByLabel('段落文本').fill('第一版')
+        await apply()
+        await button('编辑段落').dblclick()
+        await page.getByLabel('段落文本').fill('撤销这段修改')
+        await page.keyboard.press('Escape')
+        await page.getByText('第一版', { exact: true }).dblclick()
+        await page.getByLabel('段落文本').fill('编排段落')
+        await apply()
+        await button('拖动标题').focus()
+        await page.keyboard.press('Space')
+        await page.keyboard.press('ArrowDown')
+        await page.locator('[data-insertion=after]').waitFor()
+        await page.keyboard.press('Escape')
+        await page.locator('[data-insertion]').waitFor({ state: 'hidden' })
+        assert.match((await rows.first().textContent()) ?? '', /编排标题/u)
+        await action('标题', '下移')
+        assert.match((await rows.first().textContent()) ?? '', /互动实验/u)
+        await drag(button('拖动标题'), block, 0.98, 0.2)
+        assert.match((await rows.first().textContent()) ?? '', /编排标题/u)
+        await add('链接')
+        await page.getByLabel('链接文字').fill('我的文章')
+        await page.getByLabel('链接地址').fill('javascript:alert(1)')
+        await button('完成编辑').click()
+        await page.getByText(/站内路径/u).waitFor()
+        assert.ok(await button('预览').isDisabled())
+        assert.equal(await button('保存更改').count(), 0)
+        await page.getByLabel('链接地址').fill('/blog/posts')
+        await apply()
+        await add('图片')
+        await page.route('**/image.svg', route =>
+          route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>',
+          }),
+        )
+        await page.getByLabel('图片地址').fill('/image.svg')
+        await page.getByLabel('替代文本').fill('插图')
+        await apply()
+        assert.equal(await page.getByRole('img', { name: '插图' }).getAttribute('src'), '/image.svg')
+        await action('图片', '移除')
+        const center = async (node: Locator) => {
+          const rect = await node.boundingBox()
+          assert.ok(rect)
+          return rect.y + rect.height / 2
+        }
+        await button('编辑链接').hover()
+        assert.equal(
+          await button('编辑链接').evaluate(node => getComputedStyle(node).backgroundColor),
+          'rgba(0, 0, 0, 0)',
+        )
+        const middle = await center(button('编辑链接'))
+        for (const label of ['拖动链接', '链接操作']) assert.ok(Math.abs((await center(button(label))) - middle) < 1)
+        await drag(button('拖动链接'), rows.filter({ hasText: '编排段落' }), 0.99)
+        const cols = page.locator('[data-col]')
+        const handle = page.locator('[data-slot=resizable-handle]')
+        assert.equal(await cols.count(), 2)
+        assert.equal(await cols.getByText('互动实验').count(), 0)
+        await button('调整分栏布局').click()
+        await menu('左宽右窄').click()
+        await page.getByText('60% / 40%').waitFor()
+        await button('调整分栏布局').click()
+        await menu('四栏等宽').click()
+        await cols.nth(3).waitFor()
+        await button('在第3栏添加内容').click()
+        await menu('段落').click()
+        await page.getByLabel('段落文本').fill('附加内容')
+        await apply()
+        await button('调整分栏布局').click()
+        await menu('两栏等宽').click()
+        await cols.nth(1).getByText('附加内容').waitFor()
+        await drag(cols.nth(1).getByRole('button', { name: '拖动段落' }), cols.first(), 0.5, 0.9)
+        await cols.first().getByText('附加内容').waitFor()
+        const bounds = await handle.boundingBox()
+        assert.ok(bounds)
+        await page.mouse.move(bounds.x, bounds.y + 10)
+        await page.mouse.down()
+        await page.mouse.move(bounds.x + 55, bounds.y + 10, { steps: 12 })
+        await page.mouse.up()
+        const ratio = async (columns: Locator) =>
+          columns.evaluateAll(nodes => nodes[0].getBoundingClientRect().width / nodes[1].getBoundingClientRect().width)
+        const custom = await ratio(cols)
+        assert.ok(Math.abs((await center(button('编辑段落').first())) - (await center(button('编辑链接')))) < 1)
+        assert.ok(custom > 1.2)
+        await page.setViewportSize({ width: 375, height: 812 })
+        await page.getByText('窄屏纵排').waitFor()
+        assert.ok(await fits())
+        await page.setViewportSize({ width: 1440, height: 1000 })
+        await handle.waitFor()
+        assert.ok(Math.abs((await ratio(cols)) - custom) < 0.01)
+        await button('预览').click()
+        const appearance = (root: Locator) =>
+          Promise.all(
+            ['编排标题', '编排段落', '我的文章'].map(text =>
+              root.getByText(text, { exact: true }).evaluate(element => {
+                const { fontFamily, fontSize, lineHeight, color } = getComputedStyle(element)
+                return { fontFamily, fontSize, lineHeight, color, icon: !!element.querySelector('svg') }
+              }),
+            ),
+          )
+        const dialog = page.getByRole('dialog', { name: '首页预览' })
+        const preview = await appearance(dialog)
+        assert.equal(await dialog.locator('[data-slot="site-intro"] pre').count(), 0)
+        const checkFirstLine = async (root: Locator) => {
+          const text = await center(root.getByText('编排段落', { exact: true }))
+          const link = await center(root.getByText('我的文章', { exact: true }))
+          assert.ok(Math.abs(text - link) < 1, `paragraph center ${text}, link center ${link}`)
+        }
+        await dialog.evaluate(async node => {
+          await Promise.all(node.getAnimations().map(animation => animation.finished))
+        })
+        await checkFirstLine(dialog)
+        assert.ok(await dialog.getByText('互动实验').isVisible())
+        assert.equal(await dialog.locator('[data-slot=resizable-handle]').count(), 0)
+        const grid = '[data-slot=responsive-columns] > div > div'
+        assert.ok(Math.abs((await ratio(dialog.locator(grid))) - custom) < 0.01)
+        assert.doesNotMatch(await (await fetch(origin)).text(), /编排标题|首页服务区块/u)
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'hidden' })
+        await button('保存更改').click()
+        await page.getByText('已保存', { exact: true }).waitFor()
+        await page.reload({ waitUntil: 'networkidle' })
+        await page.getByText('编排段落', { exact: true }).waitFor()
+        await handle.waitFor()
+        assert.ok(Math.abs((await ratio(cols)) - custom) < 0.01)
+        const home = await browser.newPage()
+        home.on('pageerror', error => errors.push(error.message))
+        await home.goto(origin, { waitUntil: 'networkidle' })
+        assert.equal(await home.title(), '编排站点')
+        assert.equal(await home.locator('header h1').textContent(), '编排站点')
+        assert.equal(await home.locator('main h2').evaluate(el => getComputedStyle(el).fontSize), '48px')
+        assert.equal(await home.locator('[data-slot="site-intro"] pre').count(), 0)
+        assert.equal(
+          await home
+            .locator('main p')
+            .filter({ hasText: '编排段落' })
+            .evaluate(el => getComputedStyle(el).color),
+          'oklch(0.556 0 0)',
+        )
+        assert.deepEqual(preview, await appearance(home.locator('main')))
+        await checkFirstLine(home.locator('main'))
+        assert.match((await home.locator('footer').textContent()) ?? '', /自定义页脚/u)
+        assert.match(
+          (await home.locator('main').textContent()) ?? '',
+          /编排标题[\s\S]*首页服务区块[\s\S]*编排段落[\s\S]*我的文章/u,
+        )
+        assert.ok(Math.abs((await ratio(home.locator(grid))) - custom) < 0.01)
+        await home.setViewportSize({ width: 375, height: 812 })
+        assert.equal(await home.locator('main h2').evaluate(el => getComputedStyle(el).fontSize), '34px')
+        const positions = await home.locator(grid).evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().top))
+        assert.ok(positions[1] > positions[0])
+        await home.close()
+        await button('添加内容').click()
+        assert.ok(await button('互动实验').isDisabled())
+        await button('收起').click()
+        await action('互动实验', '移除')
+        await button('保存更改').click()
+        await page.getByText('已保存', { exact: true }).waitFor()
+        assert.doesNotMatch(await (await fetch(origin)).text(), /首页服务区块/u)
+        const current = await getHomeLayout(first.ctx.micro)
+        assert.equal((await saveLayout({ ...current, title: '其他窗口的新站名' })).status, 200)
+        await action('链接', '移除')
+        assert.equal(await cols.count(), 0)
+        assert.ok(await page.getByText('附加内容').isVisible())
+        await button('保存更改').click()
+        await page.getByText(/首页已有更新/u).waitFor()
+        assert.equal((await getHomeLayout(second.ctx.micro)).title, '其他窗口的新站名')
+        await page.close()
+      },
+    )
     assert.deepEqual(errors, [])
   })
 
-  await t.test('renders published Admin links and explicit groups in order', async () => {
+  await t.test('renders published Admin links and explicit groups in order', async probe => {
     const path = 'moderation/queue'
     await registerAdminNavigation(second.ctx.micro, {
       namespace: 'blog',
@@ -1280,7 +1674,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const previous = received
       role = false
       try {
-        await expectAdminError(await fetch(origin + requestTarget, { headers: adminHeaders }), 403, '没有访问权限')
+        await expectAdminError(probe, requestTarget, 403, '没有访问权限')
         assert.equal(received, previous)
       } finally {
         role = true
@@ -1306,7 +1700,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
 
   await t.test('pairs a named View route with its configured browser layout entry', async () => {
     const clientEntry = '/custom-client.js'
-    const configured = await createGatewayApp(registry.address, {
+    const configured = await startGateway('custom', {
       views: [
         {
           namespace: 'control',
@@ -1317,7 +1711,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
           },
         },
       ],
-    }).start()
+    })
     try {
       const configuredOrigin = `http://${host}:${configured.ctx.http.address()?.port}`
       for (const path of ['missing', 'not-published']) {
@@ -1328,7 +1722,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       const direct = await fetch(configuredOrigin + overviewPath, { headers: adminHeaders })
       assert.equal(direct.status, 200)
       const html = await direct.text()
-      assert.match(html, /<title>后台管理<\/title>/u)
+      assert.match(html, /<title>后台<\/title>/u)
       assert.match(html, /data-layout="fixture"/u)
       assert.ok(html.includes(`<script type="module" src="${clientEntry}"`))
     } finally {

@@ -10,6 +10,14 @@
     ".": {
       "types": "./dist/publication.d.ts",
       "default": "./dist/publication.js"
+    },
+    "./artifacts": {
+      "types": "./dist/artifacts.d.ts",
+      "default": "./dist/artifacts.js"
+    },
+    "./resolver": {
+      "types": "./dist/resolver.d.ts",
+      "default": "./dist/resolver.js"
     }
   },
   "scripts": {
@@ -19,11 +27,14 @@
   },
   "dependencies": {
     "@9z/gateway-shared": "workspace:*",
+    "@ainess/micro": "4.0.0",
+    "@ainess/rpc": "4.0.0",
     "@ainess/rsc": "4.0.0",
+    "@ainess/runtime": "4.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@ainess/rsc-build": "4.0.3",
+    "@deepseek-ai/cordis": "4.1.0",
     "@types/node": "26.6.11"
   }
 }

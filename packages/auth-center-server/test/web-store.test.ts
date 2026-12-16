@@ -6,9 +6,15 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import type { AccessIdentity } from '@9z/auth-center-shared/access'
 import { userCenterLoginEntry } from '@9z/user-center-shared'
 import { defineService } from '@ainess/framework'
 import { Context } from '@deepseek-ai/cordis'
+import { models } from '@ainess/model'
+import { decodeJson, encodeJson } from '@9z/gateway-shared/protocol'
+import oauth from '../dist/models/oauth.model.js'
+import { OAuthStore } from '../dist/stores/oauth-store.js'
+import { digest, lifetime } from '../dist/stores/credentials.js'
 import { Cluster, Redis } from 'ioredis'
 import { createWebAuthorizationAdapter } from '../dist/adapters/web-authorization-adapter.js'
 import { AuthorizationScene, authContinuePath } from '@9z/auth-center-shared/scene'
@@ -93,7 +99,7 @@ test('authorization issues and clears a single flow cookie on the user-center in
   )
 
   const returnTo = '/~/old/path?tag=auth'
-  const previousFlow = { ...(await store.begin({ returnTo })), returnTo, identity: null }
+  const previousFlow = { ...(await store.begin({ returnTo })), returnTo }
   const resumed = await ctx.authCenter.completeWebLogin(previousFlow, {
     userId: randomUUID(),
     authTime: Date.now(),
@@ -151,7 +157,7 @@ test('login continuation is tied to its browser and only one request issues a se
 
   assert.equal(await store.read(challenge, other.binding), null)
   assert.equal(await store.finish(challenge, other.binding, identity), null)
-  assert.deepEqual(await store.read(challenge, binding), { returnTo: '/test?from=login', identity: null })
+  assert.deepEqual(await store.read(challenge, binding), { returnTo: '/test?from=login' })
 
   const attempts = await Promise.all(Array.from({ length: 6 }, () => store.finish(challenge, binding, identity)))
   const successful = attempts.filter(attempt => attempt !== null)
@@ -166,28 +172,10 @@ test('login continuation is tied to its browser and only one request issues a se
 
   await store.revokeSession(result.token)
   assert.equal(await store.findSession(result.token), null)
-  assert.deepEqual(await store.read(other.challenge, other.binding), { returnTo: '/other', identity: null })
+  assert.deepEqual(await store.read(other.challenge, other.binding), { returnTo: '/other' })
 })
 
-test('profile completion keeps the verified account and original authentication time', redisOptions, async t => {
-  const { store } = await startStore(t)
-  const { challenge, binding } = await store.begin({ returnTo: '/' })
-  const identity = { userId: 'user-2', authTime: Date.now(), credentialEpoch: null }
-  const other = { ...identity, userId: 'other-user' }
-  const retry = { ...identity, authTime: identity.authTime + 1 }
-
-  assert.equal(await store.hold(challenge, binding, identity), true)
-  assert.equal(await store.hold(challenge, binding, retry), true)
-  assert.equal(await store.hold(challenge, binding, other), false)
-  assert.deepEqual(await store.read(challenge, binding), { returnTo: '/', identity })
-  assert.equal(await store.finish(challenge, binding, other), null)
-  const result = await store.finish(challenge, binding, retry)
-  assert.ok(result?.token)
-  assert.equal((await store.findSession(result.token))?.authTime, identity.authTime)
-  assert.equal(await store.hold(challenge, binding, identity), false)
-})
-
-test('password reset invalidates existing sessions and held password proofs', redisOptions, async t => {
+test('password reset invalidates existing sessions and in-flight password proofs', redisOptions, async t => {
   const { store } = await startStore(t)
   const userId = randomUUID()
   const initialEpoch = await store.readEpoch(userId)
@@ -197,13 +185,13 @@ test('password reset invalidates existing sessions and held password proofs', re
   const prior = await store.finish(initial.challenge, initial.binding, identity)
   assert.ok(prior?.token)
   const pending = await store.begin({ returnTo: '/' })
-  assert.equal(await store.hold(pending.challenge, pending.binding, identity), true)
 
   await store.revokeUser(userId)
   assert.equal(await store.findSession(prior.token), null)
   const credentialEpoch = await store.readEpoch(userId)
   assert.ok(credentialEpoch)
   const freshIdentity = { userId, authTime: Date.now() - 30_000, credentialEpoch }
+  assert.equal(await store.finish(pending.challenge, pending.binding, identity), null)
   assert.equal(await store.read(pending.challenge, pending.binding), null)
   assert.equal(await store.finish(pending.challenge, pending.binding, freshIdentity), null)
   const next = await store.begin({ returnTo: '/' })
@@ -245,9 +233,9 @@ test('flow secrets are hashed and the Redis deadlines are absolute', redisOption
   const flowTtl = await redis.ttl(flowKey)
   assert.ok(flowTtl > 0 && flowTtl <= WEB_FLOW_AGE)
   await redis.expire(flowKey, 60)
-  assert.equal(await store.hold(challenge, binding, identity), true)
-  const heldTtl = await redis.ttl(flowKey)
-  assert.ok(heldTtl > 0 && heldTtl <= 60)
+  assert.deepEqual(await store.read(challenge, binding), { returnTo: '/' })
+  const remaining = await redis.ttl(flowKey)
+  assert.ok(remaining > 0 && remaining <= 60)
 
   const result = await store.finish(challenge, binding, identity)
   assert.ok(result?.token)
@@ -259,3 +247,213 @@ test('flow secrets are hashed and the Redis deadlines are absolute', redisOption
   await redis.pexpire(sessionKey, 0)
   assert.equal(await store.findSession(result.token), null)
 })
+test('Web login carries only a server-bound continuation and never infers one from returnTo', redisOptions, async t => {
+  const { store } = await startStore(t)
+  const ref = `${'R'.repeat(43)}.${'q'.repeat(43)}`
+  const continuation = `/auth-center/continue?scene=fixture&request=${ref}`
+  const { challenge, binding } = await store.begin({ returnTo: '/', continuation })
+  const result = await store.finish(challenge, binding, {
+    userId: randomUUID(),
+    authTime: Date.now(),
+    credentialEpoch: null,
+  })
+  assert.equal(result?.continuation, continuation)
+  const web = await store.begin({ returnTo: continuation })
+  const ordinary = await store.finish(web.challenge, web.binding, {
+    userId: randomUUID(),
+    authTime: Date.now(),
+    credentialEpoch: null,
+  })
+  assert.equal(ordinary?.continuation, undefined)
+})
+async function pendingGrant(redis: Redis | Cluster, userId: string, epoch: string | null) {
+  const clientId = randomUUID()
+  const resource = 'https://www.example.org/mcp'
+  const store = new OAuthStore(redis)
+  const pending = {
+    clientId,
+    clientName: 'Codex',
+    resource,
+    redirect: 'http://127.0.0.1:3333/callback',
+    challenge: digest('x'.repeat(43)),
+    browser: 'hash',
+    refresh: true,
+  }
+  const ref = await store.prepare(pending)
+  const current = await store.pending(ref)
+  assert.ok(current)
+  const grant = { clientId, userId, resource, scopes: ['blog:read'], epoch, authTime: 1 }
+  return { store, ref, current, grant }
+}
+
+test('HTTP scope checks and refresh replay are independent of unrelated scope availability', redisOptions, async t => {
+  const { redis, store: web } = await startStore(t)
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const userId = randomUUID()
+  const { store, ref, current, grant } = await pendingGrant(redis, userId, null)
+  grant.scopes.push('other:read')
+  const code = await store.approve(ref, current, grant)
+  assert.ok(code)
+  const active = await store.read(code)
+  assert.ok(active)
+  const pair = await store.exchange(code, active, grant.scopes, false)
+  assert.ok(pair?.refresh_token)
+  const { refresh_token } = pair
+  const { resource, clientId } = grant
+  const queries: unknown[] = []
+  const catalog = {
+    namespace: 'blog',
+    title: '博客',
+    revision: 1,
+    permissions: [{ scope: 'blog:read', title: '读', description: '文章', risk: 'normal', delegable: true }],
+  }
+  ctx.provide('ioredis', redis)
+  ctx.provide('authCenter', web)
+  ctx.provide('mcpSettings', { initial: { origin: new URL(resource).origin } })
+  ctx.provide('micro', {
+    async *stream(_service: string, _method: string, data: Uint8Array) {
+      queries.push(decodeJson(data))
+      yield encodeJson([catalog])
+    },
+  })
+  await ctx.plugin(models).await()
+  await ctx.models.register(oauth).fiber.await()
+  const { protocol } = ctx.models.oauth
+  const call = { caller: null }
+  await t.test('MCP authenticates before discovery and narrows direct calls to the selected operation', async () => {
+    const token = pair.access_token
+    assert.equal(await ctx.models.oauth.access({ token, resource: 'https://other.test/mcp', scope: null }, call), null)
+    assert.equal(queries.length, 0)
+    for (const scope of [null, 'blog:read']) {
+      const result = await ctx.models.oauth.access({ token, resource, scope }, call)
+      const candidates = scope ? [scope] : []
+      assert.deepEqual(queries.at(-1), { userId, candidates })
+      assert.deepEqual(result?.scopes, candidates)
+    }
+  })
+  await t.test('HTTP narrows the query to the delegated operation', async () => {
+    for (const scope of ['blog:read', 'blog:write']) {
+      const result: AccessIdentity | null = await ctx.models.oauth.access({ token: pair.access_token, scope }, call)
+      const candidates = scope === 'blog:read' ? [scope] : []
+      assert.ok(result)
+      assert.deepEqual(queries.at(-1), { userId, candidates })
+      assert.deepEqual(result.scopes, candidates)
+    }
+  })
+  await t.test('replaying a refresh token after narrowing revokes the family before scope evaluation', async () => {
+    const params = {
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      resource,
+      refresh_token,
+    }
+    const rotate = (scope: string) => protocol({ action: 'token', params: { ...params, scope } }, call)
+    const rotated = await rotate('blog:read')
+    const access = rotated.body?.access_token
+    assert.ok(typeof access === 'string')
+    const count = queries.length
+    const replay = await rotate('blog:read other:read')
+    assert.equal(replay.body?.error, 'invalid_grant')
+    assert.equal(queries.length, count)
+    assert.equal(await ctx.models.oauth.access({ token: access, resource }, call), null)
+  })
+})
+
+test('OAuth issued after reset survives marker expiry but a new reset invalidates it', redisOptions, async t => {
+  const { redis, store: web } = await startStore(t)
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const userId = randomUUID()
+  const marker = `9z:auth-center:web:revoked:${digest(userId)}`
+  await web.revokeUser(userId)
+  assert.ok((await redis.ttl(marker)) >= lifetime.refresh)
+  const epoch = await web.readEpoch(userId)
+  assert.ok(epoch)
+  const { store, ref, current, grant } = await pendingGrant(redis, userId, epoch)
+  const code = await store.approve(ref, current, grant)
+  assert.ok(code)
+  const active = await store.read(code)
+  assert.ok(active)
+  const pair = await store.exchange(code, active, grant.scopes, false)
+  assert.ok(pair?.refresh_token)
+  const catalogs = [
+    {
+      namespace: 'blog',
+      title: '博客',
+      revision: 1,
+      permissions: [{ scope: 'blog:read', title: '查看', description: '阅读文章', delegable: true, risk: 'normal' }],
+    },
+  ]
+  await defineService('ioredis', { setup: () => redis })
+    .mount(ctx)
+    .await()
+  await defineService('authCenter', { setup: () => web })
+    .mount(ctx)
+    .await()
+  const initial: { origin?: string } = {}
+  await defineService('mcpSettings', { setup: () => ({ initial }) })
+    .mount(ctx)
+    .await()
+  await defineService('micro', {
+    setup: () => ({
+      async *stream() {
+        yield encodeJson(catalogs)
+      },
+    }),
+  })
+    .mount(ctx)
+    .await()
+  await ctx.plugin(models).await()
+  await ctx.models.register(oauth).fiber.await()
+  const verify = () => ctx.models.oauth.access({ token: pair.access_token, resource: grant.resource }, { caller: null })
+  assert.equal(await verify(), null)
+  initial.origin = new URL(grant.resource).origin
+  assert.ok(await verify())
+  // At the old reset deadline, only credentials issued after that reset can remain.
+  await redis.expire(marker, 0)
+  assert.ok(await verify())
+  await web.revokeUser(userId)
+  assert.equal(await verify(), null)
+  const refresh = await ctx.models.oauth.protocol(
+    {
+      action: 'token',
+      params: {
+        grant_type: 'refresh_token',
+        client_id: grant.clientId,
+        resource: grant.resource,
+        refresh_token: pair.refresh_token,
+      },
+    },
+    { caller: null },
+  )
+  assert.equal(refresh.body?.error, 'invalid_grant')
+})
+
+test(
+  'an OAuth decision and authorization code are consumed only once, refresh reuse revokes the family',
+  redisOptions,
+  async t => {
+    const { redis } = await startStore(t)
+    const { store, ref, current, grant } = await pendingGrant(redis, randomUUID(), null)
+    const [first, second] = await Promise.all([store.approve(ref, current, grant), store.approve(ref, current, grant)])
+    const code = first || second
+    assert.ok(code && !(first && second))
+    assert.equal(await store.pending(ref), null)
+    const before = await store.read(code)
+    assert.ok(before)
+    const redeemed = await Promise.all([
+      store.exchange(code, before, grant.scopes, false),
+      store.exchange(code, before, grant.scopes, false),
+    ])
+    const pair = redeemed[0] || redeemed[1]
+    assert.ok(pair?.refresh_token && !(redeemed[0] && redeemed[1]))
+    const refresh = pair.refresh_token
+    const active = await store.read(refresh)
+    assert.ok(active)
+    const next = await store.exchange(refresh, active, grant.scopes, true)
+    assert.ok(next)
+    assert.equal(await store.exchange(refresh, active, grant.scopes, true), null)
+    assert.equal((await store.read(next.access_token))?.revoked, true)
+  },
+)

@@ -1,5 +1,7 @@
+import type { MicroClient } from '@ainess/micro'
+import { RpcError } from '@ainess/rpc'
 import { z } from 'zod'
-import { AuthorizationScene, loginChallengePattern } from './authorization-scene.js'
+import { authCenter, AuthorizationScene, loginChallengePattern } from './authorization-scene.js'
 
 export { authCenter, authContinueLocation, authContinuePath } from './authorization-scene.js'
 export const webAuthorizationMethod = 'authorization.web'
@@ -35,9 +37,8 @@ export const webAuthorizationRequest = z.strictObject({
 
 export const webAuthorizationInputs = {
   check: webAuthorizationRequest,
-  inspect: flow.extend({ requireVerified: z.boolean().optional() }),
-  hold: z.strictObject({ flow, identity: checkedIdentity }),
-  apply: z.strictObject({ flow, identity: checkedIdentity.optional() }),
+  inspect: flow,
+  apply: z.strictObject({ flow, identity: checkedIdentity }),
   identity: z.strictObject({ cookie }),
   readEpoch: account,
   revoke: account,
@@ -46,7 +47,6 @@ export const webAuthorizationInputs = {
 const command = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('check'), input: webAuthorizationInputs.check }),
   z.strictObject({ action: z.literal('inspect'), input: webAuthorizationInputs.inspect }),
-  z.strictObject({ action: z.literal('hold'), input: webAuthorizationInputs.hold }),
   z.strictObject({ action: z.literal('apply'), input: webAuthorizationInputs.apply }),
   z.strictObject({ action: z.literal('identity'), input: webAuthorizationInputs.identity }),
   z.strictObject({ action: z.literal('readEpoch'), input: webAuthorizationInputs.readEpoch }),
@@ -58,8 +58,7 @@ const results = {
     z.strictObject({ kind: z.literal('ready'), response }),
     z.strictObject({ kind: z.literal('login_required'), response, flow }),
   ]),
-  inspect: z.strictObject({ userId: z.uuid().nullable() }),
-  hold: z.null(),
+  inspect: z.null(),
   apply: response,
   identity: identity.nullable(),
   readEpoch: credentialEpoch,
@@ -113,4 +112,19 @@ export function decodeAuthorizationResult<A extends WebAuthorizationAction>(acti
   const reply = replySchema.parse(JSON.parse(decoder.decode(data)))
   if (!reply.ok) return reply
   return { ok: true as const, value: results[action].parse(reply.value) as WebAuthorizationResult<A> }
+}
+
+export async function requestAuthorization<A extends WebAuthorizationAction>(
+  micro: Pick<MicroClient, 'request'>,
+  action: A,
+  input: WebAuthorizationInput<A>,
+  signal?: AbortSignal,
+) {
+  const command = encodeAuthorizationCommand(action, input)
+  const reply = await micro.request(authCenter, webAuthorizationMethod, command, { signal })
+  try {
+    return decodeAuthorizationResult(action, reply)
+  } catch (cause) {
+    throw new RpcError('INTERNAL', 'Invalid authorization response', { cause })
+  }
 }

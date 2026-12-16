@@ -2,7 +2,7 @@
 
 @source "./layout.ts";
 @source "./home-page.tsx";
-@source "./home-navigation.tsx";
+@source "../../node_modules/@9z/home-shared";
 
 body:has(#home-navigation) {
   margin: 0;

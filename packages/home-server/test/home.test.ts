@@ -101,7 +101,14 @@ test('Home persists publications and layouts independently of the Redis page cac
   await assert.rejects(registerFrontNavigation(b, { ...source, entries: [] }), { code: 'INVALID_ARGUMENT' })
   assert.deepEqual(await listFrontNavigation(a), [source])
   const ref = { kind: 'rsc', namespace: 'example', id: item.id } as const
-  const draft = { ...blank, title: '持久标题', blocks: [ref] }
+  const row = {
+    kind: 'columns' as const,
+    columns: [
+      { width: 63.5, blocks: [{ kind: 'paragraph' as const, text: '第一栏' }] },
+      { width: 36.5, blocks: [{ kind: 'heading' as const, text: '第二栏' }] },
+    ],
+  }
+  const draft = { ...blank, title: '持久标题', blocks: [ref, row] }
   await assert.rejects(
     a.request(homeService, homeLayoutSaveMethod, encodeJson({ ...draft, blocks: [{ ...ref, input: {} }] })),
     { code: 'INVALID_ARGUMENT' },
@@ -151,7 +158,7 @@ test('Home persists publications and layouts independently of the Redis page cac
   const expected = await resolveHome(a)
   assert.equal(expected.title, draft.title)
   assert.equal(expected.links[0].href, '/example/page')
-  assert.deepEqual(expected.blocks, [{ kind: 'rsc', namespace: source.namespace, target: rsc }])
+  assert.deepEqual(expected.blocks, [{ kind: 'rsc', namespace: source.namespace, target: rsc }, row])
   await db.query('BEGIN')
   try {
     await db.query(`LOCK TABLE "${schema}".home_layouts, "${schema}".home_publications IN ACCESS EXCLUSIVE MODE`)
@@ -169,10 +176,10 @@ test('Home persists publications and layouts independently of the Redis page cac
   assert.deepEqual(await listFrontNavigation(micro), [source, { namespace: 'pending', revision: 2, entries: [] }])
   const next = { ...rsc, buildId: 'v2' }
   await registerFrontNavigation(micro, { ...source, revision: 8, entries: [{ ...item, rsc: next }] })
-  assert.deepEqual((await resolveHome(micro)).blocks, [{ kind: 'rsc', namespace: source.namespace, target: next }])
+  assert.deepEqual((await resolveHome(micro)).blocks, [{ kind: 'rsc', namespace: source.namespace, target: next }, row])
   await registerFrontNavigation(micro, { ...source, revision: 9, entries: [] })
   await assert.rejects(registerFrontNavigation(micro, source), { code: 'INVALID_ARGUMENT' })
-  assert.deepEqual((await resolveHome(micro)).blocks, [])
+  assert.deepEqual((await resolveHome(micro)).blocks, [row])
   assert.deepEqual((await resolveHome(micro)).links, [])
   assert.deepEqual(await saveHomeLayout(micro, { ...draft, revision: 1, footer: '新页脚' }), { revision: 2 })
 

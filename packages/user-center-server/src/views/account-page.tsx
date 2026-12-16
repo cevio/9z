@@ -6,184 +6,37 @@ import { Alert, AlertDescription } from '@9z/ui-shared/alert'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z/ui-shared/field'
+import { FormPage, FormPageHeader } from '@9z/ui-shared/form-page'
 import { Input } from '@9z/ui-shared/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
-import { Textarea } from '@9z/ui-shared/textarea'
-import {
-  type UserCenterPage,
-  userAccountForbiddenCode,
-  userCenterApiPath,
-  userCenterLoginForbiddenPath,
-  userCenterPagePath,
-} from '@9z/user-center-shared'
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot, REGEXP_ONLY_DIGITS } from '@9z/ui-shared/input-otp'
+import { Spinner } from '@9z/ui-shared/spinner'
+import { userAccountForbiddenCode, userCenterLoginForbiddenPath, userCenterPagePath } from '@9z/user-center-shared'
+import CircleAlert from 'lucide-react/icons/circle-alert'
+import CircleCheck from 'lucide-react/icons/circle-check'
 import Eye from 'lucide-react/icons/eye'
 import EyeOff from 'lucide-react/icons/eye-off'
 import type { ComponentProps, FormEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountPageView, EditableProfile } from '../http/account-page.js'
-import {
-  normalizeAccountEmail,
-  verificationCodeLength,
-  verificationCodeMessage,
-  verificationCodePattern,
-} from '../protocol/account-rules.js'
+import type { AccountPageView } from '../http/account-page.js'
+import { normalizeAccountEmail, profileLimits, verificationCodeLength } from '../protocol/account-rules.js'
+import { type RequestAction, requestError, useAccountRequest } from './account-request.js'
 import './account-utilities.css'
-import './account.css'
 
-type AccountPayload = Record<string, string>
-type RequestAction = 'check' | 'send' | 'save'
-type AuthorizationResponse = { loginRequired?: boolean; loginChallenge?: string; redirectTo?: string }
-type AccountSuccess = AuthorizationResponse & { ok: true; profileRequired?: boolean; profileTag?: string }
-type AccountError = { message: string; field?: string; status?: number }
-type AccountResponse = AuthorizationResponse & {
-  ok?: boolean
-  profileRequired?: boolean
-  error?: string
-  field?: string
-  code?: string
-}
-type RequestOptions = {
-  isCurrent?: () => boolean
-  profileTag?: string
-  onError?: (status: number, code?: string) => void
-  onRetryAfter?: (seconds: number) => void
-}
-type AccountViewProps = { returnTo: string; profile?: EditableProfile }
+type AccountViewProps = { returnTo: string }
 
 const loginPath = userCenterPagePath('login')
 const registerPath = userCenterPagePath('register')
-const profilePath = userCenterPagePath('profile')
 const forgotPath = userCenterPagePath('forgot-password')
-const requestError = '暂时无法完成操作，请稍后重试。'
 
-function accountLink(path: string, returnTo: string, loginChallenge?: string) {
-  const params = new URLSearchParams()
-  if (returnTo && returnTo !== '/') params.set('returnTo', returnTo)
-  if (loginChallenge) params.set('loginChallenge', loginChallenge)
-  const query = params.toString()
-  return query ? `${path}?${query}` : path
-}
-
-function openProfile(returnTo: string, profileTag?: string, loginChallenge?: string) {
-  const path = accountLink(profilePath, returnTo, loginChallenge)
-  window.location.assign(profileTag ? `${path}#${profileTag}` : path)
-}
-
-function formInput(form: HTMLFormElement, name: string) {
-  const field = form.elements.namedItem(name)
-  return field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field : null
+function accountLink(path: string, returnTo: string) {
+  if (!returnTo || returnTo === '/') return path
+  return `${path}?${new URLSearchParams({ returnTo })}`
 }
 
 function formValues(form: HTMLFormElement) {
   const values = new FormData(form)
   return (name: string) => String(values.get(name) ?? '')
-}
-
-function inputError(input: HTMLInputElement | HTMLTextAreaElement) {
-  const value = input.name === 'password' || input.name === 'confirmation' ? input.value : input.value.trim()
-  if (input.required && !value) {
-    return `请填写${input.labels?.[0]?.textContent?.trim()}。`
-  }
-  if (input.validity.typeMismatch) {
-    return input.type === 'email' ? '请输入有效的邮箱地址。' : '请输入有效的网址。'
-  }
-  if (input.validity.patternMismatch) return verificationCodeMessage
-  return ''
-}
-
-function useAccountRequest(route: UserCenterPage) {
-  const busy = useRef(false)
-  const [ready, setReady] = useState(false)
-  const [pending, setPending] = useState<RequestAction | null>(null)
-  const [error, setError] = useState<AccountError | null>(null)
-
-  useEffect(() => {
-    setReady(true)
-  }, [])
-
-  const reject = useCallback((form: HTMLFormElement, message: string, field?: string, status?: number) => {
-    const input = field ? formInput(form, field) : null
-    setError({ message, field: input?.name, status })
-    input?.focus()
-  }, [])
-
-  function check(form: HTMLFormElement, name?: string) {
-    for (const input of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
-      if (name && input.name !== name) continue
-      const message = inputError(input)
-      if (message) {
-        reject(form, message, input.name)
-        return false
-      }
-    }
-    return true
-  }
-
-  const run = useCallback(
-    async (
-      form: HTMLFormElement,
-      action: RequestAction,
-      payload: AccountPayload | { scene: AuthorizationScene.Web; params: { returnTo: string } },
-      options: RequestOptions = {},
-    ): Promise<AccountSuccess | undefined> => {
-      if (busy.current) return
-      const isCurrent = () => form.isConnected && options.isCurrent?.() !== false
-      busy.current = true
-      setPending(action)
-      setError(null)
-      try {
-        const response = await fetch(userCenterApiPath(route), {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(options.profileTag && { 'if-match': `"${options.profileTag}"` }),
-          },
-          body: JSON.stringify(payload),
-        })
-        const body = (await response.json().catch(() => null)) as AccountResponse | null
-        if (!isCurrent()) return
-        if (options.onRetryAfter) {
-          const retryAfter = Number(response.headers.get('retry-after'))
-          if (Number.isSafeInteger(retryAfter) && retryAfter > 0) options.onRetryAfter(retryAfter)
-        }
-        if (response.ok && body?.ok === true) {
-          return {
-            ok: true,
-            profileRequired: body.profileRequired === true,
-            profileTag: response.headers.get('etag')?.match(/^"([0-9a-f]{64})"$/)?.[1],
-            loginRequired: body.loginRequired === true,
-            loginChallenge: typeof body.loginChallenge === 'string' ? body.loginChallenge : undefined,
-            redirectTo: typeof body.redirectTo === 'string' ? body.redirectTo : undefined,
-          }
-        }
-        reject(
-          form,
-          typeof body?.error === 'string' && body.error ? body.error : requestError,
-          typeof body?.field === 'string' ? body.field : undefined,
-          response.status,
-        )
-        options.onError?.(response.status, body?.code)
-      } catch {
-        if (isCurrent()) reject(form, requestError)
-      } finally {
-        busy.current = false
-        setPending(null)
-      }
-    },
-    [reject, route],
-  )
-
-  return {
-    ready,
-    pending,
-    errorStatus: error?.status,
-    formError: error && !error.field ? error.message : undefined,
-    fieldError: (name: string) => (error?.field === name ? error.message : undefined),
-    clearError: () => setError(null),
-    reject,
-    check,
-    run,
-  }
 }
 
 function useResendCooldown() {
@@ -214,14 +67,9 @@ function useResendCooldown() {
   }
 }
 
-const controlLayout = 'h-[46px] bg-surface px-[13px] md:text-base'
-const actionLayout = 'mt-[3px] h-[46px] w-full'
-const linkLayout = 'h-auto p-0'
-
 type FieldProps = {
   id: string
   label: string
-  optional?: boolean
   action?: ReactNode
   error?: string
   note?: string
@@ -233,24 +81,11 @@ type InputProps = FieldProps &
     reveal?: boolean
   }
 
-function PageTitle(props: ComponentProps<'h1'>) {
+function AccountField({ id, label, action, error, note, children }: FieldProps & { children: ReactNode }) {
   return (
-    <h1
-      id="account-title"
-      className="m-0 mb-[34px] text-center text-[34px] leading-[1.22] font-[670] tracking-[-0.047em] max-[560px]:mb-[30px] max-[560px]:text-[31px]"
-      {...props}
-    />
-  )
-}
-
-function AccountField({ id, label, optional, action, error, note, children }: FieldProps & { children: ReactNode }) {
-  return (
-    <Field className="gap-[7px]" data-invalid={error ? true : undefined}>
-      <div className="flex items-baseline justify-between gap-3">
-        <FieldLabel className="text-[13px]" htmlFor={id}>
-          {label}
-          {optional && <span className="font-normal text-muted-foreground">选填</span>}
-        </FieldLabel>
+    <Field data-invalid={error ? true : undefined}>
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         {action}
       </div>
       {children}
@@ -290,7 +125,7 @@ function usePasswordVisibility(password: boolean) {
   return { input, visible, toggle: () => setVisible(value => !value) }
 }
 
-function InputField({ id, name, label, optional, action, error, note, reveal, type, ref, ...inputProps }: InputProps) {
+function InputField({ id, name, label, action, error, note, reveal, type, ref, ...inputProps }: InputProps) {
   const password = type === 'password'
   const { input, visible, toggle } = usePasswordVisibility(password)
   const description = [error && `${id}-error`, note && `${id}-note`].filter(Boolean).join(' ')
@@ -306,10 +141,10 @@ function InputField({ id, name, label, optional, action, error, note, reveal, ty
   const VisibilityIcon = visible ? EyeOff : Eye
 
   return (
-    <AccountField id={id} label={label} optional={optional} action={action} error={error} note={note}>
+    <AccountField id={id} label={label} action={action} error={error} note={note}>
       {reveal ? (
-        <InputGroup className="h-[46px] bg-surface">
-          <InputGroupInput {...control} className="ps-[13px] md:text-base" />
+        <InputGroup>
+          <InputGroupInput {...control} />
           <InputGroupAddon align="inline-end">
             <InputGroupButton
               type="button"
@@ -324,7 +159,7 @@ function InputField({ id, name, label, optional, action, error, note, reveal, ty
           </InputGroupAddon>
         </InputGroup>
       ) : (
-        <Input {...control} className={controlLayout} />
+        <Input {...control} />
       )}
     </AccountField>
   )
@@ -349,19 +184,42 @@ function EmailField({ label = '邮箱', ...props }: EmailProps) {
   )
 }
 
-function CodeField(props: Pick<InputProps, 'id' | 'action' | 'error' | 'note' | 'readOnly' | 'ref'>) {
+type CodeFieldProps = Pick<FieldProps, 'id' | 'action' | 'error' | 'note'> &
+  Pick<ComponentProps<typeof InputOTP>, 'ref' | 'readOnly' | 'value' | 'onChange'>
+
+function CodeField({ id, action, error, note, ...control }: CodeFieldProps) {
+  const half = verificationCodeLength / 2
+  function group(start: number) {
+    return (
+      <InputOTPGroup className="flex-1">
+        {Array.from({ length: half }, (_, i) => start + i).map(index => (
+          <InputOTPSlot key={index} index={index} className="flex-1" aria-invalid={error ? true : undefined} />
+        ))}
+      </InputOTPGroup>
+    )
+  }
+
   return (
-    <InputField
-      name="code"
-      label="邮箱验证码"
-      inputMode="numeric"
-      pattern={verificationCodePattern}
-      maxLength={verificationCodeLength}
-      autoComplete="one-time-code"
-      placeholder={`输入 ${verificationCodeLength} 位验证码`}
-      required
-      {...props}
-    />
+    <AccountField id={id} label="邮箱验证码" action={action} error={error} note={note}>
+      <InputOTP
+        {...control}
+        id={id}
+        name="code"
+        inputMode="numeric"
+        pushPasswordManagerStrategy="none"
+        pattern={REGEXP_ONLY_DIGITS}
+        minLength={verificationCodeLength}
+        maxLength={verificationCodeLength}
+        autoComplete="one-time-code"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : note ? `${id}-note` : undefined}
+        required
+      >
+        {group(0)}
+        <InputOTPSeparator aria-hidden="true" />
+        {group(half)}
+      </InputOTP>
+    </AccountField>
   )
 }
 
@@ -381,8 +239,8 @@ function CodeButton({
   return (
     <Button
       variant="link"
-      size="xs"
-      className={linkLayout}
+      size="sm"
+      className="px-0"
       type="button"
       disabled={!ready || pending !== null || seconds > 0}
       onClick={onClick}
@@ -392,28 +250,47 @@ function CodeButton({
   )
 }
 
-function FormError({ message }: { message?: string }) {
-  return message ? (
-    <Alert variant="destructive">
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  ) : null
+function SubmitField({
+  label,
+  pending,
+  disabled,
+  error,
+  children,
+}: {
+  label: string
+  pending: boolean
+  disabled?: boolean
+  error?: string
+  children?: ReactNode
+}) {
+  return (
+    <Field>
+      {error && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <Button type="submit" disabled={pending || disabled}>
+        {pending && <Spinner data-icon="inline-start" aria-hidden="true" />}
+        {label}
+      </Button>
+      {children}
+    </Field>
+  )
 }
 
-function ReturnLink({ returnTo, register = false }: AccountViewProps & { register?: boolean }) {
+function ReturnLink({ returnTo }: AccountViewProps) {
   return (
-    <p className="m-0 mt-[25px] flex justify-center gap-1 text-[13px] text-muted-foreground">
-      {register && <span>已有账号？</span>}
-      <ButtonLink
-        variant="link"
-        size="xs"
-        className={linkLayout}
-        href={authStartLocation(AuthorizationScene.Web, returnTo)}
-        target="_self"
-      >
-        返回登录
-      </ButtonLink>
-    </p>
+    <ButtonLink
+      variant="link"
+      size="sm"
+      className="px-0"
+      href={authStartLocation(AuthorizationScene.Web, returnTo)}
+      target="_self"
+    >
+      返回登录
+    </ButtonLink>
   )
 }
 
@@ -422,24 +299,21 @@ function Completion({
   description,
   link,
   returnTo,
-}: AccountViewProps & { title: string; description: string; link: string }) {
+  icon = CircleCheck,
+}: AccountViewProps & { title: string; description: string; link: string; icon?: typeof CircleCheck }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
   return (
-    <>
-      <PageTitle ref={heading} tabIndex={-1}>
-        {title}
-      </PageTitle>
-      <p className="m-0 -mt-3 mb-6 text-center text-muted-foreground">{description}</p>
-      <ButtonLink
-        size="lg"
-        className={actionLayout}
-        href={authStartLocation(AuthorizationScene.Web, returnTo)}
-        target="_self"
-      >
-        {link}
-      </ButtonLink>
-    </>
+    <FieldGroup>
+      <FormPageHeader id="account-title" icon={icon} title={title} ref={heading} tabIndex={-1}>
+        {description}
+      </FormPageHeader>
+      <Field>
+        <ButtonLink href={authStartLocation(AuthorizationScene.Web, returnTo)} target="_self">
+          {link}
+        </ButtonLink>
+      </Field>
+    </FieldGroup>
   )
 }
 
@@ -511,9 +385,7 @@ function Login({ returnTo }: AccountViewProps) {
     )
     if (!result) return
     setPasswordVersion(version => version + 1)
-    if (result.profileRequired && result.loginChallenge) {
-      openProfile(returnTo, result.profileTag, result.loginChallenge)
-    } else if (result.redirectTo) {
+    if (result.redirectTo) {
       window.location.replace(result.redirectTo)
     } else {
       reject(currentForm, requestError)
@@ -526,47 +398,53 @@ function Login({ returnTo }: AccountViewProps) {
   const retrying = flow === 'retry' || flow === 'expired'
 
   return (
-    <>
-      <PageTitle>登录账号</PageTitle>
-      <form ref={form} method="post" noValidate aria-busy={busy} onChange={request.clearError} onSubmit={submit}>
-        <FieldGroup className="gap-[18px]">
-          <EmailField
-            id="login-email"
-            autoComplete="username"
-            readOnly={submitting}
-            error={request.fieldError('email')}
-          />
-          <InputField
-            key={passwordVersion}
-            id="login-password"
-            name="password"
-            label="密码"
-            type="password"
-            placeholder="输入密码"
-            autoComplete="current-password"
-            readOnly={submitting}
-            error={request.fieldError('password')}
-            action={
-              <ButtonLink variant="link" size="xs" className={linkLayout} href={accountLink(forgotPath, returnTo)}>
-                忘记密码？
-              </ButtonLink>
-            }
-            reveal
-            required
-          />
-          <FormError message={request.formError} />
-          <Button className={actionLayout} size="lg" type="submit" disabled={busy}>
-            {checking ? '检查登录状态…' : submitting ? '验证中…' : retrying ? '重试' : '登录'}
-          </Button>
-        </FieldGroup>
-      </form>
-      <p className="m-0 mt-[25px] flex justify-center gap-1 text-[13px] text-muted-foreground">
-        <span>还没有账号？</span>
-        <ButtonLink variant="link" size="xs" className={linkLayout} href={accountLink(registerPath, returnTo)}>
-          注册账号
-        </ButtonLink>
-      </p>
-    </>
+    <form
+      ref={form}
+      aria-labelledby="account-title"
+      method="post"
+      noValidate
+      aria-busy={busy}
+      onChange={request.clearError}
+      onSubmit={submit}
+    >
+      <FieldGroup>
+        <FormPageHeader id="account-title" title="登录账号">
+          还没有账号？{' '}
+          <ButtonLink variant="link" size="sm" className="px-0" href={accountLink(registerPath, returnTo)}>
+            注册账号
+          </ButtonLink>
+        </FormPageHeader>
+        <EmailField
+          id="login-email"
+          autoComplete="username"
+          readOnly={submitting}
+          error={request.fieldError('email')}
+        />
+        <InputField
+          key={passwordVersion}
+          id="login-password"
+          name="password"
+          label="密码"
+          type="password"
+          placeholder="输入密码"
+          autoComplete="current-password"
+          readOnly={submitting}
+          error={request.fieldError('password')}
+          action={
+            <ButtonLink variant="link" size="sm" className="px-0" href={accountLink(forgotPath, returnTo)}>
+              忘记密码？
+            </ButtonLink>
+          }
+          reveal
+          required
+        />
+        <SubmitField
+          pending={busy}
+          error={request.formError}
+          label={checking ? '检查登录状态…' : submitting ? '验证中…' : retrying ? '重试' : '登录'}
+        />
+      </FieldGroup>
+    </form>
   )
 }
 
@@ -574,8 +452,10 @@ function Register({ returnTo }: AccountViewProps) {
   const form = useRef<HTMLFormElement>(null)
   const code = useRef<HTMLInputElement>(null)
   const request = useAccountRequest('register')
+  const [registered, setRegistered] = useState(false)
   const cooldown = useResendCooldown()
   const [sentTo, setSentTo] = useState('')
+  const [digits, setDigits] = useState('')
   const saving = request.pending === 'save'
 
   async function send() {
@@ -596,7 +476,7 @@ function Register({ returnTo }: AccountViewProps) {
     cooldown.clear(email)
     if (sentTo && email !== sentTo) {
       setSentTo('')
-      if (code.current) code.current.value = ''
+      setDigits('')
     }
   }
 
@@ -606,208 +486,88 @@ function Register({ returnTo }: AccountViewProps) {
     if (!request.check(currentForm)) return
     const value = formValues(currentForm)
     const email = normalizeAccountEmail(value('email'))
-    const result = await request.run(currentForm, 'save', { email, password: value('password'), code: value('code') })
-    if (result) openProfile(returnTo, result.profileTag)
+    const result = await request.run(currentForm, 'save', {
+      email,
+      nick_name: value('nick_name').trim(),
+      password: value('password'),
+      code: value('code'),
+    })
+    if (result) setRegistered(true)
+  }
+
+  if (registered) {
+    return <Completion title="注册成功" description="可以使用邮箱和密码登录。" link="前往登录" returnTo={returnTo} />
   }
 
   return (
-    <>
-      <PageTitle>注册账号</PageTitle>
-      <form
-        ref={form}
-        method="post"
-        data-long-form=""
-        noValidate
-        aria-busy={request.pending !== null}
-        onChange={request.clearError}
-        onSubmit={submit}
-      >
-        <FieldGroup className="gap-[18px]">
-          <EmailField
-            id="register-email"
-            error={request.fieldError('email')}
-            readOnly={request.pending !== null}
-            onChange={event => changeEmail(event.currentTarget.value)}
-          />
-          <InputField
-            id="register-password"
-            name="password"
-            label="密码"
-            type="password"
-            placeholder="设置密码"
-            autoComplete="new-password"
-            error={request.fieldError('password')}
-            readOnly={saving}
-            reveal
-            required
-          />
-          <CodeField
-            ref={code}
-            id="register-code"
-            error={request.fieldError('code')}
-            readOnly={saving}
-            note={sentTo ? '验证码已发送，请查收邮件。' : undefined}
-            action={
-              <CodeButton
-                initialLabel={sentTo ? '重新发送' : '发送验证码'}
-                pending={request.pending}
-                ready={request.ready}
-                seconds={cooldown.seconds}
-                onClick={send}
-              />
-            }
-          />
-          <FormError message={request.formError} />
-          <Button
-            className={actionLayout}
-            size="lg"
-            type="submit"
-            disabled={!request.ready || request.pending !== null}
-          >
-            {saving ? '注册中…' : '注册并继续'}
-          </Button>
-        </FieldGroup>
-      </form>
-      <ReturnLink returnTo={returnTo} register />
-    </>
-  )
-}
-
-function Profile({ returnTo, profile }: AccountViewProps) {
-  const request = useAccountRequest('profile')
-  const [profileTag, setProfileTag] = useState<string | null>()
-  const [saved, setSaved] = useState(false)
-  const initialProfile = profileTag ? undefined : profile
-  const editing = initialProfile !== undefined
-  const saving = request.pending === 'save'
-
-  useEffect(() => {
-    // URL fragments never reach the server, and a grant can coexist with a Web session.
-    function selectProfileMode() {
-      const tag = window.location.hash.match(/^#([0-9a-f]{64})$/u)?.[1] ?? null
-      setProfileTag(tag)
-      if (!tag && !profile) window.location.replace(authStartLocation(AuthorizationScene.Web, profilePath))
-    }
-    selectProfileMode()
-    window.addEventListener('hashchange', selectProfileMode)
-    return () => window.removeEventListener('hashchange', selectProfileMode)
-  }, [profile])
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    if ((!editing && !profileTag) || !request.check(form)) return
-    setSaved(false)
-    const value = formValues(form)
-    const changes: AccountPayload = { nick_name: value('nick_name').trim() }
-    for (const name of ['avatar_url', 'bio', 'website_url']) {
-      const text = value(name).trim()
-      if (editing || text) changes[name] = text
-    }
-    if (profileTag) {
-      const loginChallenge = new URLSearchParams(window.location.search).get('loginChallenge')
-      if (loginChallenge) changes.loginChallenge = loginChallenge
-    }
-    if (initialProfile) changes.expectedUserId = initialProfile.userId
-    const result = await request.run(form, 'save', changes, { profileTag: profileTag ?? undefined })
-    if (result?.redirectTo) window.location.replace(result.redirectTo)
-    else if (result) setSaved(true)
-  }
-
-  if (saved && !editing) {
-    return <Completion title="资料已保存" description="可以使用邮箱和密码登录。" link="前往登录" returnTo={returnTo} />
-  }
-
-  const bioError = request.fieldError('bio')
-  return (
-    <>
-      <PageTitle>{editing ? '修改个人信息' : '完善资料'}</PageTitle>
-      <form
-        key={editing ? 'edit' : 'complete'}
-        method="post"
-        data-long-form=""
-        noValidate
-        aria-busy={request.pending !== null}
-        onChange={() => {
-          setSaved(false)
-          request.clearError()
-        }}
-        onSubmit={submit}
-      >
-        <FieldGroup className="gap-[18px]">
-          <InputField
-            id="nickname"
-            name="nick_name"
-            label="昵称"
-            autoComplete="nickname"
-            placeholder="输入昵称"
-            defaultValue={initialProfile?.nick_name ?? undefined}
-            error={request.fieldError('nick_name')}
-            readOnly={saving}
-            required
-          />
-          <InputField
-            id="avatar"
-            name="avatar_url"
-            label="头像地址"
-            type="url"
-            placeholder="https://"
-            defaultValue={initialProfile?.avatar_url ?? undefined}
-            error={request.fieldError('avatar_url')}
-            readOnly={saving}
-            optional
-          />
-          <AccountField id="bio" label="简介" error={bioError} optional>
-            <Textarea
-              id="bio"
-              name="bio"
-              rows={2}
-              className="min-h-[82px] bg-surface md:text-base"
-              placeholder="简单介绍自己"
-              defaultValue={initialProfile?.bio ?? undefined}
-              readOnly={saving}
-              aria-invalid={bioError ? true : undefined}
-              aria-describedby={bioError ? 'bio-error' : undefined}
+    <form
+      ref={form}
+      method="post"
+      aria-labelledby="account-title"
+      noValidate
+      aria-busy={request.pending !== null}
+      onChange={request.clearError}
+      onSubmit={submit}
+    >
+      <FieldGroup>
+        <FormPageHeader id="account-title" title="注册账号">
+          已有账号？ <ReturnLink returnTo={returnTo} />
+        </FormPageHeader>
+        <InputField
+          id="register-nickname"
+          name="nick_name"
+          label="昵称"
+          autoComplete="nickname"
+          placeholder="输入昵称"
+          maxLength={profileLimits.nickname}
+          error={request.fieldError('nick_name')}
+          readOnly={saving}
+          required
+        />
+        <EmailField
+          id="register-email"
+          error={request.fieldError('email')}
+          readOnly={request.pending !== null}
+          onChange={event => changeEmail(event.currentTarget.value)}
+        />
+        <InputField
+          id="register-password"
+          name="password"
+          label="密码"
+          type="password"
+          placeholder="设置密码"
+          autoComplete="new-password"
+          error={request.fieldError('password')}
+          readOnly={saving}
+          reveal
+          required
+        />
+        <CodeField
+          ref={code}
+          id="register-code"
+          value={digits}
+          onChange={setDigits}
+          error={request.fieldError('code')}
+          readOnly={saving}
+          note={sentTo && !request.fieldError('code') ? '验证码已发送，请查收邮件。' : undefined}
+          action={
+            <CodeButton
+              initialLabel={sentTo ? '重新发送' : '发送验证码'}
+              pending={request.pending}
+              ready={request.ready}
+              seconds={cooldown.seconds}
+              onClick={send}
             />
-          </AccountField>
-          <InputField
-            id="website"
-            name="website_url"
-            label="个人网站地址"
-            type="url"
-            autoComplete="url"
-            placeholder="https://"
-            defaultValue={initialProfile?.website_url ?? undefined}
-            error={request.fieldError('website_url')}
-            readOnly={saving}
-            optional
-          />
-          <FormError message={request.formError} />
-          {saved && (
-            <Alert role="status">
-              <AlertDescription>资料已保存</AlertDescription>
-            </Alert>
-          )}
-          <Button
-            className={actionLayout}
-            size="lg"
-            type="submit"
-            disabled={!request.ready || profileTag === undefined || (!editing && !profileTag) || saving}
-          >
-            {saving ? '保存中…' : '保存资料'}
-          </Button>
-        </FieldGroup>
-      </form>
-      {editing && request.errorStatus === 409 ? (
-        <ButtonLink variant="link" size="xs" className="mt-[25px] w-full" href={profilePath} target="_self">
-          重新加载资料
-        </ButtonLink>
-      ) : (
-        (request.errorStatus === 401 || request.errorStatus === 409) && (
-          <ReturnLink returnTo={editing ? profilePath : returnTo} />
-        )
-      )}
-    </>
+          }
+        />
+        <SubmitField
+          label={saving ? '注册中…' : '注册并继续'}
+          pending={saving}
+          disabled={!request.ready || request.pending === 'send'}
+          error={request.formError}
+        />
+      </FieldGroup>
+    </form>
   )
 }
 
@@ -909,140 +669,147 @@ function ForgotPassword({ returnTo }: AccountViewProps) {
     return <Completion title="密码已重置" description="请使用新密码登录。" link="返回登录" returnTo={returnTo} />
   }
 
-  return (
-    <>
-      {step === 'send' ? (
-        <>
-          <PageTitle>找回密码</PageTitle>
-          <p className="m-0 -mt-4 mb-6 wrap-anywhere text-[13px] text-muted-foreground">
-            输入注册邮箱，获取重置密码的验证码。
-          </p>
-          <form
-            method="post"
-            noValidate
-            aria-busy={request.pending !== null}
-            onChange={() => {
-              request.clearError()
-              setAttemptedAddress('')
-            }}
-            onSubmit={send}
-          >
-            <FieldGroup className="gap-[18px]">
-              <EmailField
-                ref={emailInput}
-                id="forgot-email"
-                label="注册邮箱"
-                defaultValue={email}
-                readOnly={request.pending !== null}
-                onChange={event => cooldown.clear(normalizeAccountEmail(event.currentTarget.value))}
-                error={request.fieldError('email')}
-              />
-              <FormError message={request.formError} />
-              <Button
-                className={actionLayout}
-                size="lg"
-                type="submit"
-                disabled={!request.ready || request.pending !== null || cooldown.seconds > 0}
-              >
-                {request.pending === 'send'
-                  ? '发送中…'
-                  : cooldown.seconds > 0
-                    ? `${cooldown.seconds} 秒后重发`
-                    : '发送验证码'}
-              </Button>
-              {canEnterCode && (
-                <Button variant="link" type="button" onClick={enterReceivedCode}>
-                  已收到验证码
-                </Button>
-              )}
-            </FieldGroup>
-          </form>
-        </>
-      ) : (
-        <>
-          <PageTitle>设置新密码</PageTitle>
-          <p className="m-0 -mt-4 mb-6 flex items-baseline gap-2 text-[13px] text-muted-foreground">
-            <span className="wrap-anywhere">{email}</span>
-            <Button
-              variant="link"
-              size="xs"
-              className={linkLayout}
-              type="button"
-              disabled={request.pending !== null}
-              onClick={changeAddress}
-            >
-              更换邮箱
-            </Button>
-          </p>
-          <form
-            ref={resetForm}
-            method="post"
-            data-long-form=""
-            noValidate
-            aria-busy={request.pending !== null}
-            onChange={request.clearError}
-            onSubmit={reset}
-          >
-            <FieldGroup className="gap-[18px]">
-              <CodeField
-                ref={codeInput}
-                id="reset-code"
-                error={request.fieldError('code')}
-                readOnly={saving}
-                action={
-                  <CodeButton
-                    initialLabel="重新发送"
-                    pending={request.pending}
-                    ready={request.ready}
-                    seconds={cooldown.seconds}
-                    onClick={resend}
-                  />
-                }
-              />
-              <InputField
-                id="new-password"
-                name="password"
-                label="新密码"
-                type="password"
-                placeholder="设置新密码"
-                autoComplete="new-password"
-                error={request.fieldError('password')}
-                readOnly={saving}
-                reveal
-                required
-              />
-              <InputField
-                id="confirm-password"
-                name="confirmation"
-                label="确认新密码"
-                type="password"
-                placeholder="再次输入新密码"
-                autoComplete="new-password"
-                error={request.fieldError('confirmation')}
-                readOnly={saving}
-                required
-              />
-              <FormError message={request.formError} />
-              <Button
-                className={actionLayout}
-                size="lg"
-                type="submit"
-                disabled={!request.ready || request.pending !== null}
-              >
-                {saving ? '重置中…' : '重置密码'}
-              </Button>
-            </FieldGroup>
-          </form>
-        </>
-      )}
+  const returnLink = (
+    <FieldDescription className="text-center">
       <ReturnLink returnTo={returnTo} />
-    </>
+    </FieldDescription>
+  )
+  if (step === 'send') {
+    return (
+      <form
+        key={step}
+        method="post"
+        aria-labelledby="account-title"
+        noValidate
+        aria-busy={request.pending !== null}
+        onChange={() => {
+          request.clearError()
+          setAttemptedAddress('')
+        }}
+        onSubmit={send}
+      >
+        <FieldGroup>
+          <FormPageHeader id="account-title" title="找回密码">
+            输入注册邮箱，获取重置密码的验证码。
+          </FormPageHeader>
+          <EmailField
+            ref={emailInput}
+            id="forgot-email"
+            label="注册邮箱"
+            defaultValue={email}
+            readOnly={request.pending !== null}
+            onChange={event => cooldown.clear(normalizeAccountEmail(event.currentTarget.value))}
+            error={request.fieldError('email')}
+          />
+          <SubmitField
+            label={
+              request.pending === 'send'
+                ? '发送中…'
+                : cooldown.seconds > 0
+                  ? `${cooldown.seconds} 秒后重发`
+                  : '发送验证码'
+            }
+            pending={request.pending === 'send'}
+            disabled={!request.ready || cooldown.seconds > 0}
+            error={request.formError}
+          >
+            {canEnterCode && (
+              <Button variant="link" type="button" onClick={enterReceivedCode}>
+                已收到验证码
+              </Button>
+            )}
+            {returnLink}
+          </SubmitField>
+        </FieldGroup>
+      </form>
+    )
+  }
+
+  return (
+    <form
+      key={step}
+      ref={resetForm}
+      method="post"
+      aria-labelledby="account-title"
+      noValidate
+      aria-busy={request.pending !== null}
+      onChange={request.clearError}
+      onSubmit={reset}
+    >
+      <FieldGroup>
+        <FormPageHeader id="account-title" title="设置新密码">
+          {email}{' '}
+          <Button
+            variant="link"
+            size="sm"
+            className="px-0"
+            type="button"
+            disabled={request.pending !== null}
+            onClick={changeAddress}
+          >
+            更换邮箱
+          </Button>
+        </FormPageHeader>
+        <CodeField
+          ref={codeInput}
+          id="reset-code"
+          error={request.fieldError('code')}
+          readOnly={saving}
+          action={
+            <CodeButton
+              initialLabel="重新发送"
+              pending={request.pending}
+              ready={request.ready}
+              seconds={cooldown.seconds}
+              onClick={resend}
+            />
+          }
+        />
+        <InputField
+          id="new-password"
+          name="password"
+          label="新密码"
+          type="password"
+          placeholder="设置新密码"
+          autoComplete="new-password"
+          error={request.fieldError('password')}
+          readOnly={saving}
+          reveal
+          required
+        />
+        <InputField
+          id="confirm-password"
+          name="confirmation"
+          label="确认新密码"
+          type="password"
+          placeholder="再次输入新密码"
+          autoComplete="new-password"
+          error={request.fieldError('confirmation')}
+          readOnly={saving}
+          required
+        />
+        <SubmitField
+          label={saving ? '重置中…' : '重置密码'}
+          pending={saving}
+          disabled={!request.ready || request.pending === 'send'}
+          error={request.formError}
+        >
+          {returnLink}
+        </SubmitField>
+      </FieldGroup>
+    </form>
   )
 }
 
 function LoginForbidden() {
   return (
-    <Completion title="账号已禁用" description="如需恢复登录权限，请联系站点管理员。" link="返回登录" returnTo="" />
+    <Completion
+      icon={CircleAlert}
+      title="账号已禁用"
+      description="如需恢复登录权限，请联系站点管理员。"
+      link="返回登录"
+      returnTo=""
+    />
   )
 }
 
@@ -1050,21 +817,19 @@ const views = {
   login: Login,
   'login-forbidden': LoginForbidden,
   register: Register,
-  profile: Profile,
   'forgot-password': ForgotPassword,
 }
 
-export default function AccountPage({ input }: { input: AccountViewProps & { page: AccountPageView } }) {
-  const { page, returnTo, profile } = input
+export default function AccountPage({
+  input,
+}: {
+  input: AccountViewProps & { page: Exclude<AccountPageView, 'profile'> }
+}) {
+  const { page, returnTo } = input
   const View = views[page]
   return (
-    <main
-      className="user-center-page grid min-h-svh min-w-0 items-center justify-items-center bg-background text-sm leading-normal text-foreground antialiased scheme-light motion-reduce:[&_*]:transition-none"
-      data-ui-theme="site"
-    >
-      <section className="w-full max-w-[344px] min-w-0" aria-labelledby="account-title">
-        <View returnTo={returnTo} profile={profile} />
-      </section>
-    </main>
+    <FormPage>
+      <View returnTo={returnTo} />
+    </FormPage>
   )
 }

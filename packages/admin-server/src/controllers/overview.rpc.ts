@@ -18,6 +18,7 @@ export default definePublicHOMController(ctx => ({
     if (data.namespace !== adminNavigationService || data.path !== adminOverviewPath)
       return failure(404, '页面不存在。')
     if (data.method !== 'PUT') return failure(405, '请使用 PUT。')
+    if (data.headers.authorization !== undefined) return failure(401, '请使用网页登录。')
     if (!allowsSameOriginRequest(data.headers)) return failure(403, '请从站内提交更改。')
     const denied = await adminAccess(ctx.micro, data.headers.cookie, signal)
     if (denied) return failure(denied, denied === 401 ? '请重新登录。' : '需要管理员权限。')

@@ -2,7 +2,7 @@
 
 ARIA patterns, keyboard navigation, screen reader support, and accessible component usage.
 
-## Base UI in this project
+## Radix UI in this project
 
 Import controls from the public `@9z/ui-shared/*` subpaths. Preserve their accessible names, keyboard behavior and focus styles when composing them. Examples using `@/components/ui/*` illustrate standalone setups with different installed components.
 

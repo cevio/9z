@@ -49,6 +49,9 @@ test('publishes authorization pages and the logout API from their file types', a
     'start.rpc.js',
     'continue.rpc.js',
     ['rsc', 'render.rpc.js'].join(sep),
+    ['rsc', 'artifact', 'describe.rpc.js'].join(sep),
+    ['rsc', 'artifact', 'pull.rpc.js'].join(sep),
+    ['mcp', 'oauth.rpc.js'].join(sep),
     ['view', 'resolve.rpc.js'].join(sep),
     ['hom', 'request.rpc.js'].join(sep),
   ]) {

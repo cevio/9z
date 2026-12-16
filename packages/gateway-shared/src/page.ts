@@ -5,15 +5,15 @@ import type { RscRenderStream } from '@ainess/rsc'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import {
-  decodeGatewayRequest,
   decodeJson,
   encodeJson,
-  type GatewayRequest,
   namespaceSchema,
+  rpcFrames,
   type ViewRequest,
   viewRedirectSchema,
   viewTargetSchema,
 } from './protocol.js'
+import { decodeGatewayCall } from './rpc.js'
 
 const pageStreamSchema = z.strictObject({
   status: z.union([z.literal(200), z.number().int().min(400).max(599)]),
@@ -67,18 +67,6 @@ export function rpcFailureStatus(error: unknown): number | undefined {
   return 502
 }
 
-function decodePageCall(call: RpcCall): PageCall {
-  call.signal.throwIfAborted()
-  let data: GatewayRequest
-  try {
-    data = decodeGatewayRequest(call.data)
-  } catch (cause) {
-    throw new RpcError('INVALID_ARGUMENT', 'Invalid Gateway request', { cause })
-  }
-  if (data.kind !== 'view') throw new RpcError('NOT_FOUND', 'Unsupported Gateway request kind')
-  return { data, signal: call.signal }
-}
-
 const frameLimit = rpcPayloadLimit()
 
 type PreparedPage = { metadata: Uint8Array; stream?: RscRenderStream }
@@ -129,9 +117,7 @@ async function* streamPage({ metadata, stream }: PreparedPage, signal: AbortSign
     signal.throwIfAborted()
     yield metadata
     for await (const chunk of stream.flight) {
-      for (let offset = 0; offset < chunk.byteLength; offset += frameLimit) {
-        yield chunk.subarray(offset, offset + frameLimit)
-      }
+      yield* rpcFrames(chunk, frameLimit, signal)
     }
   } catch (error) {
     failed = true
@@ -181,7 +167,7 @@ export async function loadPageControllers(
     return prepareMethod({
       mode: RpcMode.ServerStream,
       async *handle(call: RpcCall) {
-        const decoded = decodePageCall(call)
+        const decoded = { data: decodeGatewayCall(call, 'view'), signal: call.signal }
         const prepared = await preparePage(
           decoded,
           async () => {

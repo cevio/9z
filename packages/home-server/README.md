@@ -5,10 +5,10 @@ Home 以 `home` 注册到 Ainess Registry。各服务通过 [@9z/home-shared](..
 ## 数据归属
 
 - PostgreSQL 表 `home_publications` 按发布服务的 `namespace` 保存最新修订号和条目。空快照保留修订号，旧发布不能覆盖新发布。同版本同内容重放成功。
-- PostgreSQL 表 `home_layouts` 保存首页的修订号、站点名称、正文区块和页脚。首个写入使用唯一主键，后续写入按读取时的修订号做条件更新。首次运行默认站名为「个人网站」，正文和页脚为空。
+- PostgreSQL 表 `home_layouts` 保存首页的修订号、站点名称、正文区块和页脚。正文按 [Home 布局协议](../home-shared/README.md) 保存单行区块、分栏比例和各栏内容，解析时保持分栏顺序。首个写入使用唯一主键，后续写入按读取时的修订号做条件更新。首次运行默认站名为「个人网站」，正文和页脚为空。
 - 站点链接由发布服务的路径生成。布局只保存 RSC 的服务名和条目 ID。服务撤回后首页隐藏对应区块，后台可以保留位置或移除。使用原 ID 重新发布时，保留的引用自动解析到当前构建。每个服务维护自己的 RSC 正文，Home 不保存 Flight。
 - 编辑器从 PostgreSQL 读取最新快照与布局。前台经 `@ainess/ioredis/cache` 读取已解析的页面数据。缓存按 PostgreSQL 地址、数据库和 schema 隔离。未命中时在同一个可重复读事务内读取两张表并回填，缓存有效期为 60 秒。发布、撤回和保存提交后立即刷新缓存。刷新失败会记录警告，数据库提交仍然有效，旧缓存到期后重新加载。Redis Cluster 建议使用主节点读以避免复制延迟。
-- Home 缺席时首页和总览所需的数据不可用。其他服务的独立页面仍由 Gateway 按公开清单转发。Redis 缓存丢失可从数据库恢复，Redis 连接故障仍可能影响前台读取。生产部署需备份 PostgreSQL。
+- Home 缺席时首页和编排页所需的数据不可用。其他服务的独立页面仍由 Gateway 按公开清单转发。Redis 缓存丢失可从数据库恢复，Redis 连接故障仍可能影响前台读取。生产部署需备份 PostgreSQL。
 
 ## 启动与部署
 
@@ -21,7 +21,7 @@ pnpm --filter @9z/home-server start
 
 启动入口和 `home-server` bin 共用 Commander，默认环境文件为 `~/.registry/.env`，可以用 `--env-file` 指定。通过 `REGISTRY_HOST`、`REGISTRY_PORT` 连接 Registry，Micro 使用系统分配的端口。程序化入口为 `createHomeApp(address).start()`，停机调用 `running.stop()`，由框架排空入口并释放客户端。
 
-部署时先准备数据库和 Redis，再启动 Home，并更新 Gateway、Admin 及其他发布方。原 Gateway 的导航 Redis 键不再读取，发布服务向 Home 重新发布快照。Admin 启动时自动发布「后台管理」。独立 RSC 资源仍按 [Gateway 发布流程](../gateway-server/README.md#rsc-发布) 部署。
+部署时先准备数据库和 Redis，再启动 Home，并更新 Gateway、Admin 及其他发布方。原 Gateway 的导航 Redis 键不再读取，发布服务向 Home 重新发布快照。Admin 启动时自动发布「后台」。独立 RSC 资源仍按 [Gateway 发布流程](../gateway-server/README.md#rsc-发布) 部署。
 
 ## 验证
 

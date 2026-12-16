@@ -1,4 +1,3 @@
-// Adapted from shadcn/ui Base Nova. See THIRD_PARTY_LICENSES.md.
 import { cn } from 'cn'
 import type { ComponentProps } from 'react'
 import { ButtonLink } from './button-link.js'
@@ -18,7 +17,7 @@ function PaginationContent({ className, ...props }: ComponentProps<'ul'>) {
   return (
     <ul
       data-slot="pagination-content"
-      className={cn('m-0 flex list-none items-center gap-0.5 p-0', className)}
+      className={cn('m-0 flex list-none items-center gap-1 p-0', className)}
       {...props}
     />
   )

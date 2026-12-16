@@ -1,3 +1,5 @@
+import { mcpSettings } from '@9z/mcp-shared/config'
+import { mountMCP } from './http/mcp.js'
 import { maxHeaderSize } from 'node:http'
 import { gatewayService } from '@9z/gateway-shared'
 import { configCenter } from '@ainess/config-center-client'
@@ -35,6 +37,8 @@ export function createGatewayApp(address: RpcAddress, options: { readonly views?
       use(http, { router: { maxParamLength: maxHeaderSize } }),
       use(preserveGatewayTarget),
       use(gatewaySettings),
+      use(mcpSettings(gatewayService)),
+      use(mountMCP()),
       use(gatewayIngress),
       use(gatewayWeb(options.views ?? [])),
       use(

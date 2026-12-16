@@ -13,7 +13,7 @@ A framework for building ui, components and design systems. Components are added
 
 ## Current Project Context
 
-In this repository, `packages/ui-shared/components.json` configures Base UI with `base-nova`. The examples below cover a wider catalog than this repository exports. Check `packages/ui-shared/package.json` and `packages/ui-shared/src/components/` for the installed API. Consumers import from `@9z/ui-shared/<component>`.
+In this repository, `packages/ui-shared/components.json` configures Radix UI with `new-york` (the `new-york-v4` registry for Tailwind v4). The examples below cover a wider catalog than this repository exports. Check `packages/ui-shared/package.json` and `packages/ui-shared/src/components/` for the installed API. Consumers import from `@9z/ui-shared/<component>`.
 
 Run project-specific CLI commands in `packages/ui-shared/`. Use `pnpm dlx shadcn@latest info --json` if you need resolved paths or additional configuration.
 
@@ -293,6 +293,6 @@ npx shadcn@latest view owner/repo/item
 - [rules/ui-sdk.md](./rules/ui-sdk.md) — UI SDK projects: installed docs, the `@layer ui-sdk` line, no providers, Select, Slider, Accordion, Checkbox, Calendar, toast, popups in place, data attributes, missing parts
 - [cli.md](./cli.md) — Commands, flags, presets, templates
 - [registry.md](./registry.md) — Authoring source registries, `include`, item definitions, dependencies, GitHub registry rules
-- [customization.md](./customization.md) — General theme and component examples for other setups. For this site, follow the [shared theme and Base UI examples](../ui-styling/SKILL.md#this-website).
+- [customization.md](./customization.md) — General theme and component examples for other setups. For this site, follow the [shared theme and Radix UI examples](../ui-styling/SKILL.md#this-website).
 - [design-system.md](./design-system.md): DESIGN.md (with or without a preset) to a themed app: style picking, token mapping, radius, fonts, type scale, control heights, showcase traps, verification
 - [design-system-page.md](./design-system-page.md): What goes on a design system page and how: foundations, component tiers, pinned state matrices, contrast pairs, edge cases, do/don't, recipes

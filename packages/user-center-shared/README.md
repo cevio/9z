@@ -15,3 +15,7 @@
 用户中心从同一份缓存读取完整资料，未命中时查询 PostgreSQL。无效的 RPC 请求返回 `INVALID_ARGUMENT`。调用方处理 Micro 传输错误。通过根 `pnpm test` 验证跳转和用户查询入口。
 
 `getUserAccount(micro, cookie, options?)` 接收浏览器请求的 Cookie 头，用户中心经授权中心核实会话后读取账号。调用可经 `options.signal` 取消。授权中心不可用或超时分别返回 `UNAVAILABLE` 或 `DEADLINE_EXCEEDED`。
+
+## MCP OAuth
+
+`./scopes` 提供目录、当前权限查询和提交协议。`getUserScopes(micro, userId, candidates?, options?)` 通过 `micro.stream` 读取 `users.permissions` 的分帧响应，返回当前目录数组或 `null`。`getConsentAccount` 用相同输入调用 `users.consent`，从已验证的用户 ID 取得 `{ email, groups }` 或 `null`，供授权页使用。服务端调用透传取消信号。根入口只提供浏览器可用的地址，目录核实和用户绑定由 User Center 管理。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。

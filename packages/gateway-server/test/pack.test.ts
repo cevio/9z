@@ -48,9 +48,11 @@ test('Gateway tarball contains only its published RSC home build', async t => {
   const tarball = join(output, 'gateway.tgz')
   execFileSync('pnpm', ['pack', '--out', tarball], { cwd: packageRoot, timeout: 15_000 })
   const files = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).trim().split('\n')
-  const { dependencies, optionalDependencies, peerDependencies } = JSON.parse(
+  const { exports, dependencies, optionalDependencies, peerDependencies } = JSON.parse(
     execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }),
   )
+  const workspace = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
+  assert.deepEqual(exports, { '.': workspace.exports['.'] })
   const runtimeDependencies = Object.keys({ ...dependencies, ...optionalDependencies, ...peerDependencies })
   assert.deepEqual(
     runtimeDependencies.filter(name => /^@9z\/(?:admin|auth-center|user-center)-/u.test(name)),

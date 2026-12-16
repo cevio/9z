@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http'
 import { MIMEType } from 'node:util'
 import type { FieldValues } from '@9z/gateway-shared'
 
@@ -14,11 +15,19 @@ const connectionHeaders = [
   'content-length',
 ]
 
+function connectionOptions(values: string[] = []) {
+  return values.flatMap(value => value.split(',').map(name => name.trim().toLowerCase()))
+}
+
+export function ambiguousAuthorization({ authorization, connection }: IncomingMessage['headersDistinct']) {
+  return (
+    authorization !== undefined &&
+    (authorization.length !== 1 || connectionOptions(connection).includes('authorization'))
+  )
+}
+
 function filterHeaders(headers: FieldValues): FieldValues {
-  const blocked = new Set(connectionHeaders)
-  for (const value of headers.connection ?? []) {
-    for (const name of value.split(',')) blocked.add(name.trim().toLowerCase())
-  }
+  const blocked = new Set([...connectionHeaders, ...connectionOptions(headers.connection)])
   for (const name of Object.keys(headers)) {
     if (blocked.has(name)) delete headers[name]
   }

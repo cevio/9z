@@ -8,7 +8,7 @@ import { controlOverviewTitle } from './control-shell.service.js'
 const snapshot: FrontNavigation = {
   namespace: adminNavigationService,
   // All Admin replicas publish the same revision and content.
-  revision: 1,
+  revision: 2,
   entries: [{ id: 'control', title: controlOverviewTitle, path: adminOverviewPath }],
 }
 

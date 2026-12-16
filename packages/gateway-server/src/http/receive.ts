@@ -11,7 +11,7 @@ import {
 } from '@9z/gateway-shared'
 import { gatewayIngressPrefix } from '@9z/gateway-shared/paths'
 import { parseJsonBody } from './body.js'
-import { copyResponseHeaders } from './headers.js'
+import { ambiguousAuthorization, copyResponseHeaders } from './headers.js'
 import { GatewayHttpError, rpcHttpError } from './http-error.js'
 import type {} from './ingress.js'
 import { checkRequestSize, requestMetadata } from './request-rpc.js'
@@ -37,7 +37,7 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
 
     const requestId = randomUUID()
     const signal = getHttpRequestSignal()
-    let discard: (() => Promise<void>) | undefined
+    let upload: Awaited<ReturnType<typeof ctx.gatewayIngress.stage>> | undefined
     http.set('x-request-id', requestId)
     try {
       const route = splitServiceRoute(requestTarget.slice(gatewayIngressPrefix.length), http.params.namespace)
@@ -45,22 +45,22 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
       if (!operation) throw new GatewayHttpError(404, 'No matching service route')
       const forward = await findPublicHOMRpc(ctx.micro, { namespace: route.namespace, operation }, { signal })
       if (!forward) throw new GatewayHttpError(404, 'No matching service route')
+      if (ambiguousAuthorization(http.req.headersDistinct))
+        throw new GatewayHttpError(400, 'Ambiguous Authorization header')
       const metadata = requestMetadata(route, http, requestId)
       let data: HomRequestInput
       const contentType = http.req.headers['content-type'] ?? ''
       const mediaType = contentType.split(';', 1)[0].trim().toLowerCase()
       if (mediaType === 'multipart/form-data') {
-        const upload = await ctx.gatewayIngress.stage(http.req, contentType, signal)
-        discard = upload.discard
+        upload = await ctx.gatewayIngress.stage(http.req, contentType, signal)
         data = { ...metadata, upload: upload.content }
       } else {
         data = { ...metadata, body: await parseJsonBody(http.req, mediaType, ctx.gatewayIngress.maxJsonBytes, signal) }
       }
       const payload = encodeRequest(operation, data)
       signal?.throwIfAborted()
-      // Once forwarded, the receiver can still be reading when the HTTP caller cancels.
-      discard = undefined
-      const response = await forward(payload, decodeHomResponse)
+      if (upload?.input && !forward.acceptsUpload) throw new GatewayHttpError(400, 'Target does not accept files')
+      const response = await forward(payload, decodeHomResponse, upload?.input)
       signal?.throwIfAborted()
       const hasJsonBody = response.body !== undefined
       const headers = copyResponseHeaders(response.headers, hasJsonBody)
@@ -81,7 +81,7 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
       http.status = failure.status
       http.body = { error: failure.message, requestId }
     } finally {
-      await discard?.().catch(error => ctx.logger.error(error))
+      await upload?.discard?.().catch(error => ctx.logger.error(error))
     }
   }
 }

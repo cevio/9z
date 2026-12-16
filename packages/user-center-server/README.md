@@ -1,13 +1,13 @@
 # 用户中心
 
-`@9z/user-center-server` 以 `user-center` 登记到 Registry，经 Gateway 提供登录、注册、完善和修改个人资料及找回密码。账号页面复用同一套界面组件。
+`@9z/user-center-server` 以 `user-center` 登记到 Registry，经 Gateway 提供登录、注册、个人资料编辑及找回密码。账号页面复用同一套界面组件。
 
 | 页面 | 路径 |
 | --- | --- |
 | 登录 | `/user-center/login` |
 | 账号已禁用 | `/user-center/login-forbidden` |
 | 注册 | `/user-center/register` |
-| 完善或修改个人信息 | `/user-center/profile` |
+| 个人信息（需登录） | `/user-center/profile` |
 | 找回密码 | `/user-center/forgot-password` |
 
 页面和表单入口都放在 `src/controllers/`。以登录为例，`GET /user-center/login` 对应 `login.rsc.ts`，通过内部方法 `view.login` 由用户中心直接返回 RSC 流。`POST /-/user-center/login` 调用 `login.rpc.ts` 对应的 API 方法 `login`。表单操作成功返回 `{ "ok": true }` 及操作结果，业务失败包含 `error` 和适用时的 `field` 或 `code`。
@@ -20,15 +20,17 @@ Web 登录入口为 `/auth-center/start?scene=web`，可携带站内目标 `retu
 
 登录页使用授权入口提供的 `loginChallenge` 提交邮箱和密码。直接打开未带挑战的登录页时，仍以 `{ "scene": "web", "params": { "returnTo": "/..." } }` 发起原有授权检查。密码错误时可继续当前请求。请求失效时返回 `409` 和 `login_expired`，重试会带着目标地址回到授权入口。完成授权后，浏览器按 `redirectTo` 前往续接页。默认目标为首页。 [授权中心](../auth-center-server/README.md)
 
-密码正确时，User Center 在提交身份或发放资料补全凭证前检查 `forbidden`。已禁用账号的登录请求返回 HTTP 403 和 `ACCOUNT_FORBIDDEN`，浏览器进入返回 HTTP 403 的「账号已禁用」页面。密码错误继续使用原有错误。
+密码正确时，User Center 在提交身份前检查 `forbidden`。已禁用账号的登录请求返回 HTTP 403 和 `ACCOUNT_FORBIDDEN`，浏览器进入返回 HTTP 403 的「账号已禁用」页面。密码错误继续使用原有错误。
 
-注册或登录时如果昵称尚未填写，用户中心会签发 15 分钟的资料补全凭证，通过只发往资料接口的 HttpOnly Cookie 交付。页面把响应 ETag 保存在 URL 片段，提交时通过 If-Match 绑定表单和凭证。注册后的资料补全完成后显示登录入口。登录后的资料补全还会提交原 `loginChallenge`，保存成功后进入授权中心的续接页。Web 会话由独立运行的授权中心管理。
+注册页通过 `POST /-/user-center/register` 发送验证码和创建账号。发码只提交 `email`。注册提交 `nick_name`、`email`、`password` 和 `code`，昵称去除首尾空白后必须为 1 至 80 个字符。验证码通过后，昵称随账号一起写入。成功返回 `{ "ok": true }`，原页显示登录入口并保留站内目标。
 
-直接打开 `/user-center/profile` 时，已登录用户可修改自己的昵称、头像地址、简介和个人网站地址。页面以现有资料为初始值，选填项留空会清除对应的值。浏览器提交同一资料接口，服务从已验证的会话确定保存目标，并用 `expectedUserId` 校验表单仍属于当前账号。带资料补全凭证的访问沿用原流程。未登录且没有补全片段时，浏览器进入授权中心，登录后续接资料页。
+`/user-center/profile` 是独立的个人信息页，所有已登录用户均可使用。未登录时服务端重定向到授权中心，登录后续接该页。用户中心通过 `resolveHome` 读取站名和已发布链接，与首页共用 `SitePageHeader` 和 `AccountMenu`。页面从当前会话读取邮箱，只允许修改昵称、头像地址、个人简介和个人网站。头像为空或加载失败时显示默认用户图标。
 
-Web 会话和资料补全凭证使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本地 HTTP 的处理取决于浏览器。
+`POST /-/user-center/profile` 只接受站内会话修改本人的资料。提交 `expectedUserId`、必填的 `nick_name` 及选填的 `avatar_url`、`bio` 和 `website_url`。选填内容留空会清除对应的值。编辑目标以已验证的会话为准，切换账号后提交旧表单返回 HTTP 409。
 
-资料已保存但授权服务暂时无法续接时，页面显示保存成功，并引导用户重新登录。密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。
+Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本地 HTTP 的处理取决于浏览器。
+
+密码重置在提交新密码前撤销旧会话。撤销失败时数据库回滚，可用同一份有效验证码重试。
 
 ## 微服务查询
 
@@ -42,13 +44,13 @@ Web 会话和资料补全凭证使用 Secure Cookie。浏览器在 HTTPS 下接�
 
 ## 后台用户列表
 
-User Center 在 Micro 就绪后向 Admin 发布「用户 → 用户列表」，一级「用户」分组使用 `users` 图标。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。页面按每页 20 条展示用户身份、角色、账号状态和注册时间。「用户」列左侧显示头像，右侧依次显示昵称和邮箱。头像缺失或加载失败时显示默认用户图标。
+User Center 在 Micro 就绪后向 Admin 发布一级「用户」链接，使用 `users` 图标，直接打开用户列表。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。页面按注册时间倒序展示用户名片，每页 20 人。名片显示头像、昵称、邮箱、角色、账号状态和注册时间，当前账号标记为「我」。名片和账号管理弹窗中的头像缺失或加载失败时，统一显示默认用户图标。
 
 User Center Controller 校验后台入口地址和当前 Web 会话，将验证后的身份交给 Model。Model 在查询用户数据前校验当前 `is_admin`。页面在构建时复用 `@9z/admin-server/layout`，由 User Center 返回自己的 Flight。未登录时跳转授权中心，已登录的普通用户收到 403。
 
 用户列表通过 `PATCH /-/user-center/users/forbidden` 提交 `{ "userId": "目标账号的 UUID", "forbidden": true }`，恢复时提交 `false`。接口从当前 Web 会话取得操作者，Model 校验当前管理员权限并拒绝管理员禁用自己。禁用时由 Auth Center 撤销目标账号的现有会话和登录证明。撤销失败会回滚状态变更，恢复后用户须重新登录。
 
-用户列表的「禁用账号」开关打开时表示禁用。切换时界面立即更新，提交失败会恢复原状态并在该行显示错误。
+点击名片右上角的「管理账号」按钮打开弹窗，按需读取该用户的权限，可以重新读取或保存权限。管理其他账号时可选择「禁用账号」或「恢复账号」，确认后名片和弹窗立即同步状态，提交失败时恢复原状态并显示错误。
 
 ## 配置
 
@@ -91,8 +93,12 @@ smtp:
 
 ## 构建和验证
 
-登录、注册、补全资料和找回密码共用 `@9z/ui-shared` 的 shadcn/ui 表单、操作和反馈组件。构建在发布 RSC 前编译 Tailwind，扫描用户中心视图和共享组件。样式随账号页面的客户端模块发布。启动时 `userCenterView` 加载一次发布的 RSC 构建，分别绑定账号页 `account` 和后台用户列表 `admin-users`。
+登录、注册、个人信息和找回密码共用 `@9z/ui-shared` 的 shadcn/ui 表单、操作和反馈组件。构建在发布 RSC 前编译 Tailwind，扫描用户中心视图和共享组件。样式随账号页面的客户端模块发布。启动时 `userCenterView` 加载一次发布的 RSC 构建，分别绑定账号页 `account` 和后台用户列表 `admin-users`。
 
-从工作区根目录执行 `pnpm build` 后，使用各服务自己的 `dist/rsc-publication.json` 按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 发布产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
+从工作区根目录执行 `pnpm build` 后，各服务通过自己的 `dist/rsc-publication.json` 加载包内构建并按 [Gateway RSC 发布流程](../gateway-server/README.md#rsc-发布) 提供产物。启动 Registry 和配置中心后，分别运行 `pnpm --filter @9z/auth-center-server start`、`pnpm --filter @9z/user-center-server start` 和 `pnpm --filter @9z/gateway-server start`。各服务沿用 `~/.registry/.env` 或显式传入 `--env-file`。用户中心退出时停止 Micro，释放 SMTP transport、数据库和 Redis 连接。
 
-`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Home、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。本机安装 Google Chrome 时，还会验证注册请求未完成时后退到登录页的行为。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+`pnpm test` 执行仓库检查。设置 `USER_CENTER_PG_TEST_URL` 时，用户中心集成测试使用临时 PostgreSQL schema，启动 Gateway、Home、Admin、Registry、配置中心、Redis 和测试 SMTP，验证账户链路、资料缓存、数据源切换、后台导航发布和用户列表授权。本机安装 Google Chrome 时，还会验证注册期间后退、必填昵称、登录返回个人信息、编辑保存和窄屏导航。可通过 `USER_CENTER_TEST_REDIS_NODES` 提供 Redis Cluster 启动节点 JSON 数组，测试默认使用临时单节点 Redis。
+
+## MCP OAuth
+
+在用户列表维护权限绑定。`users/scopes` 接受管理员 Web 会话的 GET 和 PATCH，PATCH 只返回事务提交的 `{ version, scopes }`，页面另行 GET 刷新目录。目录查询在账号锁外执行，写入时复核管理员和版本。`users.permissions`、`users.consent` 与 `scopes.publish` 仅供内部调用。`users.permissions` 和 `users.scopes` 的聚合响应走 ServerStream，客户端分别用共享权限客户端和 Gateway 的公开清单读取。账号绑定由 PostgreSQL 管理，Registry 反向读取服务目录，Redis 保留最高修订。服务离线暂停有效权限，不能删除绑定。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。

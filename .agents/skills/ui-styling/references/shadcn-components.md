@@ -1,6 +1,6 @@
 # shadcn/ui Component Reference
 
-Use [the shared UI package](../../../../packages/ui-shared/AGENTS.md) and its public `@9z/ui-shared/*` exports for this website. For missing controls, follow the [registry workflow](../../shadcn/SKILL.md#workflow-for-registry-changes). Examples using `@/components/ui/*` are for standalone projects with those local components. Radix examples use `asChild`, while this project uses Base UI `render`.
+Use [the shared UI package](../../../../packages/ui-shared/AGENTS.md) and its public `@9z/ui-shared/*` exports for this website. For missing controls, follow the [registry workflow](../../shadcn/SKILL.md#workflow-for-registry-changes). Examples using `@/components/ui/*` are for standalone projects with those local components. Compose Radix triggers with `asChild` in this project.
 
 ## Form & Input Components
 
@@ -331,20 +331,18 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@9z/ui-shared/alert-dialog'
 import { Button } from '@9z/ui-shared/button'
-import { useRef } from 'react'
 
 export function LogoutDialog({ onConfirm }: { onConfirm: () => void }) {
-  const cancel = useRef<HTMLButtonElement>(null)
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="outline" />}>退出登录</AlertDialogTrigger>
-      <AlertDialogContent data-ui-theme="site" initialFocus={cancel}>
+      <AlertDialogTrigger asChild><Button variant="outline">退出登录</Button></AlertDialogTrigger>
+      <AlertDialogContent data-ui-theme="site">
         <AlertDialogHeader>
           <AlertDialogTitle>退出登录？</AlertDialogTitle>
           <AlertDialogDescription>退出后需要重新登录才能访问账户。</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel ref={cancel}>取消</AlertDialogCancel>
+          <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm}>退出登录</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

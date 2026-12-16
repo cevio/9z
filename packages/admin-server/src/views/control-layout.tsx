@@ -47,19 +47,19 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@9z/ui-shared/sidebar'
+import { SiteIcon } from '@9z/ui-shared/site-icon'
 import { userCenterPagePath } from '@9z/user-center-shared'
 import type { UserAccount } from '@9z/user-center-shared/users'
 import BadgeCheck from 'lucide-react/icons/badge-check'
 import ChevronsUpDown from 'lucide-react/icons/chevrons-up-down'
 import LogOut from 'lucide-react/icons/log-out'
-import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
 import UserRound from 'lucide-react/icons/user-round'
 import { type ComponentProps, type ReactNode, useRef, useState } from 'react'
 import './control-navigation.css'
-import ControlNavigation from './control-navigation.js'
+import ControlNavigation, { overviewLabel } from './control-navigation.js'
 import type { NavigationEntry } from './navigation-links.js'
 
-const openMenu = 'data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground'
+const openMenu = 'data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
 const profilePath = userCenterPagePath('profile')
 const logoutQuery = new URLSearchParams({ scene: AuthorizationScene.Web })
 const logoutPath = `${gatewayHomPath(authCenter, authLogoutOperation)}?${logoutQuery}`
@@ -69,7 +69,7 @@ interface ControlLayoutProps {
   account: UserAccount
   navigation: NavigationEntry[]
   activePath: string
-  title: string
+  title?: string
   children?: ReactNode
 }
 
@@ -79,18 +79,20 @@ function SiteMenu({ overview }: { overview: string }) {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className={openMenu} />} aria-label="个人网站">
-            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <PanelsTopLeft className="size-4" aria-hidden="true" />
-            </div>
-            <div className="grid flex-1 text-left text-sm leading-tight">
-              <span className="truncate font-medium">个人网站</span>
-              <span className="truncate text-xs">控制台</span>
-            </div>
-            <ChevronsUpDown className="ml-auto" aria-hidden="true" />
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" className={openMenu} aria-label="个人网站">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <SiteIcon className="size-4" aria-hidden="true" />
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <span className="truncate font-medium">个人网站</span>
+                <span className="truncate text-xs">控制台</span>
+              </div>
+              <ChevronsUpDown className="ml-auto" aria-hidden="true" />
+            </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-(--anchor-width) min-w-56 rounded-lg"
+            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
             align="start"
             side={isMobile ? 'bottom' : 'right'}
             sideOffset={4}
@@ -98,11 +100,13 @@ function SiteMenu({ overview }: { overview: string }) {
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="text-xs text-muted-foreground">站点</DropdownMenuLabel>
-              <DropdownMenuItem className="gap-2 p-2" render={<a href={overview} />}>
-                <div className="flex size-6 items-center justify-center rounded-md border border-solid border-border">
-                  <PanelsTopLeft className="size-3.5 shrink-0" aria-hidden="true" />
-                </div>
-                个人网站
+              <DropdownMenuItem asChild className="gap-2 p-2">
+                <a href={overview}>
+                  <div className="flex size-6 items-center justify-center rounded-md border border-solid border-border">
+                    <SiteIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                  </div>
+                  个人网站
+                </a>
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
@@ -116,7 +120,7 @@ function AccountIdentity({ email, nick_name, avatar_url }: UserAccount) {
   const name = nick_name ?? email.split('@', 1)[0]
   return (
     <>
-      <Avatar className="overflow-hidden rounded-lg after:rounded-lg">
+      <Avatar className="rounded-lg">
         {avatar_url && <AvatarImage className="rounded-lg" src={avatar_url} alt="" />}
         <AvatarFallback className="rounded-lg" aria-hidden="true">
           <UserRound className="size-4" />
@@ -133,7 +137,6 @@ function AccountIdentity({ email, nick_name, avatar_url }: UserAccount) {
 function AccountMenu({ account }: { account: UserAccount }) {
   const { isMobile } = useSidebar()
   const accountTrigger = useRef<HTMLButtonElement>(null)
-  const cancelButton = useRef<HTMLButtonElement>(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'failed'>('idle')
   const loggingOut = logoutState === 'pending'
@@ -162,21 +165,21 @@ function AccountMenu({ account }: { account: UserAccount }) {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger
-            ref={accountTrigger}
-            render={<SidebarMenuButton size="lg" className={openMenu} />}
-            aria-label="账户菜单"
-          >
-            <AccountIdentity {...account} />
-            <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton ref={accountTrigger} size="lg" className={openMenu} aria-label="账户菜单">
+              <AccountIdentity {...account} />
+              <ChevronsUpDown className="ml-auto size-4" aria-hidden="true" />
+            </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-(--anchor-width) min-w-56 rounded-lg"
+            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
             side={isMobile ? 'bottom' : 'right'}
             align="end"
             sideOffset={4}
             data-ui-theme="control"
-            finalFocus={confirmLogout ? false : undefined}
+            onCloseAutoFocus={event => {
+              if (confirmLogout) event.preventDefault()
+            }}
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="p-0 font-normal">
@@ -187,14 +190,16 @@ function AccountMenu({ account }: { account: UserAccount }) {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem render={<a href={profilePath} />}>
-                <BadgeCheck aria-hidden="true" />
-                修改个人信息
+              <DropdownMenuItem asChild>
+                <a href={profilePath}>
+                  <BadgeCheck aria-hidden="true" />
+                  修改个人信息
+                </a>
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem aria-haspopup="dialog" onClick={openConfirmation}>
+              <DropdownMenuItem aria-haspopup="dialog" onSelect={openConfirmation}>
                 <LogOut aria-hidden="true" />
                 退出登录
               </DropdownMenuItem>
@@ -203,15 +208,16 @@ function AccountMenu({ account }: { account: UserAccount }) {
         </DropdownMenu>
         <AlertDialog
           open={confirmLogout}
-          onOpenChange={(open, event) => {
-            if (loggingOut) event.cancel()
-            else setConfirmLogout(open)
+          onOpenChange={open => {
+            if (!loggingOut) setConfirmLogout(open)
           }}
         >
           <AlertDialogContent
             data-ui-theme="control"
-            initialFocus={cancelButton}
-            finalFocus={accountTrigger}
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              accountTrigger.current?.focus()
+            }}
             aria-busy={loggingOut}
           >
             <AlertDialogHeader>
@@ -224,10 +230,14 @@ function AccountMenu({ account }: { account: UserAccount }) {
               </Alert>
             )}
             <AlertDialogFooter className="border-border [--ring:var(--primary)]">
-              <AlertDialogCancel ref={cancelButton} disabled={loggingOut}>
-                取消
-              </AlertDialogCancel>
-              <AlertDialogAction disabled={loggingOut} focusableWhenDisabled onClick={logout}>
+              <AlertDialogCancel disabled={loggingOut}>取消</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={loggingOut}
+                onClick={event => {
+                  event.preventDefault()
+                  void logout()
+                }}
+              >
                 {loggingOut ? '正在退出…' : '确认退出'}
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -271,7 +281,7 @@ export function ControlLayout({ overview, account, navigation, activePath, title
   const activeLink = activeGroup ? activeGroup.children.find(link => matchesPath(link.href)) : activeEntry
 
   return (
-    <SidebarProvider data-site-layout="control" data-ui-theme="control" className="font-sans text-sm text-foreground">
+    <SidebarProvider data-site-layout="control" data-ui-theme="control" className="font-sans text-foreground">
       <AppSidebar
         overview={overview}
         account={account}
@@ -299,7 +309,7 @@ export function ControlLayout({ overview, account, navigation, activePath, title
                   </>
                 )}
                 <BreadcrumbItem>
-                  <BreadcrumbPage id="control-page">{title}</BreadcrumbPage>
+                  <BreadcrumbPage id="control-page">{title ?? overviewLabel}</BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>

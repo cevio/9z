@@ -1,6 +1,5 @@
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import { flowCookieName } from '../adapters/web-authorization-adapter.js'
-import { expiredLogin } from '../protocol/authorization-error.js'
 import { type WebAuthorizationInput, webAuthorizationInputs, webAuthorizationRequest } from '@9z/auth-center-shared'
 import type {} from '../services/auth-center.service.js'
 
@@ -53,18 +52,8 @@ const model = defineModel('webAuthorization', {
   inspect: defineModelOperation({
     schema: webAuthorizationInputs.inspect,
     inject: ['authCenter'],
-    async execute({ challenge, cookie, requireVerified }, _call, { authCenter }) {
-      const flow = await authCenter.readWebLogin(challenge, requestHeaders(cookie))
-      if (requireVerified && !flow.identity) throw expiredLogin()
-      return { userId: flow.identity?.userId ?? null }
-    },
-  }),
-  hold: defineModelOperation({
-    schema: webAuthorizationInputs.hold,
-    inject: ['authCenter'],
-    async execute({ flow: { challenge, cookie }, identity }, _call, { authCenter }) {
-      const flow = await authCenter.readWebLogin(challenge, requestHeaders(cookie))
-      await authCenter.holdWebLogin(flow, identity)
+    async execute({ challenge, cookie }, _call, { authCenter }) {
+      await authCenter.readWebLogin(challenge, requestHeaders(cookie))
       return null
     },
   }),
@@ -72,9 +61,7 @@ const model = defineModel('webAuthorization', {
     schema: webAuthorizationInputs.apply,
     inject: ['authCenter'],
     async execute({ flow: { challenge, cookie }, identity }, _call, { authCenter }) {
-      const headers = requestHeaders(cookie)
-      if (!identity) return authCenter.completeVerifiedWebLogin(challenge, headers)
-      const flow = await authCenter.readWebLogin(challenge, headers)
+      const flow = await authCenter.readWebLogin(challenge, requestHeaders(cookie))
       return authCenter.completeWebLogin(flow, identity)
     },
   }),

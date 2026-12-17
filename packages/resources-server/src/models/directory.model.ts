@@ -1,12 +1,31 @@
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type { EntityManager } from 'typeorm'
-import type { z } from 'zod'
-import { ProjectEntity } from '../entities/directory.js'
-import { publicProjectInputSchema, publicCategoryInputSchema, ownedIdInputSchema } from '../protocol/schema.js'
+import { z } from 'zod'
+import { homeSettings, homeLimit } from '../protocol/configs.js'
+import { ProjectEntity, type ResourceRow } from '../entities/directory.js'
+import {
+  projectIdInputSchema,
+  publicProjectInputSchema,
+  publicCategoryInputSchema,
+  ownedIdInputSchema,
+} from '../protocol/schema.js'
 import type { PublicEntry } from '../protocol/views.js'
-import { categoryView, projectView, resourceView } from './projections.js'
-import { publicProject, publicCategories, resourceQuery } from './public-queries.js'
+import { categoryView, projectView, resourceView, resourceOrder } from './projections.js'
+import { publicProject, publicCategories, resourceQuery, homeEntries } from './public-queries.js'
 import { required } from './errors.js'
+
+function snapshot<T>(
+  manager: EntityManager,
+  signal: AbortSignal | undefined,
+  query: (db: EntityManager) => Promise<T>,
+) {
+  signal?.throwIfAborted()
+  return manager.transaction('REPEATABLE READ', async db => {
+    const result = await query(db)
+    signal?.throwIfAborted()
+    return result
+  })
+}
 
 function read<S extends z.ZodType, T>(
   schema: S,
@@ -16,15 +35,25 @@ function read<S extends z.ZodType, T>(
     schema,
     inject: ['typeorm'],
     execute(input, { signal }, { typeorm }) {
-      signal?.throwIfAborted()
-      return typeorm.transaction('REPEATABLE READ', async db => {
-        const result = await query(db, input as z.output<S>, signal)
-        signal?.throwIfAborted()
-        return result
-      })
+      return snapshot(typeorm.manager, signal, db => query(db, input as z.output<S>, signal))
     },
   })
 }
+function publicEntry(row: ResourceRow): PublicEntry {
+  const { id, categoryId, title, description, badge, coverUrl, links } = resourceView(row)
+  const { url, label } = links[0]
+  return {
+    id,
+    categoryId,
+    title,
+    description,
+    badge,
+    coverUrl,
+    linkCount: links.length,
+    ...(links.length === 1 && { direct: { url, label } }),
+  }
+}
+
 async function section(
   db: EntityManager,
   category: ReturnType<typeof categoryView>,
@@ -37,20 +66,7 @@ async function section(
     .offset(offset)
     .limit(limit)
     .getManyAndCount()
-  const items = rows.map((row): PublicEntry => {
-    const { id, categoryId, title, description, badge, coverUrl, links } = resourceView(row)
-    const { url, label } = links[0]
-    return {
-      id,
-      categoryId,
-      title,
-      description,
-      badge,
-      coverUrl,
-      linkCount: links.length,
-      ...(links.length === 1 && { direct: { url, label } }),
-    }
-  })
+  const items = rows.map(publicEntry)
   return { category, items, total }
 }
 async function directory(db: EntityManager, slug: string) {
@@ -59,6 +75,30 @@ async function directory(db: EntityManager, slug: string) {
   return { project, categories }
 }
 const model = defineModel('resourceDirectory', {
+  homeGroups: read(z.strictObject({}), db =>
+    db.find(ProjectEntity, { select: { id: true, name: true }, where: { enabled: true }, order: resourceOrder }),
+  ),
+  home: defineModelOperation({
+    schema: projectIdInputSchema,
+    inject: ['typeorm', 'businessConfigs'],
+    execute({ id }, { signal }, { typeorm, businessConfigs }) {
+      return snapshot(typeorm.manager, signal, async db => {
+        const row = await db.findOneBy(ProjectEntity, { id, enabled: true })
+        if (!row) return null
+        const project = projectView(row)
+        const settings = businessConfigs.read(homeSettings)
+        const limit = homeLimit(settings.limit, project.previewLimit)
+        const categories = await publicCategories(db, id)
+        signal?.throwIfAborted()
+        const entries = await homeEntries(db, id, limit, settings.order === '最新添加')
+        const sections = categories.flatMap(category => {
+          const items = entries.filter(entry => entry.categoryId === category.id).map(publicEntry)
+          return items.length ? [{ category: categoryView(category), items }] : []
+        })
+        return { project, sections }
+      })
+    },
+  }),
   project: read(publicProjectInputSchema, async (db, input, signal) => {
     const { project, categories } = await directory(db, input.project)
     const sections = []

@@ -31,7 +31,7 @@ await registerFrontNavigation(ctx.micro, {
 }, { signal })
 ```
 
-一项可以同时含有 `path` 和 `rsc`。路径相对服务命名空间，导航链接按 `order` 升序显示。RSC 目标包含 `moduleId`、`buildId` 和 `entryId`。发布服务提供对应的 `rsc.render`，负责区块的内容和可见性。发布只让区块进入可选目录，管理员在「编排」页选择并保存后才展示。升级构建时沿用稳定的条目 ID。只有目标属于该服务且引用唯一的区块可供编排。
+一项可以同时含有 `path` 和 `rsc`。路径相对服务命名空间，导航链接按 `order` 升序显示。RSC 目标包含 `moduleId`、`buildId` 和 `entryId`。发布服务提供对应的 `rsc.render`，负责区块的内容和可见性。多个区块可共用同一构建入口。发布只让区块进入可选目录，管理员在「编排」页选择并保存后才展示。升级构建时沿用稳定的条目 ID。只有目标属于该服务且引用唯一的区块可供编排。
 
 ## 读写契约
 
@@ -48,7 +48,7 @@ await registerFrontNavigation(ctx.micro, {
 
 `@9z/home-shared/site` 导出 `home.site` 定义、默认值与公开校验契约。首页、编排、博客和资源目录通过 `@9z/home-shared/site-footer` 复用版权、备案、联系方式和附加链接。`SiteFooter` 和 `SiteContact` 可通过 `icons` 传入 `mail`、`external` 图标组件，省略时保留默认图标。返回顶部链接由页面通过 `backToTop` 提供。
 
-布局保存只接受 `revision` 与 `blocks`。标题和段落分别用 `heading` 和 `paragraph`，文案由 `text` 提供。图片使用 `image`、`src` 和 `alt`，链接使用 `link`、`href` 和 `text`。地址允许单斜线开头的站内路径及 HTTP(S) 地址。服务区块只允许 `{ kind: 'rsc', namespace, id }`，同一引用只可出现一次。前台解析结果将引用替换为来源服务名与当前 `target`，不传管理员输入给服务区块。
+布局保存只接受 `revision` 与 `blocks`。标题和段落分别用 `heading` 和 `paragraph`，文案由 `text` 提供。图片使用 `image`、`src` 和 `alt`，链接使用 `link`、`href` 和 `text`。地址允许单斜线开头的站内路径及 HTTP(S) 地址。服务区块只允许 `{ kind: 'rsc', namespace, id }`，同一引用只可出现一次。前台解析结果保留引用并追加当前 `target`。Gateway 调用 `rsc.render` 时仅将已发布的 `{ id }` 作为 `input`，不传账号凭证和编排表单。Home、Gateway 和区块发布方需要配套升级。
 
 正文可以包含 `{ kind: 'columns', columns: [{ width, blocks }, ...] }`，每行 2～4 栏。每个 `width` 是正数百分比，各栏合计 100%，允许浮点舍入误差。栏内的 `blocks` 只允许标题、段落、图片和链接，可以留空。服务区块始终单独占一行。保存和解析首页共用 `homeLocalBlockSchema`，已有单行区块保持原样。
 
@@ -62,22 +62,40 @@ await registerFrontNavigation(ctx.micro, {
 
 首页与编排通过 `home-content`、`site-intro`、`home-list` 和 `site-footer` 复用组件。首页和博客用 `site-metadata` 输出公开页面元数据。内容详情优先使用自己的标题和摘要。`@9z/home-shared/site-brand` 的 `siteBrand` 插件经 `subscribeConfigs` 订阅 `home.site` 的 `name` 和 `titleSeparator`。页面读取 `ctx.siteBrand.current`。首次快照前使用站点默认值，重新连接时保留上次的值，应用停止时取消订阅。
 
+## 服务区块的发布与渲染
+
+`@9z/home-shared/publisher` 是服务端入口。`reconcileHome` 先读取当前修订，再调用发布方提供的快照生成函数。内容一致时跳过写入。升级或回退期间，只有所有在线实例使用同一构建时才发布该构建的引用。写入超时或修订冲突时回读确认。`maintainNavigation` 在服务启动时执行发布，合并进行中的变更，临时不可用时退避重试，停机时取消并等待任务退出。
+
+每个首页 RSC 区块都要提供预览。`homeControllers(entry, load)` 生成两个内部 Micro 方法。发布方从 `src/controllers/rsc/render.rpc.ts` 和 `src/controllers/navigation/home/preview.rpc.ts` 分别导出 `render` 和 `preview`。二者校验当前构建和入口，使用相同的 `load(ctx, id, signal)` 读取公开内容。发布方返回 `{ title, data }` 或在区块撤回后返回 `null`。正式渲染时依赖暂不可用或调用超时会隐藏对应区块，请求取消向上传播。预览读不到区块时由编排页保留占位。
+
 ## 服务区块预览
 
-`getHomePreview(micro, contribution, { signal, timeoutMs })` 调用区块发布服务内部的 `navigation.home.preview`。请求体为 `{ id, target }`，取自 `homeContributions` 返回的条目 ID 与当前 RSC 目标。发布方按 `homePreviewRequest` 校验，拒绝格式错误的请求（`INVALID_ARGUMENT`）和未知区块或构建（`NOT_FOUND`），只从公开数据模型取值。调用方按 `homePreviewSchema` 校验只读列表。
+`getHomePreview(micro, contribution, { signal, timeoutMs })` 调用区块发布服务内部的 `navigation.home.preview`。请求体为 `{ id, target }`，取自 `homeContributions` 返回的条目 ID 与当前 RSC 目标。发布方按 `homePreviewRequest` 校验，拒绝格式错误的请求（`INVALID_ARGUMENT`）和未知区块或构建（`NOT_FOUND`），只从公开数据模型取值。调用方按 `homePreviewSchema` 校验只读内容。
 
 ```ts
+type Link = { title: string; href: string }
+type Card = Link & { id: string; cover?: string; badge?: string; description?: string }
 type HomePreview = {
   kind: 'list'
   more: { title: string; href: string }
   empty: string
-  items: { title: string; href: string; publishedAt: string; summary?: string }[]
+  items: (Link & { publishedAt: string; summary?: string })[]
+} | {
+  kind: 'gallery'
+  format: 'image' | 'video'
+  items: { src: string }[]
+} | {
+  kind: 'groups'
+  more: Link
+  items: (Link & { items: Card[] })[]
 }
 ```
 
 发布时间为 ISO 8601 UTC 字符串。链接遵守首页链接规则。摘要为可选的非空纯文本，未填写时省略该字段。`HomeList` 首项摘要最多显示 5 行，其余各显示 1 行，超出部分以省略号收尾。
 
-区块标题沿用已发布导航。Admin 透传页面取消信号，单次预览限时 1200 毫秒。未提供接口、内容无效或服务暂时不可用时，画布保留区块名称和来源。预览数据不写入布局。公开首页仍由发布服务输出 RSC。
+`@9z/home-shared/home-block` 供发布服务构建区块，编排页复用 `HomeBlockView`。图片按需加载，视频等待播放。画廊和分组没有公开内容时，正式首页省略整块，编辑器仍显示名称与空状态。
+
+区块标题沿用已发布导航。Admin 透传页面取消信号，单次预览限时 1200 毫秒。内容无效或服务暂时不可用时，画布保留区块名称和来源。预览数据不写入布局。公开首页仍由发布服务输出 RSC。
 
 ## 验证
 

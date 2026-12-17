@@ -32,6 +32,8 @@ export function conflict() {
 }
 export const uuid = z.uuid().toLowerCase()
 export const idInput = z.strictObject({ id: uuid })
+export const toggleItem = idInput.extend({ enabled: z.boolean() })
+export const privateItem = { shareId: null, recommendedAt: null } as const
 export const empty = z.strictObject({})
 export type Access = { actor: Actor; db: EntityManager; storage: Context['mediaStorage']; signal?: AbortSignal }
 export async function lockOwner(db: EntityManager, owner: string) {

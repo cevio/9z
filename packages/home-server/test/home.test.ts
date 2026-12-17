@@ -159,7 +159,7 @@ test('Home persists publications and layouts independently of the Redis page cac
   const expected = await resolveHome(a)
   assert.equal(expected.site.name, siteDefaults.name)
   assert.equal(expected.links[0].href, '/example/page')
-  assert.deepEqual(expected.blocks, [{ kind: 'rsc', namespace: source.namespace, target: rsc }, row])
+  assert.deepEqual(expected.blocks, [{ ...ref, target: rsc }, row])
   await db.query('BEGIN')
   try {
     await db.query(`LOCK TABLE "${schema}".home_layouts, "${schema}".home_publications IN ACCESS EXCLUSIVE MODE`)
@@ -177,7 +177,7 @@ test('Home persists publications and layouts independently of the Redis page cac
   assert.deepEqual(await listFrontNavigation(micro), [source, { namespace: 'pending', revision: 2, entries: [] }])
   const next = { ...rsc, buildId: 'v2' }
   await registerFrontNavigation(micro, { ...source, revision: 8, entries: [{ ...item, rsc: next }] })
-  assert.deepEqual((await resolveHome(micro)).blocks, [{ kind: 'rsc', namespace: source.namespace, target: next }, row])
+  assert.deepEqual((await resolveHome(micro)).blocks, [{ ...ref, target: next }, row])
   await registerFrontNavigation(micro, { ...source, revision: 9, entries: [] })
   await assert.rejects(registerFrontNavigation(micro, source), { code: 'INVALID_ARGUMENT' })
   assert.deepEqual((await resolveHome(micro)).blocks, [row])

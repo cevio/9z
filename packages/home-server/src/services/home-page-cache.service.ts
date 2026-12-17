@@ -14,7 +14,7 @@ const homePageCache = defineService('homePageCache', {
     const { host, port, url } = typeorm.options as Extract<DataSourceOptions, { type: 'postgres' }>
     const address = url ? new URL(url) : undefined
     const namespace = JSON.stringify([
-      '9z-home-blocks',
+      '9z-home-blocks-v2',
       address?.searchParams.get('host') || address?.hostname || host || 'localhost',
       address?.searchParams.get('port') || address?.port || String(port ?? 5432),
       typeorm.driver.database,

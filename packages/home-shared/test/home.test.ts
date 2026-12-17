@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RpcError } from '@ainess/rpc'
 import { decodeJson, encodeJson } from '@9z/gateway-shared'
-import { homeSections } from '@9z/home-shared/home-layout'
+import { homeSections, homePreviewSchema } from '@9z/home-shared/home-layout'
 import {
   decodeFrontNavigation,
   encodeFrontNavigation,
@@ -20,11 +20,102 @@ import {
 } from '../dist/index.js'
 const target = { moduleId: 'blog', buildId: 'build-1', entryId: 'page' }
 
+test('a resolved build requires its saved block id and previews only carry public presentation data', () => {
+  const ref = { kind: 'rsc', namespace: 'blog', target }
+  const page = (entry: object) => homePageSchema.safeParse({ site: siteDefaults, links: [], blocks: [entry] }).success
+  assert.equal(page(ref), false)
+  assert.equal(page({ ...ref, id: 'current' }), true)
+  assert.equal(page({ ...ref, id: 'current', input: {} }), false)
+  const video = { kind: 'gallery', format: 'video', items: [{ src: '/-/provider/file?id=1' }] }
+  const groups = {
+    kind: 'groups',
+    more: { title: '全部', href: '/directory' },
+    items: [{ title: '分组', href: '/group', items: [{ id: 'one', title: '资源', href: 'https://example.org' }] }],
+  }
+  assert.ok(homePreviewSchema.safeParse(video).success)
+  assert.ok(homePreviewSchema.safeParse(groups).success)
+  for (const item of [{ ...video.items[0], owner: 'x' }, { src: 'javascript:a()' }, { src: '//unsafe' }])
+    assert.equal(homePreviewSchema.safeParse({ ...video, items: [item] }).success, false)
+  assert.equal(
+    homePreviewSchema.safeParse({
+      ...groups,
+      items: [{ ...groups.items[0], items: [{ id: 'one', title: '标题', href: 'javascript:a()' }] }],
+    }).success,
+    false,
+  )
+})
+
 test('site settings publish text-only sharing metadata', () => {
   assert.equal('shareImage' in siteDefaults, false)
 })
 
 test('the Home service owns publication', () => assert.equal(homeService, 'home'))
+test('snapshot updates coalesce in flight and abort cancels backoff', async () => {
+  const { createPublication } = await import('@9z/home-shared/publisher')
+  const lifetime = new AbortController()
+  function deferred() {
+    let resolve!: () => void
+    const promise = new Promise<void>(accept => {
+      resolve = accept
+    })
+    return { promise, resolve }
+  }
+  const started = deferred()
+  const release = deferred()
+  const done = deferred()
+  let count = 0
+  const refresh = createPublication(async () => {
+    count++
+    if (count === 1) {
+      started.resolve()
+      await release.promise
+      return true
+    }
+    done.resolve()
+    return false
+  }, lifetime.signal)
+  const first = refresh()
+  await started.promise
+  const pending = refresh()
+  refresh()
+  release.resolve()
+  await done.promise
+  lifetime.abort()
+  await Promise.all([first, pending])
+  assert.equal(count, 2)
+})
+test('a provider can publish several blocks on one build and withdraw them without a stale write', async () => {
+  const { reconcileHome } = await import('@9z/home-shared/publisher')
+  const build = { ...target, moduleId: 'example' }
+  let snapshot: FrontNavigation = { namespace: 'example', revision: 3, entries: [] }
+  let writes = 0
+  const client = {
+    async request(_service: string, method: string, data?: Uint8Array) {
+      if (method === frontNavigationListMethod) return encodeJson([snapshot])
+      assert.ok(data)
+      snapshot = decodeFrontNavigation(data)
+      writes++
+      return encodeJson(null)
+    },
+  }
+  const publish = (titles: string[], ...versions: string[]) =>
+    reconcileHome(
+      client,
+      build,
+      () => titles.map((title, index) => ({ id: String(index), title, rsc: build })),
+      async () => new Set(versions),
+      new AbortController().signal,
+    )
+  assert.equal(await publish(['one', 'two'], 'old', build.buildId), false)
+  assert.equal(await publish(['one', 'two'], build.buildId), true)
+  assert.equal(await publish(['one', 'two'], build.buildId), true)
+  assert.equal(writes, 1)
+  assert.equal(snapshot.revision, 4)
+  assert.equal(snapshot.entries.length, 2)
+  assert.equal(await publish([], build.buildId), true)
+  assert.equal(snapshot.revision, 5)
+  assert.deepEqual(snapshot.entries, [])
+})
 test('sections keep text, column rows and independent service slots in authored order', () => {
   const heading = { kind: 'heading', text: '标题' } as const
   const line = { kind: 'paragraph', text: '正文' } as const

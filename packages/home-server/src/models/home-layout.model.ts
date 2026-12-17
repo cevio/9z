@@ -30,7 +30,7 @@ export async function readHomePage(manager: EntityManager): Promise<Omit<HomePag
     if (block.kind !== 'rsc') blocks.push(block)
     else {
       const target = published.get(contributionKey(block))
-      if (target) blocks.push({ kind: 'rsc', namespace: block.namespace, target })
+      if (target) blocks.push({ ...block, target })
     }
   }
   return { links: homeLinks(navigation), blocks }

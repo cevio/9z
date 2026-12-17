@@ -97,7 +97,7 @@ Gateway 用 esbuild 压缩 `/-/rsc/client/` 下的浏览器脚本。`runtime.js`
 
 Gateway 通过 [@9z/home-shared](../home-shared/README.md) 向 `home` 发起一次 `navigation.home.resolve`。Home 解析基础内容、服务链接以及已编排的区块。Gateway 将连续的基础内容合并为本地 Flight 槽，独立装配各个 RSC 区块，保留区块单独刷新能力。首页无默认正文。构建未发布、入口缺失或模块归属不符时跳过该区块。
 
-首页可选 RSC 区块使用当前服务快照指定的构建，`rsc.render` 通过按构建区分的 Micro 路由选择匹配副本。当前 Admin 注册的首页导航是普通链接。
+首页可选 RSC 区块使用当前服务快照指定的构建。Gateway 向每个已核实的目标传入 `input: { id }`，允许同一个构建入口按已发布 ID 渲染多个区块。空结果不占用版面。`rsc.render` 通过按构建区分的 Micro 路由选择匹配副本。当前 Admin 注册的首页导航是普通链接。
 
 ## 验证
 

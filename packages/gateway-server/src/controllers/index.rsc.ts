@@ -15,7 +15,8 @@ export default function homepage(ctx: Context) {
       blocks.map(async block => {
         if (block.kind === 'site-intro' && !info) return
         if (block.kind !== 'rsc') return block
-        if (await ctx.gatewayView.supports(block.target, block.namespace, signal)) return { target: block.target }
+        if (await ctx.gatewayView.supports(block.target, block.namespace, signal))
+          return { target: block.target, input: { id: block.id } }
       }),
     )
 

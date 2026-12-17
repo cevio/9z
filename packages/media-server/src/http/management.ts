@@ -64,11 +64,15 @@ export async function uploadsPage(ctx: Context, session: Session, body: unknown)
   const users = new Map((ids.length ? await accounts(ctx, session, { ids }) : []).map(user => [user.id, user]))
   return { ...list, items: list.items.map(i => ({ ...i, user: users.get(i.owner) })) }
 }
-export function manage(action: 'access' | 'save' | 'uploads') {
+export function manage(action: 'access' | 'save' | 'uploads' | 'recommend') {
   return api(async (ctx, body, session) => {
     if (action === 'access') return accessPage(ctx, session, body)
     if (action === 'uploads') return uploadsPage(ctx, session, body)
     requireSuperAdmin(session.caller)
+    if (action === 'recommend') {
+      const operation = ctx.models.mediaManagement.recommend
+      return operation(operation.inputSchema.parse(body), session)
+    }
     const operation = ctx.models.mediaManagement.save
     const input = operation.inputSchema.omit({ targetLevel: true }).parse(body)
     const targets = await grantTargets(ctx, session, [input.userId])

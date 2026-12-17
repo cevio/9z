@@ -4,9 +4,20 @@ import { userProfileSchema } from '@9z/user-center-shared/users'
 import { Any, IsNull, Not } from 'typeorm'
 import { z } from 'zod'
 import { Grant, Item, Upload, type UploadRow, type ItemRow } from '../entities/media.js'
-import { grantLevels, operation, uuid, lockOwner, MediaError } from './access.js'
-import { adminLimit, states, uploadStates } from '../protocol/media.js'
+import {
+  grantLevels,
+  operation,
+  uuid,
+  lockOwner,
+  MediaError,
+  toggleItem,
+  privateItem,
+  originalPath,
+  required,
+} from './access.js'
+import { adminLimit, states, uploadStates, canRecommend } from '../protocol/media.js'
 import { mediaFilters } from './library.js'
+import { conversionState } from './processing.js'
 import { uploadInfo } from './uploads.js'
 
 const ids = z.array(uuid)
@@ -37,11 +48,29 @@ const management = defineModel('mediaManagement', {
         if (enabled) await tx.createQueryBuilder().insert().into(Grant).values({ owner }).orIgnore().execute()
         else {
           await tx.delete(Grant, { owner })
-          await tx.update(Item, { owner, shareId: Not(IsNull()) }, { shareId: null })
+          await tx.update(Item, { owner, shareId: Not(IsNull()) }, privateItem)
         }
         return { userId: owner, enabled }
       })
     },
+    'admin',
+  ),
+  recommend: operation(
+    toggleItem,
+    async ({ db, storage }, { id, enabled }) =>
+      db.transaction(async tx => {
+        const row = required(
+          await tx.findOne(Item, { where: { id, deleted: IsNull() }, lock: { mode: 'pessimistic_write' } }),
+        )
+        if (enabled) {
+          const { status } = await conversionState({ db: tx, storage }, row)
+          if (!canRecommend(row.shareId, status)) throw new MediaError(409, '只能推荐公开的图片和可播放的公开视频')
+          await originalPath(storage.root, row)
+        }
+        if (!!row.recommendedAt !== enabled)
+          await tx.update(Item, { id }, { recommendedAt: enabled ? new Date() : null })
+        return { id, recommended: enabled }
+      }),
     'admin',
   ),
   uploads: operation(

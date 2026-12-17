@@ -45,13 +45,32 @@ export const homeBlockSchema = z.discriminatedUnion('kind', [
 
 export type HomeBlock = z.infer<typeof homeBlockSchema>
 const previewLink = z.strictObject({ title: text, href: address })
-export const homePreviewSchema = z.strictObject({
+const list = z.strictObject({
   kind: z.literal('list'),
   more: previewLink,
   empty: text,
   items: z.array(previewLink.extend({ publishedAt: z.iso.datetime(), summary: text.optional() })),
 })
+export type HomeListPreview = z.infer<typeof list>
+const gallery = z.strictObject({
+  kind: z.literal('gallery'),
+  format: z.enum(['image', 'video']),
+  items: z.array(z.strictObject({ src: address })),
+})
+const card = previewLink.extend({
+  id: text,
+  cover: address.optional(),
+  badge: text.optional(),
+  description: text.optional(),
+})
+const groups = z.strictObject({
+  kind: z.literal('groups'),
+  more: previewLink,
+  items: z.array(previewLink.extend({ items: z.array(card) })),
+})
+export const homePreviewSchema = z.discriminatedUnion('kind', [list, gallery, groups])
 export type HomePreview = z.infer<typeof homePreviewSchema>
+export type HomeBlockContent = { title: string; data: HomePreview }
 export type HomeContribution = { namespace: string; id: string; title: string; preview?: HomePreview }
 export type HomeContent = z.infer<typeof homeContentSchema>
 

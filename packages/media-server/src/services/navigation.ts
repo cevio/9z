@@ -1,67 +1,48 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { listRscBuilds } from '@9z/rsc-shared/resolver'
+import { maintainNavigation, reconcileHome } from '@9z/home-shared/publisher'
 import { registerAdminNavigation } from '@9z/admin-shared'
-import { registerFrontNavigation } from '@9z/home-shared'
-import { RpcError } from '@ainess/rpc'
+import { galleries } from '../protocol/configs.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { media, pages, managementPath, type Menu } from '../protocol/routes.js'
 
 const title = '媒体'
 
-async function publish(attempt: () => Promise<unknown>, signal: AbortSignal) {
-  let wait = 1000
-  while (!signal.aborted) {
-    try {
-      await attempt()
-      return
-    } catch (error) {
-      if (!(error instanceof RpcError) || !['UNAVAILABLE', 'DEADLINE_EXCEEDED'].includes(error.code)) throw error
-    }
-    await delay(wait, undefined, { signal })
-    wait = Math.min(10000, wait * 2)
-  }
-}
 export const publishNavigation = {
   name: 'publish-media-navigation',
-  inject: ['micro'],
+  inject: ['micro', 'registryClient', 'mediaView'],
   apply(ctx: Context) {
-    ctx.effect(() => {
-      const lifetime = new AbortController()
-      const { signal } = lifetime
-      const jobs = [
-        () =>
-          registerFrontNavigation(
-            ctx.micro,
-            { namespace: media, revision: 1, entries: [{ id: media, title, path: 'library', order: 230 }] },
-            { signal },
-          ),
-        () =>
-          registerAdminNavigation(
-            ctx.micro,
+    const { target } = ctx.mediaView.home
+    maintainNavigation(ctx, signal =>
+      reconcileHome(
+        ctx.micro,
+        target,
+        () => [
+          { id: media, title, path: 'library', order: 230 },
+          ...Object.values(galleries).map(block => ({ ...block, rsc: target })),
+        ],
+        () => listRscBuilds(ctx.registryClient.discovery, media, signal),
+        signal,
+      ),
+    )
+    maintainNavigation(ctx, signal =>
+      registerAdminNavigation(
+        ctx.micro,
+        {
+          namespace: media,
+          revision: 1,
+          entries: [
             {
-              namespace: media,
-              revision: 1,
-              entries: [
-                {
-                  id: media,
-                  title,
-                  icon: 'frame',
-                  order: 130,
-                  children: [child('uploads', 10), child('access', 20)],
-                },
-              ],
+              id: media,
+              title,
+              icon: 'frame',
+              order: 130,
+              children: [child('uploads', 10), child('access', 20)],
             },
-            { signal },
-          ),
-      ].map(attempt =>
-        publish(attempt, signal).catch(error => {
-          if (!signal.aborted) ctx.logger.error(error)
-        }),
-      )
-      return async () => {
-        lifetime.abort()
-        await Promise.all(jobs)
-      }
-    })
+          ],
+        },
+        { signal },
+      ),
+    )
   },
 }
 function child(id: Menu, order: number) {

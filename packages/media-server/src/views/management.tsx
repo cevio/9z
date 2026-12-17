@@ -12,6 +12,7 @@ import { Item, ItemMedia, ItemTitle, ItemDescription, ItemContent } from '@9z/ui
 import { Progress } from '@9z/ui-shared/progress'
 import { Skeleton } from '@9z/ui-shared/skeleton'
 import { Spinner } from '@9z/ui-shared/spinner'
+import { FieldLabel } from '@9z/ui-shared/field'
 import { Switch } from '@9z/ui-shared/switch'
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '@9z/ui-shared/table'
 import Search from 'lucide-react/icons/search'
@@ -19,8 +20,8 @@ import Trash2 from 'lucide-react/icons/trash-2'
 import FileVideo from 'lucide-react/icons/file-video'
 import Maximize2 from 'lucide-react/icons/maximize-2'
 import { managementPath, pages } from '../protocol/routes.js'
-import { adminLimit, states, uploadStates, video } from '../protocol/media.js'
-import type { Accounts, BackInput, Uploads, MediaFile, Visibility } from '../protocol/views.js'
+import { canRecommend, adminLimit, states, uploadStates, video } from '../protocol/media.js'
+import type { Accounts, BackInput, Uploads, MediaDetails, Visibility } from '../protocol/views.js'
 import {
   Cover,
   Confirm,
@@ -128,20 +129,34 @@ function UploadCard({ row, inspect, priority }: { row: Row; inspect: (row: Row) 
 
 function Inspect({ row, close }: { row: Row; close: () => void }) {
   const { request } = useMediaSession()
-  const [file, setFile] = useState<MediaFile>()
+  const [file, setFile] = useState<MediaDetails>()
+  const [saving, save] = useState(false)
   const [error, fail] = useState('')
   const [zoom, setZoom] = useState(false)
   const [query, retry] = useState({ id: row.mediaId })
   useEffect(() => {
     if (!query.id) return
     const c = new AbortController()
-    request<MediaFile>('items/read', query, c.signal)
+    request<MediaDetails>('items/read', query, c.signal)
       .then(setFile)
       .catch(e => {
         if (!c.signal.aborted) fail(message(e))
       })
     return () => c.abort()
   }, [query, request])
+  async function recommend(enabled: boolean) {
+    if (!file) return
+    save(true)
+    try {
+      const result = await request<{ recommended: boolean }>('manage/recommend', { id: file.id, enabled })
+      setFile({ ...file, recommended: result.recommended })
+    } catch (error) {
+      setFile(undefined)
+      fail(message(error))
+    } finally {
+      save(false)
+    }
+  }
   const isVideo = video(row.mediaType)
   return (
     <Modal title="上传详情" theme="control" close={close} wide={zoom}>
@@ -181,7 +196,27 @@ function Inspect({ row, close }: { row: Row; close: () => void }) {
       <Account user={row.user ?? { id: row.owner }} />
       {file ? (
         <>
-          <VisibilityLabel open={!!file.shareId} />
+          <Item variant="outline" size="sm" className="flex-nowrap">
+            <ItemContent>
+              <ItemTitle>
+                <FieldLabel htmlFor="home-recommend">推荐到首页</FieldLabel>
+              </ItemTitle>
+              <ItemDescription>
+                {!file.shareId
+                  ? '仅文件所有者公开后可推荐'
+                  : isVideo && file.conversion.status !== 'ready'
+                    ? '视频可播放后才能推荐'
+                    : '首页已添加对应区块时，按系统设置展示'}
+              </ItemDescription>
+            </ItemContent>
+            <VisibilityLabel open={!!file.shareId} />
+            <Switch
+              id="home-recommend"
+              checked={!!file.recommended}
+              onCheckedChange={recommend}
+              disabled={saving || (!file.recommended && !canRecommend(file.shareId, file.conversion.status))}
+            />
+          </Item>
           <Specs file={file} />
           <div className="flex flex-wrap gap-2 text-sm empty:hidden">
             {file.tags.map(t => (

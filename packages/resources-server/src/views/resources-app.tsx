@@ -43,7 +43,7 @@ import {
   VideoIcon,
 } from '@radix-ui/react-icons'
 import type { DirectoryPage, ResourcesInitial, PublicEntry } from '../protocol/views.js'
-import { projectPath, categoryPath } from '../protocol/routes.js'
+import { projectPath, categoryPath, searchLimit, resourceSearch } from '../protocol/routes.js'
 import { resourcePresentationColors } from '../protocol/theme.js'
 import ResourceCover from './resource-cover.js'
 import { ResourceDialog } from './resource-dialog.js'
@@ -105,7 +105,7 @@ function SearchBar({ slug, query }: { slug: string; query: string }) {
         className="relative flex"
         onSubmit={event => {
           event.preventDefault()
-          window.location.assign(projectPath(slug, value.trim().slice(0, 80)))
+          window.location.assign(projectPath(slug, resourceSearch(value)))
         }}
       >
         <div className="relative min-w-0 flex-1">
@@ -114,7 +114,7 @@ function SearchBar({ slug, query }: { slug: string; query: string }) {
             aria-label="搜索资源"
             value={value}
             onChange={event => setValue(event.target.value)}
-            maxLength={80}
+            maxLength={searchLimit}
             className="h-11 rounded-l-[14px] rounded-r-none border-[#e8e6ec] pr-[27px] pl-[11px] leading-6 shadow-none placeholder:text-black/25 hover:border-primary focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/10 md:text-base"
           />
           {value && (

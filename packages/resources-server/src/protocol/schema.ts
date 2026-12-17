@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { searchLimit } from './routes.js'
 export const MAX_PROJECT_CATEGORIES = 64
 
 export const resourceIdSchema = z.uuid().toLowerCase()
@@ -14,7 +15,7 @@ export const themeColorSchema = z
 // PostgreSQL text and jsonb require valid Unicode without zero characters.
 const validText = (value: string) => !value.includes('\0') && !/\p{Cs}/u.test(value)
 const text = z.string().trim().refine(validText)
-const query = text.max(80).default('')
+const query = text.max(searchLimit).default('')
 const nameSchema = text.min(1).max(80)
 const descriptionSchema = text.max(1000)
 const sortOrderSchema = z.number().int().min(-1_000_000).max(1_000_000)

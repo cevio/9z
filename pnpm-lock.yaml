@@ -1053,9 +1053,15 @@ importers:
       '@9z/user-center-shared':
         specifier: workspace:*
         version: link:../user-center-shared
+      '@ainess/micro':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
       '@ainess/rpc':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rsc':
+        specifier: 4.0.0
+        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0
@@ -1130,6 +1136,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -1215,9 +1224,6 @@ importers:
       '@9z/auth-center-server':
         specifier: workspace:*
         version: link:../auth-center-server
-      '@9z/configs-shared':
-        specifier: workspace:*
-        version: link:../configs-shared
       '@9z/gateway-server':
         specifier: workspace:*
         version: link:../gateway-server
@@ -1272,6 +1278,9 @@ importers:
       '@9z/auth-center-shared':
         specifier: workspace:*
         version: link:../auth-center-shared
+      '@9z/configs-shared':
+        specifier: workspace:*
+        version: link:../configs-shared
       '@9z/gateway-shared':
         specifier: workspace:*
         version: link:../gateway-shared
@@ -1354,9 +1363,6 @@ importers:
       '@9z/auth-center-server':
         specifier: workspace:*
         version: link:../auth-center-server
-      '@9z/configs-shared':
-        specifier: workspace:*
-        version: link:../configs-shared
       '@9z/gateway-server':
         specifier: workspace:*
         version: link:../gateway-server

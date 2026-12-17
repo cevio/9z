@@ -35,7 +35,7 @@ export function homeLayout(views: readonly ReactNode[]): ReactNode {
             'div',
             {
               className:
-                'min-w-0 border-0 border-solid border-border not-first:border-t not-first:pt-8 @min-[35rem]/page:not-first:pt-9',
+                'min-w-0 border-0 border-solid border-border empty:hidden [div:not(:empty)~&]:border-t! [div:not(:empty)~&]:pt-8 @min-[35rem]/page:[div:not(:empty)~&]:pt-9',
             },
             view,
           ),

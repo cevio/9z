@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, type Route } from 'playwright-core'
 import { createAdminApp } from '@9z/admin-server'
 import { createAuthCenterApp } from '@9z/auth-center-server'
@@ -12,6 +13,7 @@ import {
 } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import type {} from '@9z/configs-shared'
+import { homeContributions, listFrontNavigation, getHomeLayout, saveHomeLayout, getHomePreview } from '@9z/home-shared'
 import { createHomeApp } from '@9z/home-server'
 import { site, siteDefaults } from '@9z/home-shared/site'
 import { createUserCenterApp } from '@9z/user-center-server'
@@ -24,6 +26,9 @@ test('resource directory, scoped grants and public views through Gateway', {
 }, async t => {
   const { app, db, registry, directory, cleanup } = await startResources(t)
   const { micro } = app.ctx
+  const settings = app.ctx.businessConfigs
+  const config = settings.definitions.find(def => def.key === 'home')
+  assert.ok(config)
   const home = await createHomeApp(registry.address).start()
   cleanup.defer(() => home.stop())
   home.ctx.businessConfigs.apply(site, {
@@ -186,6 +191,99 @@ test('resource directory, scoped grants and public views through Gateway', {
     400,
   )
   await manage('entries/create', { ...entry, title: '课程abc教程', sortOrder: 2 })
+  await t.test(
+    'home selection reuses public ordering and preview limits, skipping disabled and empty sections',
+    async () => {
+      const directory = app.ctx.models.resourceDirectory
+      const groups = await directory.homeGroups({}, { caller: null })
+      assert.deepEqual(groups.map(g => g.id).sort(), [a, b].sort())
+      const select = (id: string) => directory.home({ id }, { caller: null })
+      assert.equal(await select(c), null)
+      assert.deepEqual((await select(b))?.sections, [])
+      const visible = () => select(a).then(data => data?.sections.flatMap(section => section.items.map(row => row.id)))
+      assert.deepEqual(await visible(), [id])
+      await manage('categories/update', { projectId: a, id: k, enabled: false })
+      assert.deepEqual(await visible(), [])
+      await manage('categories/update', { projectId: a, id: k, enabled: true })
+      await manage('entries/update', { ...ref, enabled: false })
+      assert.notDeepEqual(await visible(), [id])
+      await manage('entries/update', { ...ref, enabled: true })
+    },
+  )
+  await t.test(
+    'group references keep their position across renames and withdrawals and use only public resources',
+    async () => {
+      const catalog = async () =>
+        homeContributions(await listFrontNavigation(micro)).filter(b => b.namespace === 'resource')
+      async function waitForTitle(expected?: string) {
+        const timeout = AbortSignal.timeout(8000)
+        for (;;) {
+          const blocks = await catalog()
+          if (blocks.find(block => block.id === a)?.title === expected) return blocks
+          await delay(30, undefined, { signal: timeout })
+        }
+      }
+      const blocks = await waitForTitle('教育')
+      assert.deepEqual(blocks.map(b => b.id).sort(), [a, b].sort())
+      const group = blocks.find(block => block.id === a)
+      assert.ok(group)
+      const homepage = async () => (await get('/')).text()
+      const before = await getHomeLayout(micro)
+      assert.deepEqual(before.blocks, [])
+      const layout = blocks.map(({ namespace, id }) => ({ kind: 'rsc' as const, namespace, id }))
+      assert.deepEqual(await saveHomeLayout(micro, { revision: before.revision, blocks: layout }), { revision: 1 })
+      assert.deepEqual(settings.read(config), { limit: '沿用大组设置', order: '目录排序' })
+      settings.apply(config, { limit: '2' })
+      assert.match(await homepage(), /课程abc教程/u)
+      settings.apply(config, { limit: '1', order: '最新添加' })
+      const newest = await homepage()
+      assert.match(newest, /课程abc教程/u)
+      assert.doesNotMatch(newest, /课程%_教程/u)
+      settings.apply(config, { limit: '沿用大组设置', order: '目录排序' })
+      const initial = await homepage()
+      assert.match(initial, /课程%_教程/u)
+      assert.doesNotMatch(initial, /课程abc教程|影视|不可见大组/u)
+      const preview = await getHomePreview(micro, group)
+      assert.ok(preview.kind === 'groups')
+      assert.deepEqual(
+        preview.items.map(row => row.title),
+        ['科学'],
+      )
+      assert.equal(preview.items[0].items.length, 1)
+      const film = blocks.find(block => block.id === b)
+      assert.ok(film)
+      const coverUrl = 'https://example.com/cover.jpg'
+      const direct = await manage('entries/create', {
+        projectId: b,
+        categoryId: other,
+        title: '公开海报',
+        coverUrl,
+        links: [links[0]],
+      })
+      const cards = await getHomePreview(micro, film)
+      assert.ok(cards.kind === 'groups')
+      assert.deepEqual(cards.items[0].items, [
+        { id: direct.id, title: '公开海报', cover: coverUrl, href: links[0].url },
+      ])
+      assert.match(await homepage(), /公开海报/u)
+      await manage('groups/update', { id: b, supportsImages: false })
+      assert.doesNotMatch(await homepage(), /cover\.jpg/u)
+      await manage('groups/update', { id: b, supportsImages: true })
+      await manage('entries/delete', { projectId: b, id: direct.id })
+      await assert.rejects(getHomePreview(micro, { ...group, id: c }), { code: 'NOT_FOUND' })
+      await manage('groups/update', { id: a, name: '教育精选' })
+      await waitForTitle('教育精选')
+      assert.match(await homepage(), /教育精选/u)
+      await manage('groups/update', { id: a, enabled: false })
+      await waitForTitle()
+      assert.doesNotMatch(await homepage(), /课程%_教程/u)
+      await manage('groups/update', { id: a, name: '教育', enabled: true })
+      await waitForTitle('教育')
+      assert.deepEqual((await getHomeLayout(micro)).blocks, layout)
+      assert.match(await homepage(), /课程%_教程/u)
+      assert.deepEqual(await saveHomeLayout(micro, { revision: 1, blocks: [] }), { revision: 2 })
+    },
+  )
   const publicUrl = '/resource/view/edu'
   for (const url of [
     '/resource/edu',
@@ -225,7 +323,7 @@ test('resource directory, scoped grants and public views through Gateway', {
   const beyondLastPage = `${publicUrl}/science?page=99`
   assert.equal((await get(beyondLastPage)).status, 200)
   assert.deepEqual((await (await post('public/links', ref, '')).json()).data, links)
-  await t.test('live authorization, the control shell and the public directory in Chrome', async () => {
+  await t.test('live authorization, the control shell and the public directory in Chrome', async t => {
     const changeLevel = (level: number) =>
       fetch(`${origin}/-/user-center/users/level`, {
         method: 'PATCH',
@@ -267,6 +365,23 @@ test('resource directory, scoped grants and public views through Gateway', {
         await page.context().setExtraHTTPHeaders(cookie ? { cookie } : {})
         return page.goto(origin + path, { waitUntil: 'networkidle' })
       }
+      await t.test('the home canvas and preview dialog show the chosen group before saving', async () => {
+        await visit('/control/overview', manager)
+        await button('添加内容').first().click()
+        await button('教育').click()
+        const canvas = page.getByRole('region', { name: '首页画布' })
+        const dialog = page.getByRole('dialog', { name: '首页预览' })
+        for (const scope of [canvas, dialog]) {
+          if (scope === dialog) await button('预览').click()
+          const group = scope.getByRole('region', { name: '教育', exact: true })
+          const more = group.getByRole('link', { name: '查看全部' })
+          assert.equal(await more.getAttribute('href'), publicUrl)
+          assert.equal(await more.getAttribute('target'), '_blank')
+          assert.ok(await group.getByRole('link', { name: '课程%_教程' }).isVisible())
+          assert.equal(await group.getByText('课程abc教程').count(), 0)
+        }
+        assert.deepEqual((await getHomeLayout(micro)).blocks, [])
+      })
       assert.equal((await visit('/resource/view/absent'))?.status(), 404)
       const missing = page.getByRole('heading', { name: '这个资源栏目暂时找不到了' })
       assert.equal(await missing.evaluate(element => element.getBoundingClientRect().top), 367)

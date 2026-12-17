@@ -1,56 +1,57 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { listRscBuilds } from '@9z/rsc-shared/resolver'
+import { maintainNavigation, reconcileHome } from '@9z/home-shared/publisher'
 import { registerAdminNavigation } from '@9z/admin-shared'
-import { RpcError } from '@ainess/rpc'
 import type { Context } from '@deepseek-ai/cordis'
 import { resource, pages, managementPath, type Menu } from '../protocol/routes.js'
-async function publish(attempt: () => Promise<unknown>, signal: AbortSignal) {
-  let wait = 1000
-  while (!signal.aborted) {
-    try {
-      await attempt()
-      return
-    } catch (error) {
-      if (!(error instanceof RpcError) || !['UNAVAILABLE', 'DEADLINE_EXCEEDED'].includes(error.code)) throw error
-    }
-    await delay(wait, undefined, { signal })
-    wait = Math.min(10000, wait * 2)
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'resource/groups-changed'(): void
   }
 }
 export const publishNavigation = {
   name: 'publish-resource-navigation',
-  inject: ['micro'],
+  inject: [
+    'micro',
+    'registryClient',
+    'resourceView',
+    'models',
+    'models.resourceDirectory',
+    'models.resourceDirectory.homeGroups',
+  ],
   apply(ctx: Context) {
-    ctx.effect(() => {
-      const lifetime = new AbortController()
-      const { signal } = lifetime
-      const job = publish(
-        () =>
-          registerAdminNavigation(
-            ctx.micro,
-            {
-              namespace: resource,
-              revision: 3,
-              entries: [
-                {
-                  id: resource,
-                  title: '资源',
-                  icon: 'folder-open',
-                  order: 120,
-                  children: [child('groups', 10), child('categories', 20), child('entries', 30)],
-                },
-              ],
-            },
-            { signal },
-          ),
+    const { target } = ctx.resourceView.home
+    const refresh = maintainNavigation(ctx, signal =>
+      reconcileHome(
+        ctx.micro,
+        target,
+        async () => {
+          const groups = await ctx.models.resourceDirectory.homeGroups({}, { caller: null, signal })
+          return groups.map(({ id, name }) => ({ id, title: name, rsc: target }))
+        },
+        () => listRscBuilds(ctx.registryClient.discovery, resource, signal),
         signal,
-      ).catch(error => {
-        if (!signal.aborted) ctx.logger.error(error)
-      })
-      return async () => {
-        lifetime.abort()
-        await job
-      }
-    })
+      ),
+    )
+    ctx.on('resource/groups-changed', refresh)
+    maintainNavigation(ctx, signal =>
+      registerAdminNavigation(
+        ctx.micro,
+        {
+          namespace: resource,
+          revision: 3,
+          entries: [
+            {
+              id: resource,
+              title: '资源',
+              icon: 'folder-open',
+              order: 120,
+              children: [child('groups', 10), child('categories', 20), child('entries', 30)],
+            },
+          ],
+        },
+        { signal },
+      ),
+    )
   },
 }
 function child(id: Menu, order: number) {

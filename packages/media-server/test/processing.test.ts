@@ -56,6 +56,9 @@ test('conversion recovery, publication and deletion', { skip: !databaseUrl, time
   storage.poster = false
   storage.available = false
   const { id } = await finish()
+  const select = () => app.ctx.models.mediaManagement.recommend({ id, enabled: true }, call)
+  await library.visibility({ id, enabled: true }, call)
+  await assert.rejects(select(), { status: 409 })
   const content = (kind: 'stream' | 'poster' | 'download') => library.content({ id, kind, head: false }, call)
   const status = async () => (await library.conversion({ id }, call)).status
   const { rows } = await db.query('SELECT storage_path FROM media_items WHERE id=$1', [id])
@@ -108,6 +111,8 @@ test('conversion recovery, publication and deletion', { skip: !databaseUrl, time
       storage.wake()
       for (let attempt = 0; attempt < 300 && (await status()) !== 'ready'; attempt++) await delay(50)
       assert.equal(await status(), 'ready')
+      await select()
+      assert.equal((await library.read({ id }, call)).recommended, true)
       const copy = await readFile(playback)
       assert.notDeepEqual(copy, video)
       assert.deepEqual(await readFile(original), video)

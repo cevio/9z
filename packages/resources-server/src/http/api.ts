@@ -93,9 +93,18 @@ export function manage(
 export function operationApi<S extends z.ZodType, T>(
   select: (model: Context['models']['resourceManagement']) => ModelOperation<S, Actor | null, T>,
   mode?: Mode,
+  committed?: (ctx: Context) => void,
 ) {
-  return manage((ctx, body, call) => {
+  return manage(async (ctx, body, call) => {
     const operation = select(ctx.models.resourceManagement)
-    return operation(operation.inputSchema.parse(body), call)
+    const result = await operation(operation.inputSchema.parse(body), call)
+    committed?.(ctx)
+    return result
   }, mode)
+}
+
+export function groupMutation<S extends z.ZodType, T>(
+  select: (model: Context['models']['resourceManagement']) => ModelOperation<S, Actor | null, T>,
+) {
+  return operationApi(select, RpcMode.Unary, ctx => ctx.emit('resource/groups-changed'))
 }

@@ -6,6 +6,7 @@ import type { Section } from './routes.js'
 type Model = Context['models']['mediaLibrary']
 export type Member = ReturnType<typeof homeMemberAccount>
 export type MediaPage = Awaited<ReturnType<Model['list']>>
+export type MediaDetails = Awaited<ReturnType<Model['read']>>
 export type MediaFile = MediaPage['items'][number]
 export type TagInfo = MediaFile['tags'][number] & { covers?: Awaited<ReturnType<Model['directory']>>[number]['covers'] }
 export type MediaAccess = Awaited<ReturnType<Model['access']>>

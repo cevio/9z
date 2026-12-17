@@ -5,6 +5,14 @@ export type Menu = keyof typeof pages
 export const managementPath = (menu: Menu) => `manage/directory/${menu}`
 export const apiPath = (path: string) => gatewayHomPath(resource, path)
 
+export const searchLimit = 80
+export function resourceSearch(text: string) {
+  return text
+    .trim()
+    .slice(0, searchLimit)
+    .replace(/\p{Cs}$/u, '')
+}
+
 export function projectPath(project: string, query = ''): string {
   const path = gatewayViewPath(resource, `view/${encodeURIComponent(project)}`)
   return query ? `${path}?q=${encodeURIComponent(query)}` : path

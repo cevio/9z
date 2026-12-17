@@ -1,6 +1,7 @@
 import { defineModelOperation, type ModelCall } from '@ainess/model'
-import { IsNull } from 'typeorm'
+import { IsNull, Not } from 'typeorm'
 import { z } from 'zod'
+import { homeSettings, galleryOptions } from '../protocol/configs.js'
 import { Item } from '../entities/media.js'
 import { extensions, video } from '../protocol/media.js'
 import { fileBytes, sizeOf, playback, poster } from '../services/files.js'
@@ -51,6 +52,55 @@ async function content(a: Access, { id, kind, range, head }: z.output<typeof fil
 }
 export const files = {
   content: operation(fileInput, content),
+  featured: defineModelOperation({
+    schema: z.strictObject({ kind: z.enum(['image', 'video']) }),
+    inject: ['typeorm', 'businessConfigs', 'mediaStorage'],
+    async execute({ kind }, { signal }: ModelCall<null>, { typeorm, businessConfigs, mediaStorage }) {
+      signal?.throwIfAborted()
+      const { limit, byUpload } = galleryOptions(businessConfigs.read(homeSettings), kind)
+      const db = typeorm.manager
+      const time = byUpload ? 'createdAt' : 'recommendedAt'
+      async function* pages() {
+        let cursor: { date: Date | null; id: string } | undefined
+        for (;;) {
+          signal?.throwIfAborted()
+          const query = db
+            .createQueryBuilder(Item, 'm')
+            .where({
+              shareId: Not(IsNull()),
+              recommendedAt: Not(IsNull()),
+              deleted: IsNull(),
+              playback: kind === 'video' ? 'ready' : 'not-applicable',
+            })
+            .orderBy(`m.${time}`, 'DESC')
+            .addOrderBy('m.id', 'DESC')
+            .limit(limit)
+          if (cursor) query.andWhere(`(m.${time}, m.id) < (:date, :id)`, cursor)
+          const rows = await query.getMany()
+          if (!rows.length) return
+          const items = await Promise.all(
+            rows.map(async row => {
+              signal?.throwIfAborted()
+              try {
+                await originalPath(mediaStorage.root, row)
+              } catch (error) {
+                if (error instanceof MediaError && error.status === 404) return null
+                throw error
+              }
+              if (kind === 'video' && (await conversionState({ db, storage: mediaStorage }, row)).status !== 'ready')
+                return null
+              return { owner: row.owner, shareId: required(row.shareId) }
+            }),
+          )
+          yield items.filter(row => row !== null)
+          if (rows.length < limit) return
+          const last = rows[rows.length - 1]
+          cursor = { date: last[time], id: last.id }
+        }
+      }
+      return { limit, pages: pages() }
+    },
+  }),
   publicOwner: defineModelOperation({
     schema: idInput,
     inject: ['typeorm'],

@@ -1,2 +1,2 @@
-import { operationApi } from '../../../http/api.js'
-export default operationApi(model => model.deleteGroup)
+import { groupMutation } from '../../../http/api.js'
+export default groupMutation(model => model.deleteGroup)

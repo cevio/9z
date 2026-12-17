@@ -19,6 +19,7 @@ export type ItemRow = FileInfo & {
   deleted: Date | null
   cleaned: Date | null
   shareId: string | null
+  recommendedAt: Date | null
   path: string
 }
 const date = { type: 'timestamptz', precision: 3 } as const
@@ -69,6 +70,7 @@ export const Item = new EntitySchema<ItemRow>({
     playbackHash: { ...hash, name: 'playback_sha256', nullable: true },
     deleted: { ...date, name: 'deleted_at', nullable: true },
     cleaned: { ...date, name: 'deletion_completed_at', nullable: true },
+    recommendedAt: { ...date, name: 'recommended_at', nullable: true },
     shareId: { type: 'uuid', name: 'share_id', unique: true, nullable: true },
     path: { type: 'text', name: 'storage_path', unique: true },
   },
@@ -76,6 +78,7 @@ export const Item = new EntitySchema<ItemRow>({
     { columns: ['owner', 'createdAt', 'id'] },
     { columns: ['owner', 'sha256'] },
     { columns: ['playback', 'changed'] },
+    { columns: ['playback', 'recommendedAt', 'id'], where: 'recommended_at IS NOT NULL' },
   ],
 })
 export type TagRow = Owned & { name: string; normalized: string; imageCount: number; videoCount: number }

@@ -27,7 +27,8 @@ export {
 
 export const homeService = 'home'
 export const homePreviewMethod = 'navigation.home.preview'
-export const homePreviewRequest = z.strictObject({ id: z.string().min(1), target: viewTargetSchema })
+export const homeBlockInput = z.strictObject({ id: z.string().min(1) })
+export const homePreviewRequest = homeBlockInput.extend({ target: viewTargetSchema })
 export const homeResolveMethod = 'navigation.home.resolve'
 export const frontNavigationPublishMethod = 'navigation.home.publish'
 export const frontNavigationListMethod = 'navigation.home.list'
@@ -156,7 +157,7 @@ export const homePageSchema = z.strictObject({
   blocks: z.array(
     z.discriminatedUnion('kind', [
       ...homeLocalBlockSchema.options,
-      z.strictObject({ kind: z.literal('rsc'), namespace: namespaceSchema, target: viewTargetSchema }),
+      homePreviewRequest.extend({ kind: z.literal('rsc'), namespace: namespaceSchema }),
     ]),
   ),
 })

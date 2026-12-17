@@ -1,4 +1,6 @@
 import { resource } from './protocol/routes.js'
+import { configProvider, publishBusinessConfigs } from '@9z/configs-shared'
+import { homeSettings } from './protocol/configs.js'
 import { siteBrand } from '@9z/home-shared/site-brand'
 import { publicHOMControllers } from '@9z/gateway-shared'
 import { typeormSubscription } from '@9z/service-start-shared'
@@ -27,13 +29,14 @@ export function createResourcesApp(address: RpcAddress) {
       use(registry, { address }),
       use(configCenter()),
       use(microWithRegistry({ services: [resource] })),
+      use(configProvider([homeSettings])),
       use(siteBrand),
       use(
         publicHOMControllers({
           directory: controllerDirectory,
           scopePage: scopedPage,
           renderPageError: pageError,
-          inject: ['siteBrand', 'micro', 'resourceView', 'models', ...operations],
+          inject: ['siteBrand', 'businessConfigs', 'micro', 'resourceView', 'models', ...operations],
         }),
       ),
       use(typeormFromConfig(typeormSubscription), {
@@ -44,6 +47,6 @@ export function createResourcesApp(address: RpcAddress) {
       }),
       use(models, { directory: new URL('./models/', import.meta.url) }),
     ],
-    entries: [use(microListener), use(publishNavigation)],
+    entries: [use(microListener), use(publishBusinessConfigs), use(publishNavigation)],
   })
 }

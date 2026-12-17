@@ -124,6 +124,27 @@ test('media model transactions, recovery and private storage', { skip: !database
   assert.equal((await complete(id, data)).id, reserved)
   assert.equal(item.width, 3)
   assert.equal(item.height, 4)
+  const feature = { id: reserved, enabled: true }
+  const recommended = async () => (await m.read({ id: reserved }, admin)).recommended
+  await t.test('only super admins can select a public file and a fresh share always starts unselected', async () => {
+    assert.equal(await recommended(), false)
+    await assert.rejects(grants.recommend(feature, admin), { status: 409 })
+    await m.visibility(feature, alice)
+    await assert.rejects(grants.recommend(feature, alice), { status: 403 })
+    await assert.rejects(grants.recommend(feature, { caller: { userId: other, level: userLevels.admin } }), {
+      status: 403,
+    })
+    await grants.recommend(feature, admin)
+    await m.visibility(feature, alice)
+    assert.equal(await recommended(), true)
+    await grants.recommend({ ...feature, enabled: false }, admin)
+    assert.equal(await recommended(), false)
+    await grants.recommend(feature, admin)
+    await m.visibility({ ...feature, enabled: false }, alice)
+    await m.visibility(feature, alice)
+    assert.equal(await recommended(), false)
+    await m.visibility({ ...feature, enabled: false }, alice)
+  })
   await t.test('lazy reads send only the declared bytes and HEAD never opens the file', async () => {
     const asset = { id: reserved, kind: 'image' } as const
     const get = await m.content({ ...asset, head: false }, alice)
@@ -213,6 +234,7 @@ test('media model transactions, recovery and private storage', { skip: !database
   assert.deepEqual(await m.tags({}, alice), [])
   const share = await m.visibility({ id: reserved, enabled: true }, alice)
   assert.ok(share.shareId)
+  await grants.recommend(feature, admin)
   assert.equal((await m.list({ visibility: 'public' }, alice)).items.length, 1)
   await Promise.all([
     m.visibility({ id: reserved, enabled: true }, alice).catch(e => assert.equal(e.status, 403)),
@@ -220,7 +242,9 @@ test('media model transactions, recovery and private storage', { skip: !database
   ])
   await grant(owner, true)
   assert.equal((await m.read({ id: reserved }, alice)).shareId, null)
+  assert.equal(await recommended(), false)
   await m.delete({ id: reserved }, alice)
+  await assert.rejects(grants.recommend(feature, admin), { status: 404 })
   await assert.rejects(complete(id, data), { status: 404 })
   await assert.rejects(m.readUpload({ id }, alice), { status: 404 })
   assert.equal((await grants.uploads({ page: 1, status: 'deleted' }, admin)).total, 1)

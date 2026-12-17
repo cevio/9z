@@ -1,3 +1,4 @@
+import { isSuperAdmin } from '@9z/user-center-shared/users'
 import { randomUUID } from 'node:crypto'
 import { In, IsNull, type EntityManager } from 'typeorm'
 import { z } from 'zod'
@@ -6,6 +7,8 @@ import { video, maxTags, maxTagInput, maxTagLength, normalizedNames } from '../p
 import {
   type Access,
   idInput,
+  toggleItem,
+  privateItem,
   empty,
   uuid,
   item,
@@ -170,7 +173,10 @@ async function tags({ db, actor }: Access) {
 export const library = {
   access: operation(empty, async ({ actor }) => actor),
   list: operation(listing, list),
-  read: operation(idInput, async (a, { id }) => detail(a, await item(a, id))),
+  read: operation(idInput, async (a, { id }) => {
+    const row = await item(a, id)
+    return { ...(await detail(a, row)), ...(isSuperAdmin(a.actor.level) && { recommended: !!row.recommendedAt }) }
+  }),
   tags: operation(empty, tags),
   directory: operation(empty, async access => {
     const result = await tags(access)
@@ -211,17 +217,17 @@ export const library = {
       return (await attached(tx.db, [row])).get(id) ?? []
     })
   }),
-  visibility: operation(idInput.extend({ enabled: z.boolean() }), (access, { id, enabled }) =>
+  visibility: operation(toggleItem, (access, { id, enabled }) =>
     change(access, id, async ({ db }, row) => {
       const shareId = enabled ? (row.shareId ?? randomUUID()) : null
-      await db.update(Item, { id }, { shareId })
+      await db.update(Item, { id }, enabled ? { shareId } : privateItem)
       return { id, shareId }
     }),
   ),
   delete: operation(idInput, async (access, { id }) => {
     const row = await change(access, id, async ({ db }, r) => {
       await replaceTags(db, r, new Map())
-      await db.update(Item, { id }, { deleted: new Date(), shareId: null })
+      await db.update(Item, { id }, { deleted: new Date(), ...privateItem })
       return r
     })
     return { id, cleaned: await cleanDeleted(access.db, access.storage, row) }

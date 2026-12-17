@@ -17,6 +17,7 @@ import {
   syncFolder,
 } from '../services/files.js'
 import {
+  privateItem,
   type Access,
   operation,
   lockWrite,
@@ -196,7 +197,7 @@ async function complete(access: Access, { id, sha256 }: z.output<typeof completi
         playbackSize: null,
         deleted: null,
         cleaned: null,
-        shareId: null,
+        ...privateItem,
       }
       await tx.insert(Item, media)
       await tx.update(

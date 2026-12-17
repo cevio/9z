@@ -1,2 +1,2 @@
-import { operationApi } from '../../../http/api.js'
-export default operationApi(model => model.updateGroup)
+import { groupMutation } from '../../../http/api.js'
+export default groupMutation(model => model.updateGroup)

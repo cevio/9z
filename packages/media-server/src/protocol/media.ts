@@ -26,6 +26,9 @@ export const states = {
   ready: '可播放',
 }
 export type Playback = keyof typeof states
+export function canRecommend(shareId: string | null, playback: Playback) {
+  return !!shareId && (playback === 'ready' || playback === 'not-applicable')
+}
 export const uploadStates = {
   'ready-upload': '已完成',
   uploading: '上传中',

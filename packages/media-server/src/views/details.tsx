@@ -204,8 +204,8 @@ export function Details({
       accept: open ? '确认改为私密' : '确认公开',
       danger: open,
       text: open
-        ? '所有使用此链接的外部页面将无法再次加载，已保存的副本无法收回。'
-        : `任何拿到链接的人都能免登录加载和保存“${file.filename}”。其他文件和标签仍受保护。${video(file.mediaType) ? '视频转换完成后才可播放。' : ''}`,
+        ? '文件将从首页撤下，原外链永久失效。已保存的副本无法收回。'
+        : `任何拿到链接的人都能免登录加载和保存“${file.filename}”。超级管理员可以将它推荐到首页。其他文件和标签仍受保护。${video(file.mediaType) ? '视频转换完成后才可播放。' : ''}`,
       run: async () => {
         const { shareId } = await request<{ shareId: string | null }>('items/visibility', {
           id: file.id,

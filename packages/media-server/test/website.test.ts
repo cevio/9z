@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, type Locator } from 'playwright-core'
 import { createAdminApp } from '@9z/admin-server'
 import { createAuthCenterApp } from '@9z/auth-center-server'
@@ -17,6 +18,7 @@ import {
 } from '@9z/auth-center-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import type {} from '@9z/configs-shared'
+import { homeContributions, listFrontNavigation, getHomeLayout, saveHomeLayout, getHomePreview } from '@9z/home-shared'
 import { createHomeApp } from '@9z/home-server'
 import { createUserCenterApp } from '@9z/user-center-server'
 import { startTestGateway } from '@9z/gateway-server/testing'
@@ -36,6 +38,9 @@ test('private media and super admin access through Gateway', {
 }, async t => {
   const { app, db, registry, directory, cleanup } = await startMedia(t)
   const { micro } = app.ctx
+  const settings = app.ctx.businessConfigs
+  const config = settings.definitions.find(def => def.key === 'home')
+  assert.ok(config)
   const home = await createHomeApp(registry.address).start()
   cleanup.defer(() => home.stop())
   const admin = await createAdminApp(registry.address).start()
@@ -190,8 +195,72 @@ test('private media and super admin access through Gateway', {
   assert.equal((await get(share(first))).status, 404)
   await visibility(true, bob, 404)
   await visibility(true, superuser, 404)
+  const recommend = (id: string, enabled: boolean, who = superuser, code = 200) =>
+    post('manage/recommend', { id, enabled }, who, code)
+  await recommend(first, true, '', 401)
+  await recommend(first, true, alice, 403)
+  await recommend(first, true, manager, 403)
+  await recommend(first, true, superuser, 409)
+  await post('manage/recommend', { id: first, enabled: true, owner: a }, superuser, 400)
   const { shareId } = await visibility(true)
   assert.ok(shareId && shareId !== first)
+  const blocks = homeContributions(await listFrontNavigation(micro)).filter(b => b.namespace === 'media')
+  const photos = blocks.find(b => b.title === '精选图片')
+  const videos = blocks.find(b => b.title === '精选视频')
+  assert.ok(photos && videos)
+  assert.deepEqual(settings.read(config), {
+    imageLimit: 6,
+    videoLimit: 3,
+    imageOrder: '最近推荐',
+    videoOrder: '最近推荐',
+  })
+  const homepage = async () => (await get('/')).text()
+  const featuredPhotos = () => getHomePreview(micro, photos)
+  await t.test('only explicitly selected public items appear in the two optional blocks', async () => {
+    assert.deepEqual((await featuredPhotos()).items, [])
+    assert.equal((await get('/-/media/navigation/home/preview')).status, 404)
+    assert.equal((await get('/-/media/rsc/render')).status, 404)
+    await assert.rejects(getHomePreview(micro, { ...photos, id: 'unknown' }), { code: 'NOT_FOUND' })
+    await recommend(first, true)
+    assert.deepEqual(await featuredPhotos(), { kind: 'gallery', format: 'image', items: [{ src: share(shareId) }] })
+    const layout = await getHomeLayout(micro)
+    assert.deepEqual(layout.blocks, [])
+    assert.doesNotMatch(await homepage(), /精选图片/u)
+    assert.deepEqual(
+      await saveHomeLayout(micro, {
+        revision: layout.revision,
+        blocks: blocks.map(({ id, namespace }) => ({ id, namespace, kind: 'rsc' })),
+      }),
+      { revision: 1 },
+    )
+    const html = await homepage()
+    assert.match(html, /精选图片/u)
+    assert.ok(html.includes(share(shareId)))
+    assert.doesNotMatch(html, /精选视频|图.png|a@example.org/u)
+    assert.ok(!html.includes(first))
+    await recommend(first, false)
+    assert.doesNotMatch(await homepage(), /精选图片/u)
+    assert.equal((await get(share(shareId))).status, 200)
+    await recommend(first, true)
+  })
+  await t.test('home settings change the selection independently of the saved layout', async () => {
+    const other = await post('items/visibility', { id: second, enabled: true }, bob)
+    await recommend(second, true)
+    await recommend(first, false)
+    await recommend(first, true)
+    settings.apply(config, { imageLimit: 1 })
+    assert.deepEqual((await featuredPhotos()).items, [{ src: share(shareId) }])
+    await db.query('UPDATE users SET forbidden=true WHERE id=$1', [a])
+    try {
+      assert.deepEqual((await featuredPhotos()).items, [{ src: share(other.shareId) }])
+    } finally {
+      await db.query('UPDATE users SET forbidden=false WHERE id=$1', [a])
+    }
+    settings.apply(config, { imageOrder: '最新上传' })
+    assert.deepEqual((await featuredPhotos()).items, [{ src: share(other.shareId) }])
+    settings.apply(config, { imageLimit: 6, imageOrder: '最近推荐' })
+    await post('items/visibility', { id: second, enabled: false }, bob)
+  })
   const shared = await get(share(shareId))
   assert.equal(shared.status, 200)
   assert.deepEqual(Buffer.from(await shared.arrayBuffer()), image)
@@ -200,6 +269,8 @@ test('private media and super admin access through Gateway', {
   assert.equal((await get(share(shareId))).status, 404)
   const reopened = await visibility(true)
   assert.notEqual(reopened.shareId, shareId)
+  assert.deepEqual((await featuredPhotos()).items, [])
+  await recommend(first, true)
   const file = `/-/media/items/download?id=${first}`
   await t.test('external embeds must use a public link even if the browser sends a session', async () => {
     const foreign = { origin: 'https://other.example' }
@@ -269,6 +340,7 @@ test('private media and super admin access through Gateway', {
       const denied = await get('/media/library', manager)
       assert.match(await denied.text(), /请联系超级管理员授权/u)
       await grant(adminId)
+      await recommend(first, true, manager, 403)
       assert.equal((await post('access', {}, manager)).userId, adminId)
       assert.equal((await post('manage/access', { enabled: true }, superuser)).total, 3)
       for (const cookie of [alice, manager]) {
@@ -294,6 +366,7 @@ test('private media and super admin access through Gateway', {
   })
   await t.test('an ineligible owner and a missing link have the same public response', async () => {
     await db.query('UPDATE users SET forbidden=true WHERE id=$1', [a])
+    assert.deepEqual((await featuredPhotos()).items, [])
     const blocked = await get(share(reopened.shareId))
     const missing = await get(share(randomUUID()))
     assert.equal(blocked.status, 404)
@@ -302,6 +375,7 @@ test('private media and super admin access through Gateway', {
     await db.query('UPDATE users SET forbidden=false WHERE id=$1', [a])
   })
   await grant(a, false)
+  assert.deepEqual((await featuredPhotos()).items, [])
   assert.equal((await get(share(reopened.shareId))).status, 404)
   assert.equal((await get(file, alice)).status, 403)
   await grant(a)
@@ -329,7 +403,7 @@ test('private media and super admin access through Gateway', {
     const { status } = await post('items/conversion', { id: movie }, alice)
     if (status === 'ready') break
     assert.notEqual(status, 'failed')
-    await new Promise(resolve => setTimeout(resolve, 150))
+    await delay(150)
   }
   const res = await get(stream, alice)
   assert.equal(res.status, 200)
@@ -352,6 +426,10 @@ test('private media and super admin access through Gateway', {
   assert.equal((await get(`/-/media/items/poster?id=${movie}`, alice)).status, 200)
   const link = share((await post('items/visibility', { id: movie, enabled: true }, alice)).shareId)
   assert.equal((await get(link, '', { range: 'bytes=0-4' })).status, 206)
+  await recommend(movie, true)
+  assert.deepEqual(await getHomePreview(micro, videos), { kind: 'gallery', format: 'video', items: [{ src: link }] })
+  assert.deepEqual((await featuredPhotos()).items, [])
+  assert.match(await homepage(), /精选视频/u)
   await t.test('GET and HEAD check access before revealing private metadata or parsing ranges', async () => {
     for (const [cookie, expected] of [
       ['', 401],
@@ -427,6 +505,46 @@ test('private media and super admin access through Gateway', {
   assert.ok(await loaded(link, 'video'))
   const embedded = share((await visibility(true)).shareId)
   assert.ok(await loaded(embedded, 'img'))
+  await t.test('public galleries omit empty slots and wait for the visitor to start playback', async () => {
+    const visitor = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    const requests: string[] = []
+    visitor.on('request', request => requests.push(request.url()))
+    try {
+      await visitor.goto(origin, { waitUntil: 'networkidle' })
+      const visible = visitor.locator('#main > div:visible')
+      assert.equal(await visible.count(), 1)
+      assert.equal(await visible.first().evaluate(element => getComputedStyle(element).paddingTop), '0px')
+      const player = visitor.getByRole('region', { name: '精选视频' }).locator('video')
+      assert.equal(await player.getAttribute('src'), link)
+      assert.equal(await player.getAttribute('preload'), 'none')
+      assert.ok(!requests.includes(origin + link))
+      await recommend(first, true)
+      await visitor.reload({ waitUntil: 'networkidle' })
+      assert.equal(await visible.count(), 2)
+      assert.equal(await visitor.getByRole('region', { name: '精选图片' }).locator('img').getAttribute('src'), embedded)
+      assert.equal(await visible.last().evaluate(element => getComputedStyle(element).borderTopWidth), '1px')
+      assert.ok(!requests.includes(origin + link))
+    } finally {
+      await visitor.close()
+    }
+  })
+  await t.test('the home canvas and preview dialog show the same public photos and videos as the homepage', async t => {
+    const editor = await browser.newPage()
+    t.after(() => editor.close())
+    await editor.context().setExtraHTTPHeaders({ cookie: superuser })
+    await editor.goto(`${origin}/control/overview`, { waitUntil: 'networkidle' })
+    const canvas = editor.getByRole('region', { name: '首页画布' })
+    const dialog = editor.getByRole('dialog', { name: '首页预览' })
+    for (const scope of [canvas, dialog]) {
+      if (scope === dialog) await editor.getByRole('button', { name: '预览', exact: true }).click()
+      const photo = scope.getByRole('region', { name: '精选图片' }).locator('img')
+      const video = scope.getByRole('region', { name: '精选视频' }).locator('video')
+      assert.equal(await photo.getAttribute('src'), embedded)
+      assert.equal(await video.getAttribute('src'), link)
+      assert.equal(await video.getAttribute('preload'), 'none')
+      assert.doesNotMatch((await scope.textContent()) ?? '', /图\.png|test\.mp4|a@example\.org/u)
+    }
+  })
   await visibility(false)
   // Start a new document so a browser-decoded image cannot satisfy the test without a network request.
   await external.reload()
@@ -480,6 +598,7 @@ test('private media and super admin access through Gateway', {
     },
   )
   await post('items/delete', { id: movie }, alice)
+  assert.deepEqual((await getHomePreview(micro, videos)).items, [])
   assert.equal((await get(link)).status, 404)
   assert.equal((await get(stream, alice)).status, 404)
   // A real PNG exceeding the legacy in-memory download limit, sent through the Gateway in bounded chunks.
@@ -617,6 +736,8 @@ test('private media and super admin access through Gateway', {
   await page.getByText('图.png', { exact: true }).first().waitFor()
   await click('设为公开')
   assert.equal(await page.getByRole('alertdialog').getAttribute('data-ui-theme'), 'site')
+  assert.match((await page.getByRole('alertdialog').textContent()) ?? '', /超级管理员.*推荐.*首页/u)
+  assert.equal(await page.getByRole('switch', { name: /推荐/u }).count(), 0)
   await click('确认公开')
   await page.getByLabel('文件地址').waitFor()
   assert.equal(await page.locator('[data-slot="field"]').getByLabel('文件地址').isEditable(), false)
@@ -984,6 +1105,9 @@ test('private media and super admin access through Gateway', {
     )
   })
   const url = detail.getByLabel('文件地址')
+  const feature = detail.getByRole('switch', { name: '推荐到首页' })
+  assert.equal(await feature.count(), 1)
+  assert.equal(await feature.isDisabled(), true)
   const copyButton = detail.getByRole('button', { name: '复制', exact: true })
   assert.equal(await url.count(), 0)
   assert.equal(await copyButton.count(), 0)
@@ -991,6 +1115,9 @@ test('private media and super admin access through Gateway', {
   const publicCard = page.locator('[data-slot="card"]').filter({ hasText: '公开' })
   await publicCard.getByRole('button', { name: '查看 图.png' }).click()
   await url.waitFor()
+  assert.equal(await feature.isChecked(), false)
+  await feature.click()
+  await feature.and(page.locator('[aria-checked=true]:enabled')).waitFor()
   assert.equal(await url.inputValue(), publicUrl)
   assert.equal(await url.isEditable(), false)
   assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth))
@@ -1008,6 +1135,8 @@ test('private media and super admin access through Gateway', {
   await visibility(false)
   await publicCard.getByRole('button', { name: '查看 图.png' }).click()
   await detail.getByText('私密', { exact: true }).waitFor()
+  assert.equal(await feature.isChecked(), false)
+  assert.equal(await feature.isDisabled(), true)
   assert.equal(await url.count(), 0)
   assert.equal(await copyButton.count(), 0)
   await t.test('returning to a super-admin tab as a granted administrator removes cross-owner details', async () => {
@@ -1174,6 +1303,8 @@ test('private media and super admin access through Gateway', {
     assert.equal((await response).status(), 200)
     await last.locator('img').evaluate((img: HTMLImageElement) => img.decode())
   })
+  const selected = await post('items/visibility', { id: second, enabled: true }, bob)
+  await recommend(second, true)
   await t.test('cancelling logout retains access and confirmation ends only the current web session', async () => {
     await visit('/media/library', bob)
     const confirm = page.getByRole('alertdialog')
@@ -1192,5 +1323,19 @@ test('private media and super admin access through Gateway', {
     await post('access', {}, bob, 401)
     assert.equal((await post('access', {}, alice)).userId, a)
   })
+  await t.test(
+    'a missing account service hides the gallery without interrupting Home and recovers on return',
+    async () => {
+      assert.ok((await homepage()).includes(share(selected.shareId)))
+      await users.stop()
+      const offline = await homepage()
+      assert.ok(!offline.includes(share(selected.shareId)))
+      assert.match(offline, /id="main"/u)
+      const restored = await createUserCenterApp(registry.address).start()
+      cleanup.defer(() => restored.stop())
+      const timeout = AbortSignal.timeout(8000)
+      while (!(await homepage()).includes(share(selected.shareId))) await delay(100, undefined, { signal: timeout })
+    },
+  )
   assert.deepEqual(errors, [])
 })

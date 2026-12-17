@@ -3,7 +3,7 @@ import { Empty, EmptyDescription } from '@9z/ui-shared/empty'
 import { Item, ItemContent, ItemDescription, ItemGroup } from '@9z/ui-shared/item'
 import { Separator } from '@9z/ui-shared/separator'
 import ArrowRight from 'lucide-react/icons/arrow-right'
-import type { HomePreview } from './home-layout.js'
+import type { HomeListPreview } from './home-layout.js'
 
 const date = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -32,17 +32,20 @@ function PublishedAt({ value, compact }: { value: string; compact?: boolean }) {
   )
 }
 
-export function HomeList({ title, data, newTab }: { title: string; data: HomePreview; newTab?: boolean }) {
+export function HomeHeading({
+  title,
+  more,
+  newTab,
+}: {
+  title: string
+  more?: HomeListPreview['more']
+  newTab?: boolean
+}) {
   const links = newTab ? { target: '_blank', rel: 'noreferrer' } : undefined
-  const {
-    items: [latest, ...others],
-    more,
-    empty,
-  } = data
   return (
-    <section aria-label={title} className="w-full min-w-0">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="m-0 text-[21px]/tight font-semibold tracking-tight">{title}</h2>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="m-0 text-[21px]/tight font-semibold tracking-tight">{title}</h2>
+      {more && (
         <ButtonLink
           href={more.href}
           {...links}
@@ -52,7 +55,21 @@ export function HomeList({ title, data, newTab }: { title: string; data: HomePre
           {more.title}
           <ArrowRight aria-hidden className={arrow} />
         </ButtonLink>
-      </div>
+      )}
+    </div>
+  )
+}
+
+export function HomeList({ title, data, newTab }: { title: string; data: HomeListPreview; newTab?: boolean }) {
+  const links = newTab ? { target: '_blank', rel: 'noreferrer' } : undefined
+  const {
+    items: [latest, ...others],
+    more,
+    empty,
+  } = data
+  return (
+    <section aria-label={title} className="w-full min-w-0">
+      <HomeHeading title={title} more={more} newTab={newTab} />
       {latest ? (
         <ItemGroup
           aria-label={`${title}列表`}

@@ -15,6 +15,10 @@
       "types": "./dist/account-menu.d.ts",
       "default": "./dist/account-menu.js"
     },
+    "./publisher": {
+      "types": "./dist/publisher.d.ts",
+      "default": "./dist/publisher.js"
+    },
     "./home-layout": {
       "types": "./dist/home-layout.d.ts",
       "default": "./dist/home-layout.js"
@@ -43,6 +47,10 @@
       "types": "./dist/home-content.d.ts",
       "default": "./dist/home-content.js"
     },
+    "./home-block": {
+      "types": "./dist/home-block.d.ts",
+      "default": "./dist/home-block.js"
+    },
     "./home-list": {
       "types": "./dist/home-list.d.ts",
       "default": "./dist/home-list.js"
@@ -59,7 +67,9 @@
     "@9z/gateway-shared": "workspace:*",
     "@9z/ui-shared": "workspace:*",
     "@9z/user-center-shared": "workspace:*",
+    "@ainess/micro": "4.0.0",
     "@ainess/rpc": "4.0.0",
+    "@ainess/rsc": "4.0.0",
     "lucide-react": "1.89.0",
     "zod": "4.6.7",
     "@9z/configs-shared": "workspace:*",

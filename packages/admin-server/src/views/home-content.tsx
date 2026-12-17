@@ -1,5 +1,5 @@
 import { contributionKey, type HomeBlock } from '@9z/home-shared/home-layout'
-import { HomeList } from '@9z/home-shared/home-list'
+import { HomeBlockView } from '@9z/home-shared/home-block'
 import { SiteIntroduction } from '@9z/home-shared/site-intro'
 import { Badge } from '@9z/ui-shared/badge'
 import { ButtonLink } from '@9z/ui-shared/button-link'
@@ -17,7 +17,7 @@ export const lastLink = (items: Row[], block: Row) =>
 export function ServiceBlock({ block }: { block: Extract<HomeBlock, { kind: 'rsc' }> }) {
   const { catalog } = useEditor()
   const entry = catalog.get(contributionKey(block))
-  if (entry?.preview) return <HomeList title={entry.title} data={entry.preview} newTab />
+  if (entry?.preview) return <HomeBlockView title={entry.title} data={entry.preview} preview />
   return (
     <Item variant="muted" className="box-border w-full flex-nowrap gap-3 py-5">
       <ItemMedia className="self-center! translate-y-0! rounded-lg bg-background p-2.5">

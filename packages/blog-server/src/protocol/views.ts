@@ -6,14 +6,14 @@ import type { z } from 'zod'
 import type { CommentSnapshot } from '../models/interactions.js'
 import type { archiveFilter } from './inputs.js'
 import { type blogHome, blogPath, postPath } from './routes.js'
-import type { HomePreview } from '@9z/home-shared/home-layout'
+import type { HomeListPreview } from '@9z/home-shared/home-layout'
 
 type Result<Operation extends (...args: never[]) => unknown> = Awaited<ReturnType<Operation>>
 type Models = Context['models']
 export type PostOptionsPage = Result<Models['blogPosts']['options']>
 type Public = Models['blogPublic']
 type Read = { [K in keyof Public]: Result<Public[K]> }
-export function latestPostsList(posts: Read['latestPosts']): HomePreview {
+export function latestPostsList(posts: Read['latestPosts']): HomeListPreview {
   return {
     kind: 'list',
     more: { title: '全部日志', href: blogPath() },

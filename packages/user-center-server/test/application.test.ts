@@ -24,7 +24,7 @@ import pg from 'pg'
 import { chromium } from 'playwright-core'
 import { createUserCenterApp } from '../dist/app.js'
 import { startTestGateway } from '@9z/gateway-server/testing'
-import { checkPasskeys } from './support/passkeys.ts'
+import { checkPasskeys, checkSharedLogin } from './support/passkeys.ts'
 import { listenSmtp } from './support/smtp.ts'
 
 const host = '127.0.0.1'
@@ -171,13 +171,14 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const databaseConfigFile = join(directory, 'typeorm.config.yaml')
   const databaseConfig = { type: 'postgres', url: databaseUrl, schema, installExtensions: false, synchronize: true }
   await writeFile(databaseConfigFile, JSON.stringify(databaseConfig))
+  const accountFile = join(directory, 'user-center.config.yaml')
+  const accountSettings = {
+    verification: { secret: randomBytes(32).toString('hex') },
+    smtp: { ...smtp.address, tls: 'none', from: { name: 'Example', address: 'accounts@example.com' } },
+  }
   await writeFile(
-    join(directory, 'user-center.config.yaml'),
-    JSON.stringify({
-      passkey: { origin: passkeyOrigin },
-      verification: { secret: randomBytes(32).toString('hex') },
-      smtp: { ...smtp.address, tls: 'none', from: { name: 'Example', address: 'accounts@example.com' } },
-    }),
+    accountFile,
+    JSON.stringify({ ...accountSettings, passkey: { rpId: 'localhost', origins: [passkeyOrigin] } }),
   )
 
   listener.close()
@@ -1454,5 +1455,25 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       await delay(25, undefined, { signal: timeout })
     }
     assert.deepEqual(switchedProfile, { ...registeredProfile, nick_name: '另一资料库' })
+  })
+
+  await t.test('the parent and www share the session and passkeys across login and logout', async probe => {
+    const browser = await launchChrome(probe)
+    if (!browser) return
+    await users.stop()
+    // Load a fresh startup snapshot instead of racing the file watcher's debounce.
+    await center.close()
+    const rpId = 'example.test'
+    const origins = [`https://${rpId}`, `https://www.${rpId}`]
+    await writeFile(databaseConfigFile, JSON.stringify({ ...databaseConfig, synchronize: false }))
+    await writeFile(accountFile, JSON.stringify({ ...accountSettings, passkey: { rpId, origins } }))
+    await writeFile(join(directory, 'auth-center.config.yaml'), JSON.stringify({ web: { cookieDomain: rpId } }))
+    const sharedCenter = await ConfigCenterServer.listen({ directory, registry: registry.address, host, port: 0 })
+    cleanup.defer(() => sharedCenter.close())
+    const sharedUsers = await createUserCenterApp(registry.address).start()
+    cleanup.defer(() => sharedUsers.stop())
+    assert.deepEqual(sharedUsers.ctx.userCenterSettings.passkey, { rpId, origins })
+    await startTestAuthCenter(registry.address, cleanup)
+    await checkSharedLogin(browser, origin, { email, password: reset.password, userId, rpId })
   })
 })

@@ -19,7 +19,8 @@ import { challenges, ceremonyTimeout, requireRecent, confirmRecent } from './pas
 import { AccountError, DisabledAccountError, profileText } from './account.model.js'
 
 const session = z.strictObject({ userId: z.uuid(), sessionId: z.string().min(1), authTime: z.int().positive() })
-const owner = z.strictObject({ session, origin: z.string() })
+const site = z.strictObject({ rpId: z.string(), origin: z.string() })
+const owner = site.extend({ session })
 const noParams = z.strictObject({})
 const id = z.uuid()
 
@@ -32,21 +33,21 @@ export const passkeySchemas = {
   register: owner.extend({ input: z.union([noParams, registration]) }),
   rename: owner.extend({ input: z.strictObject({ id, name: profileText.min(1).max(passkeyNameLimit) }) }),
   remove: owner.extend({ input: z.strictObject({ id }) }),
-  authenticate: z.strictObject({
-    origin: z.string(),
+  authenticate: site.extend({
     context: authenticationContext,
     input: z.union([noParams, assertion]),
   }),
   confirm: owner.extend({ verifiedUserId: z.uuid() }),
 }
 export type PasskeyOwner = z.infer<typeof owner>
+export type PasskeySite = z.infer<typeof site>
 
 function rejected() {
   return new AccountError(400, '通行密钥验证失败，请重试或使用其他登录方式。')
 }
 
-function scope({ session, origin }: PasskeyOwner) {
-  return { user_id: session.userId, rp_id: new URL(origin).hostname }
+function scope({ session, rpId }: PasskeyOwner) {
+  return { user_id: session.userId, rp_id: rpId }
 }
 
 async function descriptors(db: DataSource, owner: PasskeyOwner) {
@@ -193,8 +194,7 @@ const model = defineModel('userPasskeys', {
   authenticate: defineModelOperation({
     schema: passkeySchemas.authenticate,
     inject: ['typeorm', 'ioredis', 'micro'],
-    async execute({ context, origin, input }, { signal }, { typeorm, ioredis, micro }) {
-      const rpID = new URL(origin).hostname
+    async execute({ context, origin, rpId, input }, { signal }, { typeorm, ioredis, micro }) {
       const actor = 'session' in context ? context.session : undefined
       const challenge =
         'session' in context
@@ -202,10 +202,10 @@ const model = defineModel('userPasskeys', {
           : challenges(ioredis, origin, 'login', context.loginChallenge)
       signal?.throwIfAborted()
       if (!('response' in input)) {
-        const allowCredentials = actor ? await descriptors(typeorm, { session: actor, origin }) : undefined
+        const allowCredentials = actor ? await descriptors(typeorm, { session: actor, origin, rpId }) : undefined
         if (allowCredentials?.length === 0) throw missing()
         const options = await generateAuthenticationOptions({
-          rpID,
+          rpID: rpId,
           timeout: ceremonyTimeout,
           userVerification: 'required',
           allowCredentials,
@@ -219,7 +219,7 @@ const model = defineModel('userPasskeys', {
       const identity = await typeorm.transaction(async tx => {
         const keys = tx.getRepository(userPasskeyEntity)
         const key = await keys.findOne({
-          where: { rp_id: rpID, credential_id: response.id },
+          where: { rp_id: rpId, credential_id: response.id },
           lock: { mode: 'pessimistic_write' },
         })
         if (!key || (actor && actor.userId !== key.user_id)) throw rejected()
@@ -230,7 +230,7 @@ const model = defineModel('userPasskeys', {
           response,
           expectedChallenge: input.challenge,
           expectedOrigin: origin,
-          expectedRPID: rpID,
+          expectedRPID: rpId,
           requireUserVerification: true,
           credential: { id: key.credential_id, publicKey: new Uint8Array(key.public_key), counter: key.sign_count },
         }).catch(() => {

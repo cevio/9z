@@ -13,6 +13,7 @@
 - `src/services/auth-center.service.ts` 协调授权。`src/adapters/` 定义统一授权出口、Web 参数校验及响应转换。`src/stores/web-store.ts` 管理 Redis 续接状态、会话、过期和撤销。
 - 适配器基类的 `logout()` 统一编排退出。场景通过 `logoutInput()` 提供撤销命令，通过注入的撤销操作处理会话，并通过 `logoutReturn()` 映射结果。基类应用统一的响应默认值。
 - 用户中心完成账号验证并通过内部 RPC 提交可信身份。用户 ID 和认证时间由用户中心服务端生成。会话凭证通过 Cookie 交付。
+- `services/web-session-settings.service.ts` 读取 `auth-center.config.yaml` 的 `web.cookieDomain`。Web 适配器按同一配置签发、读取和清除会话 Cookie。省略域名时使用 `__Host-9z_session`，共享父域时使用 `__Secure-9z_session`。登录挑战和 MCP 临时 Cookie 仅供当前主机使用。
 - `readEpoch` 和 `revoke` 管理 Redis 凭据标记。`src/stores/credentials.ts` 维护 Web 和 OAuth 共用的版本判定、摘要与 OAuth 期限，标记保留时间覆盖最长凭据寿命和续接。`identity` 通过 Web 适配器的 `check()` 读取已验证身份，缺少有效会话时返回 `null`。
 - Registry 登记、Micro 调用、停机注销和浏览器入口由[用户中心的 Gateway 集成测试](../user-center-server/AGENTS.md)覆盖，需设置 `USER_CENTER_PG_TEST_URL`。
 - 涉及 Redis 的改动分别验证单节点和实际集群。本包存储测试默认启动本机 `redis-server`。集群测试按 [README.md](README.md#验证) 设置 `AUTH_CENTER_TEST_REDIS_NODES`，值为逗号分隔的本机端口列表。

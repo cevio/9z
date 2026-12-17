@@ -291,7 +291,7 @@ test('account forms stream Flight and use their declared submission APIs', async
   })
   ctx.provide('siteBrand', { current: { name: '订阅标题', titleSeparator: '—' } })
   ctx.provide('userCenterView', { account: view })
-  ctx.provide('userCenterSettings', { verificationSecret: 'unused', passkeyOrigin: undefined })
+  ctx.provide('userCenterSettings', { verificationSecret: 'unused', passkey: undefined })
   const directory = new URL('../dist/controllers/', import.meta.url)
   await ctx
     .plugin(publicHOMControllers({ directory, inject: ['siteBrand', 'userCenterView', 'userCenterSettings'] }))

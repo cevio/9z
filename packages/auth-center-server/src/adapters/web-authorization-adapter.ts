@@ -12,15 +12,20 @@ import {
 } from './base-authorization-adapter.js'
 
 const localOrigin = 'https://website.invalid'
-export const sessionCookieName = '__Host-9z_session'
 export const flowCookieName = (challenge: string) => `__Secure-9z_flow-${challenge}`
 
 export function flowCookie(path: string, challenge: string, value: string, age = WEB_FLOW_AGE) {
   return `${flowCookieName(challenge)}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`
 }
 
-function sessionCookie(token: string, age: number) {
-  return `${sessionCookieName}=${token}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`
+function webSessionCookie(domain?: string) {
+  const name = domain ? '__Secure-9z_session' : '__Host-9z_session'
+  const scope = domain ? `Domain=${domain}; ` : ''
+  return {
+    read: (headers: Headers) => readCookie(headers.get('cookie'), name),
+    serialize: (token: string, age: number) =>
+      `${name}=${token}; ${scope}Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`,
+  }
 }
 
 type WebParams = { returnTo: string }
@@ -88,10 +93,12 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
   WebParams
 > {
   private readonly loginPath: string
+  private readonly sessionCookie: ReturnType<typeof webSessionCookie>
 
   constructor(
     private readonly services: WebAuthorizationServices,
     loginPath: string,
+    cookieDomain?: string,
   ) {
     super(
       (command, context) => services.execute(command, context),
@@ -101,11 +108,12 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
       },
     )
     this.loginPath = normalizeGatewayViewPath(loginPath)
+    this.sessionCookie = webSessionCookie(cookieDomain)
   }
 
   protected async checkState({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): Promise<WebState> {
     const webParams = normalizeWebParams(params, this.loginPath)
-    const token = readCookie(headers.get('cookie'), sessionCookieName)
+    const token = this.sessionCookie.read(headers)
     const identity = token ? await this.services.findSession(token) : null
     return { params: webParams, identity }
   }
@@ -126,23 +134,27 @@ export class WebAuthorizationAdapter extends BaseAuthorizationAdapter<
     return {
       body: { ok: true, redirectTo: continuation ?? authContinueLocation(returnTo) },
       view: { href: returnTo },
-      ...(session && { headers: { 'set-cookie': [sessionCookie(session.token, session.maxAge)] } }),
+      ...(session && { headers: { 'set-cookie': [this.sessionCookie.serialize(session.token, session.maxAge)] } }),
     }
   }
 
   protected logoutInput({ headers, params }: AuthorizationRequest<AuthorizationScene.Web>): WebLogoutCommand {
-    return { ...normalizeWebParams(params), token: readCookie(headers.get('cookie'), sessionCookieName) }
+    return { ...normalizeWebParams(params), token: this.sessionCookie.read(headers) }
   }
 
   protected logoutReturn({ returnTo }: WebParams): ResponseParts<WebResponse> {
     return {
-      headers: { 'set-cookie': [sessionCookie('', 0)] },
+      headers: { 'set-cookie': [this.sessionCookie.serialize('', 0)] },
       body: { ok: true, redirectTo: returnTo },
     }
   }
 }
 
-export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore, loginPath: string) {
+export function createWebAuthorizationAdapter(
+  store: RedisWebAuthorizationStore,
+  loginPath: string,
+  cookieDomain?: string,
+) {
   return new WebAuthorizationAdapter(
     {
       findSession: token => store.findSession(token),
@@ -160,5 +172,6 @@ export function createWebAuthorizationAdapter(store: RedisWebAuthorizationStore,
       },
     },
     loginPath,
+    cookieDomain,
   )
 }

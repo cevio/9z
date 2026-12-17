@@ -2,7 +2,21 @@ import assert from 'node:assert/strict'
 import { requestAuthorization } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import type { MicroClient } from '@ainess/micro'
-import type { Browser } from 'playwright-core'
+import type { Browser, CDPSession } from 'playwright-core'
+
+async function authenticator(cdp: CDPSession) {
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+  return authenticatorId
+}
 
 export async function checkPasskeys(
   browser: Browser,
@@ -37,19 +51,6 @@ export async function checkPasskeys(
   page.on('pageerror', e => errors.push(e.message))
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
-  async function authenticator() {
-    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    })
-    return authenticatorId
-  }
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const keys = page.getByRole('tab', { name: '通行密钥' })
   const profile = `${origin}/user-center/profile`
@@ -84,7 +85,7 @@ export async function checkPasskeys(
   assert.equal(await nickname.inputValue(), '未保存的昵称')
   await keys.click()
   await page.getByText('尚未添加通行密钥').waitFor()
-  const first = await authenticator()
+  const first = await authenticator(cdp)
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: first, enabled: false })
   const options = page.waitForResponse(`${endpoint}register`)
   await button('添加密钥').click()
@@ -163,7 +164,7 @@ export async function checkPasskeys(
   assert.equal((await post('remove', { expectedUserId: otherId, id: key.id }, otherCookie)).status, 404)
   assert.equal((await post('rename', { expectedUserId, id: key.id, name: '  ' })).status, 400)
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: first })
-  await authenticator()
+  await authenticator(cdp)
   const old = await staleSession()
   const denied = await post('register', { expectedUserId }, old)
   assert.equal(denied.status, 403)
@@ -294,4 +295,94 @@ export async function checkPasskeys(
   assert.equal(page.url(), profile)
   assert.equal(listRequests, 0)
   assert.deepEqual(errors, [])
+}
+
+export async function checkSharedLogin(
+  browser: Browser,
+  gateway: string,
+  { email, password, userId, rpId }: { email: string; password: string; userId: string; rpId: string },
+) {
+  const root = `https://${rpId}`
+  const www = `https://www.${rpId}`
+  const other = `https://other.${rpId}`
+  const profile = '/user-center/profile'
+  const page = await browser.newPage()
+  page.setDefaultTimeout(7000)
+  // Route the test origins to the same isolated Gateway while Chrome handles cookies and WebAuthn.
+  await page.route('https://**/*', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (![root, www, other].includes(url.origin)) return route.abort()
+    const headers = await request.allHeaders()
+    // Chrome adds Fetch Metadata after Playwright's interception point.
+    if (headers.origin === url.origin) headers['sec-fetch-site'] = 'same-origin'
+    const response = await route.fetch({
+      url: gateway + url.pathname + url.search,
+      headers: { ...headers, host: url.host },
+      maxRedirects: 0,
+    })
+    await route.fulfill({ response })
+  })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  const authenticatorId = await authenticator(cdp)
+  const keys = page.getByRole('tab', { name: '通行密钥' })
+  const session = async (url: string) =>
+    (await page.context().cookies(url)).find(cookie => cookie.name === '__Secure-9z_session')
+  await page.goto(`${root}/user-center/login`)
+  await page.locator('#login-email').fill(email)
+  await page.locator('#login-password').fill(password)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await page.getByRole('heading', { name: '已登录' }).waitFor()
+  const shared = await session(root)
+  assert.ok(shared)
+  assert.equal(shared.domain, `.${rpId}`)
+  assert.equal(shared.value, (await session(www))?.value)
+  await page.goto(www + profile)
+  await keys.click()
+  await page.getByRole('button', { name: '添加密钥' }).click()
+  await page.getByText('通行密钥已添加。').waitFor()
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId })
+  assert.deepEqual(
+    credentials.map(key => key.rpId),
+    [rpId],
+  )
+  await page.goto(root + profile)
+  await keys.click()
+  await page.getByRole('button', { name: /^管理 / }).waitFor()
+  await page.goto(other + profile)
+  await page.getByRole('heading', { name: '个人信息' }).waitFor()
+  assert.equal(await keys.count(), 0)
+  const cookie = `${shared.name}=${shared.value}`
+  for (const [target, origin] of [
+    [other, other],
+    [www, root],
+  ]) {
+    const denied = await page.request.post(`${gateway}/-/user-center/passkeys/register`, {
+      headers: { host: new URL(target).host, origin, cookie, 'sec-fetch-site': 'same-origin' },
+      data: { expectedUserId: userId },
+    })
+    assert.equal(denied.status(), 403)
+  }
+  await page.goto(www + profile)
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await page.getByRole('button', { name: '确认退出' }).click()
+  await page.waitForURL(`${www}/`)
+  assert.equal(await session(root), undefined)
+  assert.equal(await session(www), undefined)
+  const old = await fetch(gateway + profile, { headers: { cookie }, redirect: 'manual' })
+  assert.equal(old.status, 302)
+  for (const [from, to] of [
+    [root, www],
+    [www, root],
+  ]) {
+    await page.context().clearCookies()
+    await page.goto(`${from}/user-center/login`)
+    await page.getByRole('button', { name: '使用通行密钥登录' }).click()
+    await page.getByRole('heading', { name: '已登录' }).waitFor()
+    await page.goto(to + profile)
+    await keys.click()
+    await page.getByText(/上次使用于/).waitFor()
+  }
 }

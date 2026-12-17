@@ -38,9 +38,19 @@ Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本
 
 在「个人信息 → 通行密钥」添加、重命名和移除密钥。一个账号可保存多把密钥。用户中心用本地 AAGUID 名称表提供初始名称，无法识别时使用简短编号。名称只供辨认，可双击或从菜单修改。移除后该密钥的所有同步副本均无法再登录本站，其他密钥和已登录的会话继续有效。移除本站的绑定不会删除设备或密码管理器上的记录。
 
-站点使用 `user-center.config.yaml` 中的 `passkey.origin`。本机使用 `http://localhost:3000`，部署时填写与浏览器地址栏一致的 HTTPS 来源，包含非默认端口，不含路径或末尾斜线。RP ID 取来源的主机名。未配置时隐藏入口，原有邮箱密码流程可独立使用。更改配置后重启用户中心。
+在 `user-center.config.yaml` 中为同一组通行密钥指定一个 RP ID，逐项列出可使用它的来源。省略整个 `passkey` 段会隐藏入口，邮箱密码流程可独立使用。更改配置后重启用户中心。
 
-用户中心根据页面请求的 `Host` 与配置来源的主机名和端口决定是否在首屏展示通行密钥。登录页的两种登录方式由 SSR 输出。浏览器接管后检查 WebAuthn 支持情况，设备不支持时仍可用密码登录。操作接口独立检查完整 `Origin` 和同源请求信息。
+```yaml
+passkey:
+  rpId: zlooks.cn
+  origins:
+    - https://zlooks.cn
+    - https://www.zlooks.cn
+```
+
+`rpId` 只填域名。每个来源必须使用该域名或其子域，填写完整 HTTPS 来源和非默认端口，省略路径和末尾斜线。本机可用 `http://localhost` 加端口。注册、登录、再次验证和密钥管理共用配置的 RP ID。已有密钥在 RP ID 保持不变时可继续使用，变更 RP ID 需要重新注册。若需共享登录状态，另在[授权中心](../auth-center-server/README.md#web-会话的域名)配置会话域名。
+
+用户中心根据页面请求的 `Host` 与配置来源的主机名和端口决定是否在首屏展示通行密钥。反向代理须保留外部 `Host`。登录页的两种登录方式由 SSR 输出。操作接口要求同源请求，`Origin` 必须匹配当前主机的完整配置来源。WebAuthn 按本次来源和统一 RP ID 验证，挑战和再次验证记录仍按来源隔离。
 
 个人信息页在授权中心确认 Web 会话后，由页面 Controller 并行读取账号、资料、导航和当前账号在该 RP 下的密钥摘要。RSC 仅传递管理用 ID、名称、同步能力、外接密钥标志、添加时间和上次登录时间。SSR 输出两个标签页及列表或空状态，默认展示基本资料。切换标签不另发列表请求。密钥变更按成功响应更新当前列表，重新进入页面时由服务端读取。
 
@@ -127,7 +137,9 @@ synchronize: true
 ```yaml
 # user-center.config.yaml
 passkey:
-  origin: "http://localhost:3000"
+  rpId: localhost
+  origins:
+    - http://localhost:3000
 verification:
   secret: replace-with-a-random-secret-at-least-32-characters
 smtp:

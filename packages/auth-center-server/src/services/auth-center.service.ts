@@ -7,6 +7,7 @@ import type { AuthorizationRequest, CheckDecision } from '../adapters/base-autho
 import { flowCookieName, flowCookie, type WebAuthorizationAdapter } from '../adapters/web-authorization-adapter.js'
 import { expiredLogin } from '../protocol/authorization-error.js'
 import { RedisWebAuthorizationStore } from '../stores/web-store.js'
+import type {} from './web-session-settings.service.js'
 
 type WebLogin = { challenge: string; binding: string; returnTo: string }
 
@@ -101,14 +102,17 @@ export function createAuthCenterService({
   createWebAdapter,
   submitPath,
 }: {
-  createWebAdapter(store: RedisWebAuthorizationStore): ConstructorParameters<typeof AuthCenter>[1]
+  createWebAdapter(
+    store: RedisWebAuthorizationStore,
+    cookieDomain?: string,
+  ): ConstructorParameters<typeof AuthCenter>[1]
   submitPath: string
 }) {
   return defineService('authCenter', {
-    inject: ['ioredis'],
+    inject: ['ioredis', 'webSessionSettings'],
     setup(ctx) {
       const store = new RedisWebAuthorizationStore(ctx.ioredis)
-      return new AuthCenter(store, createWebAdapter(store), submitPath)
+      return new AuthCenter(store, createWebAdapter(store, ctx.webSessionSettings.cookieDomain), submitPath)
     },
   })
 }

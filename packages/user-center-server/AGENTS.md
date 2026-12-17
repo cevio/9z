@@ -14,7 +14,7 @@
 - 登录页的 View Controller 使用请求 Cookie 检查已有会话，已登录的浏览器直接进入授权中心的续接页。续接路径由授权中心的公开契约生成。
 - `controllers/users/profile.rpc.ts` 承载内部 Micro 方法 `users.profile`，契约与调用函数来自 `@9z/user-center-shared/users`。Model 从 `services/user-profile-cache.service.ts` 读取用户资料。缓存按数据源和用户 ID 隔离，未命中时由缓存加载器查询 PostgreSQL，保存已缓存的字段后刷新对应条目及其过期时间。`controllers/users/access-level.rpc.ts` 承载内部方法 `users.access-level`，由 Model 读取 PostgreSQL 的当前账号等级。
 - `controllers/users/account.rpc.ts` 承载内部 Micro 方法 `users.account`。Controller 通过授权中心核实调用方转交的浏览器会话，Model 只读取当前会话本人的邮箱、昵称和头像，供后台外壳使用。
-- 登录和个人信息的页面 Controller 决定通行密钥入口是否可见。已登录的个人信息页直接调用 `userPasskeys.list`，通过 RSC 返回密钥摘要，首屏 HTML 包含列表或空状态。`controllers/passkeys/` 负责通行密钥操作请求编排。`http/passkey-route.ts` 校验来源和会话，`userPasskeys` Model 负责 WebAuthn、密钥归属、验证时效和存储。登录复用授权中心的 `inspect` 和 `apply`。密码重置保留密钥。通过隔离库和 Chrome 虚拟验证器验证新增、重命名、移除、再次验证和登录。
+- 登录和个人信息的页面 Controller 决定通行密钥入口是否可见。已登录的个人信息页直接调用 `userPasskeys.list`，通过 RSC 返回密钥摘要，首屏 HTML 包含列表或空状态。`controllers/passkeys/` 负责通行密钥操作请求编排。`http/passkey-route.ts` 从 `passkey.origins` 匹配当前主机并校验提交来源和会话。`userPasskeys` Model 按 `passkey.rpId` 统一注册、验证和管理密钥，挑战和再次验证记录按来源隔离。登录复用授权中心的 `inspect` 和 `apply`。密码重置保留密钥。通过隔离库和 Chrome 虚拟验证器验证新增、重命名、移除、再次验证、双域登录和同步退出。
 - 登录确认密码记录时在数据库共享锁内读取授权中心的凭据标记。密码重置 Model 持有写锁并在提交密码前撤销旧会话，撤销失败则回滚并释放验证码占用。
 - `accountManagement` 统一处理账号管理请求的来源和会话，向 Controller 传入已验证的操作者 ID。`controllers/users/forbidden.rpc.ts` 承载后台账号禁用和恢复操作。User Center Model 校验操作者当前的超级管理员权限并禁止超级管理员禁用自己。禁用时持有目标账号写锁并通过授权中心撤销会话。登录在验密后检查当前禁用状态，由 `login-forbidden.rsc.ts` 渲染 HTTP 403 错误页。
 - `test/application.test.ts` 通过 `USER_CENTER_PG_TEST_URL` 连接隔离的 PostgreSQL 测试库，未设置时整组跳过。组内的浏览器导航用例还需要 Google Chrome。

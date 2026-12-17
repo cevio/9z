@@ -31,11 +31,25 @@ Auth Center 从 User Center 获取当前账号及可委托权限。客户端指�
 
 应用通过 `@9z/mcp-shared` 的 `mcpOAuth` 自动挂载内部 `mcp.oauth`。`models.oauth.protocol` 负责动态注册、请求准备、决定、换码、刷新和撤销。`authorization.access` 独立校验凭证与操作范围。两者都不在 HOM 清单公开。MCP 启动时由服务端绑定登录后的续接地址，Web 会话组件只保存和恢复续接信息。授权页通过 `users.consent` 一次读取邮箱与可用权限。Redis 内按客户端与资源分槽，授权再按用户隔离。请求 10 分钟，码 60 秒，访问 1 小时，授权与刷新最长 30 天。注册与授权均有期限，Redis 数据丢失时需要重新注册、授权。禁用或重置密码同时使原 Web 与委托凭据失效。账号撤销标记保留 30 天加 15 分钟，标记到期不影响重置后新建的有效授权。
 
+## Web 会话的域名
+
+默认使用 `__Host-9z_session`，Cookie 只发送给签发它的主机。本机开发无需配置共享域名。若主域和子域由同一站点管理，可在配置中心设置父域并重启所有 Auth Center 实例。
+
+```yaml
+# auth-center.config.yaml
+web:
+  cookieDomain: zlooks.cn
+```
+
+填写裸域名，省略协议、端口、路径和前导点。启用后，授权中心统一签发、读取和清除 `__Secure-9z_session`，使用 `Domain=zlooks.cn`、`Path=/`、`HttpOnly`、`Secure` 和 `SameSite=Lax`。同一浏览器从任一域名登录后，另一域名的下一次请求使用同一份 Redis 会话。切换配置后需要重新登录。登录挑战以及 MCP 授权流程的临时 Cookie 仍限定在发起主机。
+
+**浏览器会将该 Cookie 发给父域及所有匹配的 HTTPS 子域。** 只有所有子域都可信时才启用。通行密钥的可信来源由[用户中心](../user-center-server/README.md#通行密钥)独立维护，不能限制 Cookie 的发送范围。
+
 ## Web 退出
 
 通过 Gateway 调用 `DELETE /-/auth-center/logout?scene=web&returnTo=%2F`，对应 `src/controllers/logout.rpc.ts` 声明的 `logout` HOM Controller。`scene=web` 必填，`returnTo` 接受同站路径，省略时回到首页。请求使用当前会话 Cookie，参数放在查询串。
 
-授权中心撤销当前会话后返回 `200` 和 `{ "ok": true, "redirectTo": "/" }`，并发送 `Cache-Control: no-store` 和清除 `__Host-9z_session` 的响应头。会话已失效或 Cookie 缺失时仍返回成功。浏览器请求通过 `Sec-Fetch-Site: same-origin` 验证来源，命令行调用可以直接携带 Cookie。
+授权中心撤销当前会话后返回 `200` 和 `{ "ok": true, "redirectTo": "/" }`，并发送 `Cache-Control: no-store` 和按签发时的名称、域及路径清除会话 Cookie 的响应头。共享该会话的域名同时退出，其他设备的独立会话继续有效。会话已失效或 Cookie 缺失时仍返回成功。浏览器请求通过 `Sec-Fetch-Site: same-origin` 验证来源，命令行调用可以直接携带 Cookie。
 
 适配器基类的 `logout()` 统一组装撤销命令、执行场景的撤销操作并规范化响应。Web 场景通过 `logoutInput()` 读取凭证和跳转参数，通过 `logoutReturn()` 生成清除 Cookie 的响应。
 

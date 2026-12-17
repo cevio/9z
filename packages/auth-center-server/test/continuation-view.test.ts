@@ -21,6 +21,41 @@ test('publishes the continuation view with its component stylesheet', async () =
   assert.ok(manifest.styles?.length, 'The continuation view needs a published stylesheet')
 })
 
+test('the configured domain determines which Web session is issued, read and cleared', async () => {
+  const revoked: string[] = []
+  const adapter = new WebAuthorizationAdapter(
+    {
+      async findSession(token) {
+        return { userId: token, authTime: 1 }
+      },
+      async revokeSession(token) {
+        revoked.push(token)
+      },
+      async execute({ data }) {
+        return data
+      },
+    },
+    userCenterLoginEntry.path,
+    'example.test',
+  )
+  const response = adapter.buildResponse({ data: { returnTo: '/', session: { token: 'shared', maxAge: 604800 } } })
+  assert.deepEqual(response.headers['set-cookie'], [
+    '__Secure-9z_session=shared; Domain=example.test; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax',
+  ])
+  const request = (cookie: string) => ({ scene: AuthorizationScene.Web, headers: new Headers({ cookie }) }) as const
+  const old = '__Host-9z_session=local'
+  assert.equal((await adapter.check(request(old))).kind, 'login_required')
+  const signedIn = request(`${old}; __Secure-9z_session=shared`)
+  const result = await adapter.check(signedIn)
+  assert.equal(result.kind, 'ready')
+  assert.equal(result.identity.userId, 'shared')
+  const logout = await adapter.logout(signedIn)
+  assert.deepEqual(revoked, ['shared'])
+  assert.deepEqual(logout.headers['set-cookie'], [
+    '__Secure-9z_session=; Domain=example.test; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax',
+  ])
+})
+
 test('validates the encoded return target before starting a Web authorization flow', async () => {
   const services = {
     async findSession() {

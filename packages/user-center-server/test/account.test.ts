@@ -20,6 +20,27 @@ import type { User } from '../dist/entities/user.js'
 import { initialPasskeyName } from '../dist/models/passkey.model.js'
 import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
 import userProfileModel from '../dist/models/user-profile.model.js'
+import { passkeySettings } from '../dist/services/account-settings.service.js'
+
+test('passkeys require explicit secure origins within the configured RP ID', () => {
+  const site = { rpId: 'example.test', origins: ['https://example.test', 'https://www.example.test:8443'] }
+  assert.deepEqual(passkeySettings.parse(site), site)
+  assert.equal(passkeySettings.parse(undefined), undefined)
+  assert.ok(passkeySettings.safeParse({ rpId: 'localhost', origins: ['http://localhost:3000'] }).success)
+  for (const invalid of [
+    { origin: site.origins[0] },
+    { ...site, origins: [] },
+    { ...site, rpId: 'www.example.test' },
+    { ...site, rpId: 'https://example.test' },
+    { ...site, origins: ['https://otherexample.test'] },
+    { ...site, origins: ['https://*.example.test'] },
+    { ...site, origins: ['https://example.test/'] },
+    { ...site, origins: ['http://example.test'] },
+    { rpId: '127.0.0.1', origins: ['https://127.0.0.1'] },
+  ]) {
+    assert.equal(passkeySettings.safeParse(invalid).success, false, JSON.stringify(invalid))
+  }
+})
 
 test('passkey labels use the local provider name or a unique editable fallback', () => {
   const id = '1122af7c-a5a8-4a66-8335-ffd193846d97'

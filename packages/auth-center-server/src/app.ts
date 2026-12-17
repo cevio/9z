@@ -22,6 +22,7 @@ import {
 import { authCenter, webAuthorizationInputs } from '@9z/auth-center-shared'
 import { createAuthCenterService } from './services/auth-center.service.js'
 import continuationView from './services/continuation-view.service.js'
+import webSessionSettings from './services/web-session-settings.service.js'
 
 export function createAuthCenterApp(
   address: RpcAddress,
@@ -37,8 +38,9 @@ export function createAuthCenterApp(
       use(configCenter()),
       use(mcpSettings(gatewayService)),
       use(ioredisFromConfig(redisSubscription)),
+      webSessionSettings,
       createAuthCenterService({
-        createWebAdapter: store => createWebAuthorizationAdapter(store, loginEntry.path),
+        createWebAdapter: (store, cookieDomain) => createWebAuthorizationAdapter(store, loginEntry.path, cookieDomain),
         submitPath: loginEntry.submitPath,
       }),
       createAuthorizationStarts({

@@ -7,9 +7,9 @@ import { passkeySchemas } from '../../models/passkey.model.js'
 
 const login = z.looseObject({ loginChallenge: loginChallengeSchema })
 
-export default passkeySubmission('login', async (ctx, { origin, body, cookie }, call) => {
+export default passkeySubmission('login', async (ctx, { body, cookie, ...site }, call) => {
   const { loginChallenge, ...input } = login.parse(body)
-  const request = passkeySchemas.authenticate.parse({ origin, context: { loginChallenge }, input })
+  const request = passkeySchemas.authenticate.parse({ ...site, context: { loginChallenge }, input })
   const authorize = authorizationClient(ctx.micro, call.signal)
   const flow = { challenge: loginChallenge, cookie }
   await authorize('inspect', flow)

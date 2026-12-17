@@ -70,6 +70,7 @@ test('authorization issues and clears a single flow cookie on the user-center in
   t.after(() => ctx.fiber.dispose())
   const connection = defineService('ioredis', { setup: () => redis })
   await connection.mount(ctx).await()
+  ctx.provide('webSessionSettings', { cookieDomain: undefined })
   await createAuthCenterService({
     createWebAdapter: store => createWebAuthorizationAdapter(store, userCenterLoginEntry.path),
     submitPath: userCenterLoginEntry.submitPath,
@@ -118,6 +119,7 @@ test('silent identity uses the Web adapter check without applying authorization'
     .await()
 
   const signedIn = new Headers({ cookie: '__Host-9z_session=fixture' })
+  ctx.provide('webSessionSettings', { cookieDomain: undefined })
   const signedOut = new Headers()
   const interrupted = new Headers()
   const unavailable = new Error('session store unavailable')

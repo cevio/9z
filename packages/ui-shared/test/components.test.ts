@@ -31,6 +31,44 @@ import { Textarea } from '@9z/ui-shared/textarea'
 import { createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+test('the shared progress bar exposes the same progress to readers and the indicator', async () => {
+  const { Progress } = await import('@9z/ui-shared/progress')
+  const html = renderToStaticMarkup(createElement(Progress, { value: 1, max: 4, 'aria-label': '上传' }))
+  assert.match(html, /role="progressbar"/u)
+  assert.match(html, /aria-valuenow="1"/u)
+  assert.match(html, /aria-valuemax="4"/u)
+  assert.match(html, /translateX\(-75%\)/u)
+})
+
+test('shared single selection and grouped buttons preserve their accessible states', async () => {
+  const { ToggleGroup, ToggleGroupItem } = await import('@9z/ui-shared/toggle-group')
+  const { ButtonGroup, ButtonGroupText } = await import('@9z/ui-shared/button-group')
+  const { AspectRatio } = await import('@9z/ui-shared/aspect-ratio')
+  const html = renderToStaticMarkup(
+    createElement(
+      Fragment,
+      null,
+      createElement(
+        ToggleGroup,
+        { type: 'single', defaultValue: 'a', variant: 'outline' },
+        createElement(ToggleGroupItem, { value: 'a' }, 'A'),
+        createElement(ToggleGroupItem, { value: 'b', disabled: true }, 'B'),
+      ),
+      createElement(ButtonGroup, { 'aria-label': '翻页' }, createElement(ButtonGroupText, null, '1 / 2')),
+      createElement(AspectRatio, { ratio: 2 }),
+    ),
+  )
+  assert.match(html, /<button[^>]*aria-checked="true"[^>]*>A/u)
+  assert.match(html, /<button[^>]*disabled=""[^>]*>B/u)
+  assert.match(html, /data-slot="button-group"/u)
+  assert.match(html, /data-slot="aspect-ratio"/u)
+  const spaced = renderToStaticMarkup(
+    createElement(ToggleGroup, { type: 'single', spacing: 2, style: { maxWidth: '100%' } }),
+  )
+  assert.match(spaced, /--gap:2/u)
+  assert.match(spaced, /max-width:100%/u)
+})
+
 test('the shared calendar exposes the selected day through the site button', async () => {
   const { Calendar, zhCN } = await import('@9z/ui-shared/calendar')
   const selected = new Date(2000, 1, 29)

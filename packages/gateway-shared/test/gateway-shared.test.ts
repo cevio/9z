@@ -34,6 +34,7 @@ import {
 } from '../dist/index.js'
 import { gatewayHomPath, gatewayViewPath, normalizeGatewayViewPath, splitRequestTarget } from '../dist/paths.js'
 import type { HomRequest, ViewRequestInput } from '../dist/index.js'
+import { downloadFrames } from '@9z/gateway-shared/protocol'
 
 const request: ViewRequestInput = {
   namespace: 'blog',
@@ -730,6 +731,46 @@ test('an opt-in streamed JSON method and single suffix download resolve through 
   assert.equal(await resolve('save.extra'), undefined)
 })
 
+test('cancelling a streamed download stops before opening or reading the next chunk', async t => {
+  for (const consumed of [0, 1]) {
+    await t.test(`after ${consumed} data frames`, async () => {
+      const controller = new AbortController()
+      let reads = 0
+      let closed = false
+      async function* source() {
+        try {
+          while (reads < 2) {
+            reads++
+            yield Uint8Array.of(reads)
+          }
+        } finally {
+          closed = true
+        }
+      }
+      const frames = downloadFrames(
+        {
+          streamed: true,
+          inline: true,
+          status: 200,
+          filename: 'stream.bin',
+          fallback: 'stream.bin',
+          type: 'application/octet-stream',
+          length: 2,
+          bytes: source(),
+        },
+        16,
+        controller.signal,
+      )
+      await frames.next()
+      if (consumed) await frames.next()
+      controller.abort()
+      await assert.rejects(frames.next(), { name: 'AbortError' })
+      assert.equal(reads, consumed)
+      assert.equal(closed, !!consumed)
+    })
+  }
+})
+
 test('binary HOM verifies attachment lengths and closes a partially consumed source', async () => {
   const metadata = {
     type: 'application/pdf',
@@ -777,6 +818,22 @@ test('binary HOM verifies attachment lengths and closes a partially consumed sou
     await assert.rejects(download({ ...metadata, ...bad }, []), RpcError)
   }
   assert.equal(closed, 8)
+  const partial = {
+    ...metadata,
+    streamed: true,
+    inline: true,
+    status: 206,
+    range: { start: 42, total: 100 },
+    etag: '"abc"',
+  }
+  const stream = await download(partial, [[1, 2]])
+  assert.deepEqual(stream.metadata, partial)
+  assert.ok(stream.frames)
+  assert.deepEqual(await buffer(stream.frames), Buffer.of(1, 2))
+  for (const range of [undefined, { start: -1, total: 100 }, { start: 99, total: 100 }])
+    await assert.rejects(download({ ...partial, range }, []), RpcError)
+  const large = await download({ ...metadata, streamed: true, inline: false, length: 2 ** 40 }, [])
+  await large.frames?.return?.()
 })
 
 test('cancellation at a frame boundary prevents JSON dispatch and attachment headers', async t => {

@@ -142,6 +142,10 @@
       "types": "./dist/components/tabs.d.ts",
       "default": "./dist/components/tabs.js"
     },
+    "./skeleton": {
+      "types": "./dist/components/skeleton.d.ts",
+      "default": "./dist/components/skeleton.js"
+    },
     "./spinner": {
       "types": "./dist/components/spinner.d.ts",
       "default": "./dist/components/spinner.js"
@@ -177,6 +181,26 @@
     "./radio-group": {
       "types": "./dist/components/radio-group.d.ts",
       "default": "./dist/components/radio-group.js"
+    },
+    "./progress": {
+      "types": "./dist/components/progress.d.ts",
+      "default": "./dist/components/progress.js"
+    },
+    "./toggle": {
+      "types": "./dist/components/toggle.d.ts",
+      "default": "./dist/components/toggle.js"
+    },
+    "./toggle-group": {
+      "types": "./dist/components/toggle-group.d.ts",
+      "default": "./dist/components/toggle-group.js"
+    },
+    "./button-group": {
+      "types": "./dist/components/button-group.d.ts",
+      "default": "./dist/components/button-group.js"
+    },
+    "./aspect-ratio": {
+      "types": "./dist/components/aspect-ratio.d.ts",
+      "default": "./dist/components/aspect-ratio.js"
     }
   },
   "scripts": {

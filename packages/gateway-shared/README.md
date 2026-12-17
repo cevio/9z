@@ -21,6 +21,10 @@ Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'`
 
 附件使用 `{ mode: RpcMode.ServerStream, binary: true }`。另声明 `pathParam: true` 时要求一个尾部路径段，具名方法优先匹配。处理函数返回 `{ type, filename, fallback, bytes }` 或已编码的 HOM 错误。成功首帧发送 200、媒体类型、文件名和 1 至 33,554,432 字节的长度，后续为原始字节。Gateway 校验元信息后按流转发，中途长度不符时终止。首帧及后续空闲超时分别为 30 秒。取消信号沿用调用方的 `signal`。
 
+同一入口可显式返回流式 `HomDownload`。除 `type, filename, fallback` 外，传入 `streamed: true`、`inline`、`status`、正整数 `length` 和惰性 `bytes: AsyncIterable<Uint8Array>`。可选 `etag` 和 `acceptRanges`。200 表示完整流，206 必须提供 `range: { start, total }`，其中 `start + length` 不得超过总长度。此模式不受内存附件 32 MiB 上限限制。原有附件契约保持不变。
+
+服务负责鉴权、处理请求方法与字节范围、核对实际文件和释放数据源。HEAD 只需要首帧，勿提前打开文件。范围无效时可返回编码的 HOM 错误和相应响应头。Gateway 根据元信息设置状态、长度、内联或下载、范围和缓存头。调用方取消或传输长度错误时停止流，不重放已发送字节。
+
 有文件的 API 声明 `RpcMode.ClientStream`，`hom.list` 以 `{ name, mode: RpcMode.ClientStream }` 公布。Gateway 只在 `upload.fields` 和 `upload.files` 发送表单与文件信息。每个文件包含 `fieldName`、`originalName`、可选 `mediaType` 和 `sizeBytes`。`call.input` 按文件顺序发送字节，不传服务器路径。先校验字段、文件数量和业务上限，再按各自 `sizeBytes` 读取。需要一次接收整个有界内容时可用 `readUpload(input, size)`，长短不符会拒绝。取消由信号传递，响应仍为单帧。Gateway 在调用结束后移除本机暂存。
 
 需要限制浏览器来源的 Controller 可调用 `allowsSameOriginRequest(request.headers)`。无 `Origin` 和 `Sec-Fetch-Site` 时允许调用。有来源信息时，要求唯一的 `Sec-Fetch-Site: same-origin`，如带有 `Origin`，它也必须唯一且为规范的来源地址。

@@ -6,6 +6,11 @@
 | --- | --- |
 | `@9z/ui-shared/avatar` | `Avatar`、`AvatarImage`、`AvatarFallback`、`AvatarBadge`、`AvatarGroup`、`AvatarGroupCount` |
 | `@9z/ui-shared/button` | `Button`、`buttonVariants` |
+| `@9z/ui-shared/button-group` | `ButtonGroup`、`ButtonGroupText`、`ButtonGroupSeparator` 和 `buttonGroupVariants`，用于相邻操作和计数 |
+| `@9z/ui-shared/toggle` | `Toggle`、`toggleVariants` |
+| `@9z/ui-shared/toggle-group` | `ToggleGroup`、`ToggleGroupItem`，用 `type` 选择单选或多选 |
+| `@9z/ui-shared/progress` | `Progress` 将 `value` 与 `max` 同步到进度指示器和读屏信息，默认最大值为 100 |
+| `@9z/ui-shared/aspect-ratio` | `AspectRatio` 通过 `ratio` 指定宽高比 |
 | `@9z/ui-shared/button-link` | 沿用 Button 样式的原生链接 `ButtonLink` |
 | `@9z/ui-shared/checkbox` | `Checkbox`，支持 `checked="indeterminate"` 半选状态 |
 | `@9z/ui-shared/radio-group` | `RadioGroup` 和 `RadioGroupItem`，支持默认指示器和自定义选项内容 |
@@ -15,6 +20,7 @@
 | `@9z/ui-shared/popover` | `Popover`、`PopoverTrigger`、`PopoverContent` 等浮层插槽 |
 | `@9z/ui-shared/calendar` | [New York Calendar](https://ui.shadcn.com/r/styles/new-york-v4/calendar.json) 基于 React DayPicker，提供 `Calendar`、`CalendarDayButton` 和简体中文 `zhCN`。与 Radix Popover、Select 组合使用，日期粒度与存储格式由消费页面决定 |
 | `@9z/ui-shared/dialog` | `Dialog`、`DialogTrigger`、`DialogContent`、`DialogTitle` 和弹窗插槽 |
+| `@9z/ui-shared/skeleton` | `Skeleton` 为待加载的内容保留位置 |
 | `@9z/ui-shared/spinner` | `Spinner` 可用 `icon` 传入图标组件，保留状态语义和旋转动画 |
 | `@9z/ui-shared/tabs` | `Tabs`、`TabsList`、`TabsTrigger` 和 `TabsContent` |
 | `@9z/ui-shared/badge` | `Badge` |

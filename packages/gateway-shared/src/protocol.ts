@@ -165,7 +165,7 @@ export const gatewayService = 'gateway'
 
 // The first frame describes an attachment or carries a regular HOM failure.
 export const maxDownloadBytes = 32 * 1024 * 1024
-export const downloadMetadata = z.strictObject({
+const attachment = z.strictObject({
   status: z.literal(200),
   type: z.string().regex(/^[\w.+-]+\/[\w.+-]+$/u),
   fallback: z.string().regex(/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/u),
@@ -176,12 +176,39 @@ export const downloadMetadata = z.strictObject({
     .refine(name => !/[\\/\p{Cc}\p{Cs}]/u.test(name)),
   length: z.int().positive().max(maxDownloadBytes),
 })
-export type HomDownload = { fallback: string; type: string; filename: string; bytes: Uint8Array }
+const stream = attachment
+  .extend({
+    streamed: z.literal(true),
+    inline: z.boolean(),
+    status: z.literal([200, 206]),
+    length: z.int().positive(),
+    etag: z
+      .string()
+      .regex(/^"[!#-~]*"$/u)
+      .optional(),
+    range: z.strictObject({ start: z.int().nonnegative(), total: z.int().positive() }).optional(),
+    acceptRanges: z.boolean().optional(),
+  })
+  .refine(({ status, range, length }) => (status === 206 ? !!range && range.start + length <= range.total : !range))
+export const downloadMetadata = z.union([attachment, stream])
+export type HomDownload =
+  | (z.output<typeof stream> & { bytes: AsyncIterable<Uint8Array> })
+  | { fallback: string; type: string; filename: string; bytes: Uint8Array }
 
 export async function* downloadFrames(result: HomDownload | Uint8Array, limit: number, signal: AbortSignal) {
   signal.throwIfAborted()
   if (result instanceof Uint8Array) {
     yield result
+    return
+  }
+  if ('streamed' in result) {
+    const { bytes, ...metadata } = result
+    yield encodeJson(stream.parse(metadata))
+    signal.throwIfAborted()
+    for await (const chunk of bytes) {
+      yield* rpcFrames(chunk, limit, signal)
+      signal.throwIfAborted()
+    }
     return
   }
   const { type, filename, bytes, fallback } = result

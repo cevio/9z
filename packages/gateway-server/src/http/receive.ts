@@ -72,10 +72,26 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
       if (download?.metadata) {
         const { type, filename, length, fallback } = download.metadata
         const name = encodeURIComponent(filename).replace(/['()*]/gu, c => `%${c.charCodeAt(0).toString(16)}`)
-        http.status = 200
-        http.body = Readable.from(download.frames, { objectMode: false })
+        const stream = 'streamed' in download.metadata ? download.metadata : undefined
+        if (http.method === 'HEAD') {
+          await download.frames.return?.()
+          http.body = null
+        } else http.body = Readable.from(download.frames, { objectMode: false })
+        http.status = download.metadata.status
+        if (stream) {
+          http.set('x-content-type-options', 'nosniff')
+          if (stream.etag) http.set('etag', stream.etag)
+          if (stream.acceptRanges || stream.range) http.set('accept-ranges', 'bytes')
+          if (stream.range) {
+            const { start, total } = stream.range
+            http.set('content-range', `bytes ${start}-${start + length - 1}/${total}`)
+          }
+        }
         http.set('content-type', type)
-        http.set('content-disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${name}`)
+        http.set(
+          'content-disposition',
+          `${stream?.inline ? 'inline' : 'attachment'}; filename="${fallback}"; filename*=UTF-8''${name}`,
+        )
         http.set('cache-control', 'private, no-store')
         http.set('content-length', String(length))
         return

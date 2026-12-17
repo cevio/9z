@@ -55,7 +55,7 @@ http:
 
 监听器读取 `http.port` 和 `http.shutdownTimeoutMs`。上传暂存目录必须是绝对路径。`maxJsonBytes` 的默认值为 65,524 字节。序列化后的 HOM 和 View 请求超出目标 RPC 方法的载荷上限时，Gateway 返回 413。
 
-显式发布 `RpcMode.Bidi` 和 `maxJsonBytes` 的方法按自己的 JSON 字节上限接收请求，HOM 元信息仍受方法请求帧上限约束。公开的二进制服务端流可使用单个动态尾段。Gateway 将通过校验的附件元信息转换为下载头，按流传输文件并设置 `private, no-store`。详见[公开 HOM 清单](../gateway-shared/README.md#具名-controller)。
+显式发布 `RpcMode.Bidi` 和 `maxJsonBytes` 的方法按自己的 JSON 字节上限接收请求，HOM 元信息仍受方法请求帧上限约束。公开的二进制服务端流可使用单个动态尾段。Gateway 将通过校验的附件元信息转换为下载头，按流传输文件并设置 `private, no-store`。显式声明 `streamed: true` 的通用流还支持大文件、内联、ETag、HEAD 和单段 206 响应。目标服务处理文件授权和 Range，Gateway 根据已经校验的首帧设置状态、长度与响应头，HEAD 结束帧读取且不发送正文。详见[公开 HOM 清单](../gateway-shared/README.md#具名-controller)。
 
 ### 启动
 

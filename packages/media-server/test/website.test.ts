@@ -1,0 +1,1033 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import sharp from 'sharp'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { randomBytes, randomUUID } from 'node:crypto'
+import test from 'node:test'
+import { chromium } from 'playwright-core'
+import { createAdminApp } from '@9z/admin-server'
+import { createAuthCenterApp } from '@9z/auth-center-server'
+import {
+  authCenter,
+  decodeAuthorizationResult,
+  encodeAuthorizationCommand,
+  webAuthorizationMethod,
+} from '@9z/auth-center-shared'
+import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
+import type {} from '@9z/configs-shared'
+import { createHomeApp } from '@9z/home-server'
+import { createUserCenterApp } from '@9z/user-center-server'
+import { startTestGateway } from '@9z/gateway-server/testing'
+import { databaseUrl, startMedia } from './support/application.ts'
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+test('private media and super admin access through Gateway', {
+  skip: !databaseUrl,
+  timeout: 120000,
+}, async t => {
+  const { app, db, registry, directory, cleanup } = await startMedia(t)
+  const { micro } = app.ctx
+  const home = await createHomeApp(registry.address).start()
+  cleanup.defer(() => home.stop())
+  const admin = await createAdminApp(registry.address).start()
+  cleanup.defer(() => admin.stop())
+  const auth = await createAuthCenterApp(registry.address).start()
+  cleanup.defer(() => auth.stop())
+  const users = await createUserCenterApp(registry.address).start()
+  cleanup.defer(() => users.stop())
+  const origin = await startTestGateway(registry.address, cleanup, directory)
+  const session = async (userId: string) => {
+    const checked = decodeAuthorizationResult(
+      'check',
+      await micro.request(
+        authCenter,
+        webAuthorizationMethod,
+        encodeAuthorizationCommand('check', { cookie: '', scene: AuthorizationScene.Web }),
+      ),
+    )
+    assert.ok(checked.ok && checked.value.kind === 'login_required')
+    const identity = { userId, authTime: Date.now(), credentialEpoch: null }
+    const applied = decodeAuthorizationResult(
+      'apply',
+      await micro.request(
+        authCenter,
+        webAuthorizationMethod,
+        encodeAuthorizationCommand('apply', { flow: checked.value.flow, identity }),
+      ),
+    )
+    assert.ok(applied.ok)
+    const cookie = applied.value.headers?.['set-cookie']
+      ?.find(line => line.startsWith('__Host-9z_session='))
+      ?.split(';')[0]
+    assert.ok(cookie)
+    return cookie
+  }
+  const [a, b, adminId, root] = Array.from({ length: 4 }, () => randomUUID())
+  await db.query(
+    `INSERT INTO users(id,email,password_hash,level) VALUES
+  ($1,'a@example.org','x',0),($2,'b@example.org','x',0),($3,'admin@example.org','x',1),($4,'root@example.org','x',2)`,
+    [a, b, adminId, root],
+  )
+  const [alice, bob, manager, superuser] = await Promise.all([a, b, adminId, root].map(session))
+  const get = (path: string, cookie = '', headers: Record<string, string> = {}, method = 'GET') =>
+    fetch(origin + path, { method, headers: { cookie, ...headers }, redirect: 'manual' })
+  const post = async (path: string, body: unknown, cookie: string, status = 200) => {
+    const response = await fetch(`${origin}/-/media/${path}`, {
+      method: 'POST',
+      headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const text = await response.text()
+    assert.equal(response.status, status, `${path} ${text.slice(0, 160)}`)
+    return JSON.parse(text).data
+  }
+  const grant = (userId: string, enabled = true, status = 200) =>
+    post('manage/save', { userId, enabled }, superuser, status)
+  for (const path of [
+    'library',
+    'photos',
+    'videos',
+    'upload',
+    'tags',
+    `watch?id=${a}`,
+    `photos?id=${a}`,
+    `tags?id=${a}`,
+  ]) {
+    const target = `/media/${path}`
+    const anonymous = await get(target)
+    assert.equal(anonymous.status, 302)
+    assert.equal(anonymous.headers.get('location'), authStartLocation(AuthorizationScene.Web, target))
+    assert.equal((await get(`/media/${path}`, manager)).status, 403)
+  }
+  await post('list', {}, '', 401)
+  await post('access', {}, manager, 403)
+  assert.equal((await post('access', {}, superuser)).userId, root)
+  for (const [headers, status] of [
+    [{}, 200],
+    [{ 'sec-fetch-site': 'cross-site', origin: 'https://other.example' }, 403],
+  ] as const) {
+    const check = await fetch(`${origin}/-/media/manage/save`, {
+      method: 'POST',
+      headers: { cookie: superuser, 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ userId: a, enabled: false }),
+    })
+    assert.equal(check.status, status)
+  }
+  await post('list', {}, alice, 403)
+  await post('manage/save', { userId: a, enabled: true }, manager, 403)
+  const forbidden = await get('/media/library', alice)
+  assert.equal(forbidden.status, 403)
+  assert.match(await forbidden.text(), /你没有媒体访问权限/u)
+  await grant(adminId, true, 404)
+  await grant(root, true, 404)
+  await post('manage/save', { userId: adminId, enabled: true, targetLevel: 0 }, superuser, 400)
+  await grant(a)
+  await grant(b)
+  assert.equal((await post('manage/access', {}, superuser)).items.length, 2)
+  const wrongAccount = { filename: 'test.png', mediaType: 'image/png', size: 1, contentSha256: '0'.repeat(64) }
+  await post('uploads/create', { ...wrongAccount, expectedUserId: a }, bob, 409)
+  assert.deepEqual(await post('uploads/list', {}, bob), [])
+  const image = await sharp({ create: { width: 4, height: 3, channels: 4, background: 'red' } })
+    .png()
+    .toBuffer()
+  async function upload(data: Buffer, filename: string, mediaType: string, cookie: string) {
+    const sha256 = createHash('sha256').update(data).digest('hex')
+    const fields = {
+      filename,
+      mediaType,
+      size: data.length,
+      contentSha256: sha256,
+      expectedUserId: cookie === alice ? a : b,
+    }
+    const { id } = await post('uploads/create', fields, cookie)
+    assert.equal((await post('uploads/create', fields, cookie)).id, id)
+    await post('uploads/read', { id }, manager, 403)
+    const chunk = async (offset: number, hash: string, token: string) => {
+      const body = new FormData()
+      body.append('file', new Blob([new Uint8Array(data)]), 'part')
+      for (const [key, value] of Object.entries({ id, offset: String(offset), sha256: hash })) body.append(key, value)
+      return fetch(`${origin}/-/media/uploads/chunk`, {
+        method: 'POST',
+        body,
+        headers: { cookie: token, origin, 'sec-fetch-site': 'same-origin' },
+      })
+    }
+    assert.equal((await chunk(0, sha256, cookie === alice ? bob : alice)).status, 404)
+    assert.equal((await chunk(0, '0'.repeat(64), cookie)).status, 400)
+    assert.equal((await chunk(1, sha256, cookie)).status, 409)
+    assert.equal((await chunk(0, sha256, cookie)).status, 200)
+    const media = await post('uploads/complete', { id, sha256 }, cookie)
+    assert.equal((await post('uploads/complete', { id, sha256 }, cookie)).id, media.id)
+    return media.id as string
+  }
+  const first = await upload(image, '图.png', 'image/png', alice)
+  const second = await upload(image, '图.png', 'image/png', bob)
+  assert.notEqual(first, second)
+  const visibility = (enabled: boolean, who = alice, code = 200) =>
+    post('items/visibility', { id: first, enabled }, who, code)
+  const share = (key: string) => `/-/media/public?id=${key}`
+  assert.equal((await post('items/read', { id: first }, alice)).shareId, null)
+  assert.equal((await get(share(first))).status, 404)
+  await visibility(true, bob, 404)
+  await visibility(true, superuser, 404)
+  const { shareId } = await visibility(true)
+  assert.ok(shareId && shareId !== first)
+  const shared = await get(share(shareId))
+  assert.equal(shared.status, 200)
+  assert.deepEqual(Buffer.from(await shared.arrayBuffer()), image)
+  assert.ok(!shared.headers.get('content-disposition')?.includes(encodeURIComponent('图')))
+  await visibility(false)
+  assert.equal((await get(share(shareId))).status, 404)
+  const reopened = await visibility(true)
+  assert.notEqual(reopened.shareId, shareId)
+  const file = `/-/media/items/download?id=${first}`
+  await t.test('external embeds must use a public link even if the browser sends a session', async () => {
+    const foreign = { origin: 'https://other.example' }
+    const preview = `/-/media/items/image?id=${first}`
+    assert.equal((await get(preview, alice, foreign)).status, 403)
+    assert.equal((await get(preview, alice, foreign, 'HEAD')).status, 403)
+    assert.equal((await get(preview, alice, { 'sec-fetch-site': 'none' })).status, 200)
+    assert.equal((await get(share(reopened.shareId), '', foreign)).status, 200)
+  })
+  for (const [cookie, expected] of [
+    ['', 401],
+    [manager, 403],
+    [bob, 404],
+    [alice, 200],
+    [superuser, 200],
+  ] as const) {
+    const res = await get(file, cookie)
+    assert.equal(res.status, expected)
+    if (expected === 200) assert.deepEqual(Buffer.from(await res.arrayBuffer()), image)
+    const head = await get(file, cookie, {}, 'HEAD')
+    assert.equal(head.status, expected)
+    if (expected === 200) assert.equal(head.headers.get('content-length'), String(image.length))
+  }
+  await post('items/tags', { id: first, names: ['猫', ' 猫 ', 'Ａ', 'a'] }, alice)
+  await post('items/tags', { id: first, names: [] }, bob, 404)
+  await post('items/read', { id: first }, bob, 404)
+  assert.equal((await post('items/read', { id: first }, superuser)).id, first)
+  const tags = await post('tags', {}, alice)
+  assert.equal(tags[0].imageCount, 1)
+  assert.equal((await post('list', { tagId: tags[0].id }, alice)).items[0].id, first)
+  await post('items/tags', { id: first, names: ['  '] }, alice, 400)
+  await post('items/tags', { id: first, names: ['猫', 'A'] }, alice)
+  assert.equal((await post('tags', {}, alice))[0].imageCount, 1)
+  assert.equal((await get(`/media/photos?id=${first}`, bob)).status, 404)
+  assert.equal((await get(`/media/tags?id=${tags[0].id}`, bob)).status, 404)
+  assert.equal((await get(`/-/media/items/poster?id=${first}`, alice)).status, 404)
+  await post('items/delete', { id: first }, superuser, 404)
+  assert.equal((await post('tags', {}, alice)).length, 2)
+  assert.equal((await post('tags', {}, bob)).length, 0)
+  assert.equal((await post('manage/uploads', {}, superuser)).total, 2)
+  assert.equal(
+    (await post('manage/uploads', { keyword: 'a@example.org', visibility: 'public', kind: 'image' }, superuser)).total,
+    1,
+  )
+  assert.equal((await post('manage/uploads', { keyword: '图', visibility: 'private' }, superuser)).total, 1)
+  await t.test('personal and admin filters share inputs while preserving owner scope', async () => {
+    for (const filter of [{ visibility: 'all' }, { kind: 'photos' }]) {
+      await post('list', filter, alice, 400)
+      await post('manage/uploads', filter, superuser, 400)
+    }
+    const filter = { kind: 'image', visibility: 'private' }
+    assert.deepEqual((await post('list', filter, alice)).items, [])
+    assert.equal((await post('list', filter, bob)).items[0].id, second)
+    const all = await post('manage/uploads', filter, superuser)
+    assert.equal(all.total, 1)
+    assert.equal(all.items[0].mediaId, second)
+  })
+  assert.equal((await post('manage/access', { enabled: true }, superuser)).total, 2)
+  assert.equal((await post('manage/access', { enabled: false }, superuser)).total, 0)
+  assert.equal((await get('/control/media/manage/uploads', manager)).status, 403)
+  assert.equal((await get('/media/manage/access', superuser)).status, 404)
+  await post('manage/uploads', {}, manager, 403)
+  await post('manage/uploads', {}, alice, 403)
+  await db.query('UPDATE users SET level=1 WHERE id=$1', [a])
+  assert.equal((await get(file, alice)).status, 403)
+  await t.test('an ineligible owner and a missing link have the same public response', async () => {
+    const blocked = await get(share(reopened.shareId))
+    const missing = await get(share(randomUUID()))
+    assert.equal(blocked.status, 404)
+    assert.equal(missing.status, 404)
+    assert.deepEqual(await blocked.json(), await missing.json())
+  })
+  await db.query('UPDATE users SET level=0 WHERE id=$1', [a])
+  await grant(a, false)
+  assert.equal((await get(share(reopened.shareId))).status, 404)
+  assert.equal((await get(file, alice)).status, 403)
+  await grant(a)
+  assert.equal((await get(share(reopened.shareId))).status, 404)
+  const video = execFileSync('ffmpeg', [
+    '-loglevel',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=red:s=128x128:r=10:d=1',
+    '-c:v',
+    'libx264',
+    '-movflags',
+    'frag_keyframe+empty_moov',
+    '-f',
+    'mp4',
+    'pipe:1',
+  ])
+  const movie = await upload(video, 'test.mp4', 'video/mp4', alice)
+  const stream = `/-/media/items/stream?id=${movie}`
+  for (let i = 0; i < 80; i++) {
+    const { status } = await post('items/conversion', { id: movie }, alice)
+    if (status === 'ready') break
+    assert.notEqual(status, 'failed')
+    await new Promise(resolve => setTimeout(resolve, 150))
+  }
+  const res = await get(stream, alice)
+  assert.equal(res.status, 200)
+  const bytes = Buffer.from(await res.arrayBuffer())
+  assert.ok(bytes.length > 100)
+  for (const range of ['bytes=0-19', 'bytes=-20', 'bytes=20-']) {
+    const part = await get(stream, alice, { range })
+    assert.equal(part.status, 206)
+    assert.deepEqual(
+      Buffer.from(await part.arrayBuffer()),
+      range === 'bytes=-20' ? bytes.subarray(-20) : range === 'bytes=20-' ? bytes.subarray(20) : bytes.subarray(0, 20),
+    )
+  }
+  assert.equal((await get(stream, alice, { range: 'bytes=0-1,3-5' })).status, 400)
+  const unsatisfied = await get(stream, alice, { range: 'bytes=999999-' })
+  assert.equal(unsatisfied.status, 416)
+  assert.equal(unsatisfied.headers.get('content-range'), `bytes */${bytes.length}`)
+  assert.equal((await get(stream, bob, { range: 'bytes=999999-' })).status, 404)
+  assert.equal((await get(stream, alice, { range: 'bytes=0-4' }, 'HEAD')).status, 206)
+  assert.equal((await get(`/-/media/items/poster?id=${movie}`, alice)).status, 200)
+  const link = share((await post('items/visibility', { id: movie, enabled: true }, alice)).shareId)
+  assert.equal((await get(link, '', { range: 'bytes=0-4' })).status, 206)
+  await t.test('GET and HEAD check access before revealing private metadata or parsing ranges', async () => {
+    for (const [cookie, expected] of [
+      ['', 401],
+      [manager, 403],
+      [bob, 404],
+    ] as const) {
+      for (const method of ['GET', 'HEAD']) {
+        for (const id of [movie, randomUUID()]) {
+          const denied = await get(`/-/media/items/stream?id=${id}`, cookie, { range: 'bytes=999999-' }, method)
+          assert.equal(denied.status, expected)
+          assert.match(denied.headers.get('cache-control') ?? '', /no-store/u)
+          for (const header of ['etag', 'accept-ranges', 'content-range', 'content-disposition']) {
+            assert.equal(denied.headers.get(header), null)
+          }
+          assert.notEqual(denied.headers.get('content-length'), String(bytes.length))
+        }
+      }
+    }
+    for (const [path, cookie] of [
+      [stream, alice],
+      [stream, superuser],
+      [link, ''],
+    ] as const) {
+      const head = await get(path, cookie, { range: 'bytes=0-4' }, 'HEAD')
+      assert.equal(head.status, 206)
+      assert.equal(head.headers.get('accept-ranges'), 'bytes')
+      assert.equal(head.headers.get('content-length'), '5')
+      assert.equal(head.headers.get('content-range'), `bytes 0-4/${bytes.length}`)
+      assert.equal(head.headers.get('etag'), `"${createHash('sha256').update(bytes).digest('hex')}"`)
+      assert.equal(head.headers.get('x-content-type-options'), 'nosniff')
+      assert.equal((await head.arrayBuffer()).byteLength, 0)
+      const invalid = await get(path, cookie, { range: 'bytes=-0' }, 'HEAD')
+      assert.equal(invalid.status, 416)
+      assert.equal(invalid.headers.get('content-range'), `bytes */${bytes.length}`)
+    }
+    await post('items/retry', { id: movie }, superuser, 404)
+    await post('items/cancel', { id: movie }, bob, 404)
+    await post('items/conversion', { id: movie }, manager, 403)
+  })
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  cleanup.defer(() => browser.close())
+  const external = await browser.newPage()
+  external.setDefaultTimeout(10000)
+  const otherSite = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html')
+    response.end('<main></main>')
+  }).listen(0, '127.0.0.1')
+  await once(otherSite, 'listening')
+  cleanup.defer(() => {
+    otherSite.close()
+  })
+  const address = otherSite.address()
+  assert.ok(address && typeof address !== 'string')
+  await external.goto(`http://localhost:${address.port}/`)
+  async function loaded(url: string, kind: 'img' | 'video') {
+    return external.evaluate(
+      ({ url, kind }) =>
+        new Promise<boolean>(resolve => {
+          const element = document.createElement(kind)
+          const finish = (ok: boolean) => {
+            element.remove()
+            resolve(ok)
+          }
+          element.onload = () => finish(true)
+          element.onloadedmetadata = () => finish(true)
+          element.onerror = () => finish(false)
+          document.body.append(element)
+          element.src = url
+        }),
+      { url: origin + url, kind },
+    )
+  }
+  assert.ok(await loaded(link, 'video'))
+  const embedded = share((await visibility(true)).shareId)
+  assert.ok(await loaded(embedded, 'img'))
+  await visibility(false)
+  // Start a new document so a browser-decoded image cannot satisfy the test without a network request.
+  await external.reload()
+  assert.equal(await loaded(embedded, 'img'), false)
+  await external.context().setExtraHTTPHeaders({ cookie: alice })
+  assert.equal(await loaded(`/-/media/items/image?id=${first}`, 'img'), false)
+  await external.close()
+  await t.test(
+    'the admin video preview uses the playback copy and offers a retry without conversion controls',
+    async () => {
+      const viewer = await browser.newPage()
+      try {
+        await viewer.context().setExtraHTTPHeaders({ cookie: superuser })
+        await viewer.goto(`${origin}/control/media/manage/uploads`, { waitUntil: 'networkidle' })
+        const covers = viewer.locator('[data-slot="card"] img[src*="/-/media/"]')
+        await covers.nth(1).waitFor({ timeout: 8000 })
+        assert.equal(await covers.first().getAttribute('loading'), 'eager')
+        assert.equal(await covers.first().getAttribute('fetchpriority'), 'high')
+        assert.equal(await covers.nth(1).getAttribute('loading'), 'lazy')
+        assert.equal(await viewer.locator('video').count(), 0)
+        await viewer.getByRole('button', { name: '查看 test.mp4' }).click()
+        const detail = viewer.getByRole('dialog', { name: '上传详情' })
+        const preview = detail.locator('video')
+        await preview.waitFor({ timeout: 5000 })
+        assert.equal(await preview.getAttribute('src'), stream)
+        assert.equal(await preview.getAttribute('preload'), 'metadata')
+        assert.equal(await detail.getByRole('button', { name: /转换/u }).count(), 0)
+        await preview.dispatchEvent('error')
+        await detail.getByRole('alert').getByRole('button', { name: '重试' }).click({ timeout: 2000 })
+        assert.equal(await preview.getAttribute('aria-label'), 'test.mp4')
+        await viewer.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 1, null, {
+          timeout: 5000,
+        })
+        const playing = await preview.elementHandle()
+        const poster = await preview.getAttribute('poster')
+        await playing.evaluate((video: HTMLVideoElement) => video.play())
+        await viewer.keyboard.press('Escape')
+        await detail.waitFor({ state: 'detached' })
+        assert.ok(
+          await playing.evaluate(
+            (video: HTMLVideoElement) =>
+              video.paused &&
+              !video.hasAttribute('src') &&
+              video.networkState === video.NETWORK_EMPTY &&
+              video.buffered.length === 0,
+          ),
+        )
+        assert.equal(poster, `/-/media/items/poster?id=${movie}`)
+      } finally {
+        await viewer.close()
+      }
+    },
+  )
+  await post('items/delete', { id: movie }, alice)
+  assert.equal((await get(link)).status, 404)
+  assert.equal((await get(stream, alice)).status, 404)
+  // A real PNG exceeding the legacy in-memory download limit, sent through the Gateway in bounded chunks.
+  const size = 3400
+  const large = await sharp(randomBytes(size * size * 3), { raw: { width: size, height: size, channels: 3 } })
+    .png({ compressionLevel: 0 })
+    .toBuffer()
+  assert.ok(large.length > 32 * 1024 * 1024)
+  const hash = createHash('sha256').update(large).digest('hex')
+  const { id: uploadId } = await post(
+    'uploads/create',
+    { expectedUserId: a, filename: 'wide.png', mediaType: 'image/png', size: large.length, contentSha256: hash },
+    alice,
+  )
+  for (let offset = 0; offset < large.length; offset += 8 * 1024 * 1024) {
+    const piece = large.subarray(offset, offset + 8 * 1024 * 1024)
+    const data = new FormData()
+    data.append('id', uploadId)
+    data.append('sha256', createHash('sha256').update(piece).digest('hex'))
+    data.append('offset', String(offset))
+    data.append('file', new Blob([new Uint8Array(piece)]), 'part')
+    const response = await fetch(`${origin}/-/media/uploads/chunk`, {
+      method: 'POST',
+      headers: { cookie: alice, origin, 'sec-fetch-site': 'same-origin' },
+      body: data,
+    })
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).data.offset, offset + piece.length)
+  }
+  const { id: largeId } = await post('uploads/complete', { id: uploadId, sha256: hash }, alice)
+  const original = `/-/media/items/download?id=${largeId}`
+  await t.test('large originals use bounded 128 KiB reads', async () => {
+    const { bytes } = await app.ctx.models.mediaLibrary.content(
+      { id: largeId, kind: 'download', head: false },
+      { caller: { userId: a, level: 0 } },
+    )
+    let count = 0
+    let transferred = 0
+    for await (const chunk of bytes) {
+      count++
+      transferred += chunk.length
+      assert.ok(chunk.length <= 128 * 1024)
+    }
+    assert.equal(transferred, large.length)
+    assert.ok(count <= Math.ceil(large.length / (128 * 1024)))
+  })
+  const early = await get(original, alice)
+  assert.equal(early.status, 200)
+  await early.body?.cancel()
+  const download = await get(original, alice)
+  assert.equal(Number(download.headers.get('content-length')), large.length)
+  const copy = createHash('sha256')
+  const reader = download.body?.getReader()
+  assert.ok(reader)
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    copy.update(value)
+  }
+  assert.equal(copy.digest('hex'), hash)
+  await post('items/delete', { id: largeId }, alice)
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  const errors: string[] = []
+  page.on('pageerror', err => errors.push(err.message))
+  await page.goto(origin, { waitUntil: 'networkidle' })
+  const mediaLink = page.locator('#home-navigation').getByRole('link', { name: '媒体', exact: true })
+  assert.equal(await mediaLink.count(), 1)
+  assert.equal(await mediaLink.getAttribute('href'), '/media/library')
+  await mediaLink.click()
+  await page.locator('#login-email').waitFor()
+  await page.context().clearCookies()
+  async function visit(path: string, cookie: string) {
+    await page.context().setExtraHTTPHeaders({ cookie })
+    const response = await page.goto(origin + path, { waitUntil: 'networkidle' })
+    assert.equal(response?.status(), 200, path)
+    assert.match(response?.headers()['cache-control'] ?? '', /no-store/u)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path)
+  }
+  const click = async (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  // A failed preview must recheck the account and both the stage and thumbnail must recover.
+  let accessChecks = 0
+  page.on('request', r => {
+    if (r.url() === `${origin}/-/media/access`) accessChecks++
+  })
+  const asset = `${origin}/-/media/items/image?id=${first}`
+  const { resolve: release, promise: hold } = deferred()
+  await page.route(asset, async route => {
+    await hold
+    await route.fulfill({ status: 503, body: '' })
+  })
+  await page.context().setExtraHTTPHeaders({ cookie: alice })
+  const initial = await page.goto(`${origin}/media/library`, { waitUntil: 'domcontentloaded' })
+  assert.equal(initial?.status(), 200)
+  assert.match(initial?.headers()['cache-control'] ?? '', /no-store/u)
+  // The preview request is intentionally stalled. Wait for the filters to become keyboard accessible.
+  const visibilityGroup = page.getByRole('radiogroup', { name: '文件可见性' })
+  await visibilityGroup.and(page.locator('[tabindex="0"]')).waitFor()
+  await t.test('the public and admin entries deliver each media stylesheet only once', async () => {
+    const [count, unique] = await page.evaluate(() => {
+      const sheets = Array.from(document.styleSheets)
+        .filter(sheet => sheet.href?.includes('/-/rsc/assets/media/'))
+        .map(sheet => Array.from(sheet.cssRules, rule => rule.cssText).join('\n'))
+      return [sheets.length, new Set(sheets).size]
+    })
+    assert.ok(count > 0)
+    assert.equal(count, unique)
+  })
+  await t.test('the main photo takes priority over the thumbnail strip', async () => {
+    const main = page.getByRole('img', { name: '图.png' })
+    assert.equal(await main.getAttribute('fetchpriority'), 'high')
+    assert.equal(await main.getAttribute('decoding'), 'async')
+    assert.equal(
+      await page.getByRole('button', { name: '图.png', exact: true }).locator('img').getAttribute('loading'),
+      'lazy',
+    )
+  })
+  await click('详情')
+  await page.getByRole('dialog').waitFor()
+  assert.equal(await page.getByRole('dialog').getAttribute('data-ui-theme'), 'site')
+  await page.keyboard.press('Escape')
+  const before = accessChecks
+  release()
+  await page.getByRole('button', { name: '重试', exact: true }).first().waitFor()
+  assert.ok(await page.getByRole('alert').getByRole('button', { name: '重试' }).isVisible())
+  await page.waitForLoadState('networkidle')
+  assert.ok(accessChecks > before)
+  await page.unroute(asset)
+  await click('重试')
+  const tile = page.getByRole('button', { name: '图.png', exact: true })
+  await tile.click()
+  await tile.locator('img').waitFor()
+  assert.equal(await tile.getAttribute('data-slot'), 'toggle')
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true')
+  await page.getByText('图.png', { exact: true }).first().waitFor()
+  await click('设为公开')
+  assert.equal(await page.getByRole('alertdialog').getAttribute('data-ui-theme'), 'site')
+  await click('确认公开')
+  await page.getByLabel('文件地址').waitFor()
+  assert.equal(await page.locator('[data-slot="field"]').getByLabel('文件地址').isEditable(), false)
+  assert.equal(
+    await page.getByRole('link', { name: '打开外链' }).getAttribute('href'),
+    await page.getByLabel('文件地址').inputValue(),
+  )
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => {
+      throw new DOMException('Clipboard access denied', 'NotAllowedError')
+    }
+  })
+  await click('复制外链')
+  await page.getByText('请手动复制已选中的链接').waitFor()
+  assert.ok(
+    await page
+      .getByLabel('文件地址')
+      .evaluate((el: HTMLTextAreaElement) => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+  )
+  await page.keyboard.press('Escape')
+  await click('改为私密')
+  await click('确认改为私密')
+  await click('编辑标签')
+  const tagInput = page.getByLabel('输入标签')
+  await tagInput.fill(Array.from({ length: 21 }, (_, index) => index).join(','))
+  await click('保存')
+  await page.getByRole('alert').filter({ hasText: '每个文件最多 20 个标签' }).waitFor()
+  assert.equal(await tagInput.getAttribute('aria-invalid'), 'true')
+  await t.test('tag suggestions and selected chips use the same normalized names as the library', async () => {
+    await tagInput.fill('Ａ, a,猫')
+    await tagInput.press('Enter')
+    assert.equal(await page.getByRole('button', { name: /^移除 /u }).count(), 2)
+  })
+  await tagInput.fill('浏览器测试')
+  await click('保存')
+  await page.getByText('# 浏览器测试', { exact: true }).first().waitFor()
+  const photo = page.getByRole('img', { name: '图.png' })
+  const bounds = await photo.boundingBox()
+  assert.ok(bounds)
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  const zoom = page.getByRole('group', { name: '缩放图片' })
+  assert.ok(await zoom.getByRole('button', { name: '缩小' }).isDisabled())
+  await click('放大')
+  await click('关闭预览')
+  await visit('/media/tags', alice)
+  const album = page.getByRole('link', { name: /浏览器测试/u })
+  await album.locator('img').waitFor()
+  assert.equal(await album.locator('img').getAttribute('src'), `/-/media/items/image?id=${first}`)
+  await visit('/media/upload', alice)
+  await page.locator('[data-slot="empty"]').getByText('还没有上传任务').waitFor()
+  const picker = page.getByLabel('选择上传文件')
+  assert.equal(await picker.getAttribute('data-slot'), 'input')
+  await picker.setInputFiles({ name: '空.png', mimeType: 'image/png', buffer: Buffer.alloc(0) })
+  const job = page.getByRole('listitem').filter({ hasText: '空.png' })
+  await job.getByRole('alert').waitFor()
+  const progress = job.getByRole('progressbar', { name: '空.png' })
+  assert.equal(await progress.getAttribute('aria-valuenow'), '0')
+  await job.getByRole('button', { name: '移除任务' }).click()
+  await t.test('invalid file names are rejected before hashing or creating a remote upload', async () => {
+    await picker.evaluate((element: HTMLInputElement) => {
+      const data = new DataTransfer()
+      data.items.add(new File(['content'], 'bad\nname.png', { type: 'image/png' }))
+      element.files = data.files
+      element.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const alert = page.getByRole('listitem').getByRole('alert')
+    await alert.waitFor()
+    const message = await alert.textContent()
+    await click('移除任务')
+    assert.match(message ?? '', /文件名/u)
+  })
+  // Removing a file during create must also discard the eventual server task.
+  const { resolve: deliver, promise: pending } = deferred()
+  const created = page.waitForRequest('**/-/media/uploads/create')
+  await page.route(
+    '**/-/media/uploads/create',
+    async route => {
+      await pending
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await picker.setInputFiles({
+    name: '中途移除.png',
+    mimeType: 'image/png',
+    buffer: await sharp(image).grayscale().png().toBuffer(),
+  })
+  await created
+  await click('移除任务')
+  await page.getByRole('alertdialog').waitFor()
+  await page.getByRole('alertdialog').getByRole('button', { name: '移除任务' }).click()
+  deliver()
+  await page.getByText('还没有上传任务').waitFor()
+  assert.deepEqual(await post('uploads/list', {}, alice), [])
+  await t.test('cancelling removal resumes the active job without starting a second upload', async () => {
+    const release = deferred()
+    const creating = page.waitForRequest('**/-/media/uploads/create')
+    await page.route(
+      '**/-/media/uploads/create',
+      async route => {
+        await release.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await picker.setInputFiles({
+      name: '保留.png',
+      mimeType: 'image/png',
+      buffer: await sharp(image).grayscale().png().toBuffer(),
+    })
+    await creating
+    await click('移除任务')
+    await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+    release.resolve()
+    await page.waitForFunction(
+      () => location.pathname === '/media/library' || document.body.textContent?.includes('已暂停'),
+    )
+    assert.equal(page.url(), `${origin}/media/library`)
+    const uploads = await post('manage/uploads', { keyword: '保留.png' }, superuser)
+    assert.equal(uploads.total, 1)
+    assert.equal(uploads.items[0].status, 'ready')
+    await visit('/media/upload', alice)
+  })
+  let firstAttempt = true
+  await page.route('**/-/media/uploads/chunk', async route => {
+    if (firstAttempt) {
+      firstAttempt = false
+      await route.fulfill({ status: 413, body: 'too large' })
+    } else await route.continue()
+  })
+  await picker.setInputFiles({
+    name: '实际上传.png',
+    mimeType: 'image/png',
+    buffer: await sharp(image).negate().png().toBuffer(),
+  })
+  await page.getByText('实际上传.png', { exact: true }).first().waitFor({ timeout: 15000 })
+  await page.waitForURL(`${origin}/media/library`, { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: '设为公开', exact: true }).waitFor()
+  assert.equal(firstAttempt, false)
+  await click('编辑标签')
+  const editor = page.getByRole('dialog')
+  await editor.getByRole('button', { name: '保存' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.waitForTimeout(100)
+  assert.ok(await editor.isVisible())
+  await t.test('switching accounts hides the previous library and dialog before the next document loads', async () => {
+    const identity = deferred()
+    await page.route(
+      '**/-/media/access',
+      async route => {
+        await identity.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await page.context().setExtraHTTPHeaders({ cookie: bob })
+    const checking = page.waitForRequest('**/-/media/access')
+    const loading = page.waitForEvent('framenavigated', frame => frame === page.mainFrame())
+    await page.evaluate(() => {
+      window.addEventListener('beforeunload', () => {
+        sessionStorage.setItem('stale-elements', String(document.querySelectorAll('main, [role=dialog]').length))
+      })
+      window.dispatchEvent(new Event('focus'))
+    })
+    await checking
+    const visible = await editor.isVisible()
+    identity.resolve()
+    await loading
+    const stale = await page.evaluate(() => sessionStorage.getItem('stale-elements'))
+    assert.equal(visible, false)
+    assert.equal(stale, '0')
+  })
+  await page.getByText('实际上传.png', { exact: true }).first().waitFor({ state: 'detached' })
+  await page.getByText('图.png', { exact: true }).first().waitFor()
+  await page.waitForLoadState('networkidle')
+  await visit('/media/library', alice)
+  await t.test('a temporary authorization outage hides the previous account and offers a manual retry', async () => {
+    await page.route(
+      '**/-/media/access',
+      route => route.fulfill({ status: 503, json: { error: '暂时无法验证身份' } }),
+      { times: 1 },
+    )
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    const failure = page.getByRole('alert').filter({ hasText: '暂时无法验证身份' })
+    await failure.waitFor({ timeout: 2500 })
+    assert.equal(await page.locator('main, [role=dialog]').count(), 0)
+    await failure.getByRole('button', { name: '重试' }).click()
+    await page.getByRole('heading', { name: '我的媒体' }).waitFor()
+    await page.waitForLoadState('networkidle')
+  })
+  await click('账号')
+  assert.equal(await page.getByRole('menu').getAttribute('data-ui-theme'), 'site')
+  await page.keyboard.press('Escape')
+  const all = visibilityGroup.getByRole('radio', { name: '全部' })
+  await all.focus()
+  await page.keyboard.press('ArrowRight')
+  const privateFilter = visibilityGroup.getByRole('radio', { name: '私密' })
+  await privateFilter.and(page.locator(':focus')).waitFor()
+  assert.ok(await page.getByRole('button', { name: '放大预览 实际上传.png' }).isVisible())
+  await page.keyboard.press('Space')
+  assert.ok(await privateFilter.isChecked())
+  await page.getByRole('button', { name: '放大预览 实际上传.png' }).waitFor()
+  await tile.click()
+  await page.getByRole('button', { name: '放大预览 图.png' }).waitFor()
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true')
+  assert.equal(
+    await page.getByRole('button', { name: '实际上传.png', exact: true }).getAttribute('aria-pressed'),
+    'false',
+  )
+  await visibilityGroup.getByRole('radio', { name: '公开' }).click()
+  await page.locator('[data-slot="empty"]').getByText('没有符合筛选条件的文件').waitFor()
+  await click('显示全部')
+  await page.getByRole('button', { name: '放大预览 实际上传.png' }).waitFor()
+  await page.getByRole('combobox', { name: '标签' }).click()
+  assert.equal(await page.getByRole('listbox').getAttribute('data-ui-theme'), 'site')
+  await page.getByRole('option', { name: '浏览器测试' }).click()
+  await page.waitForURL('**/media/tags?id=*')
+  await page.getByRole('button', { name: '放大预览 图.png' }).waitFor()
+  await t.test('an empty visibility subset does not discard a tag still used by other files', async () => {
+    const tagged = await post('manage/uploads', { keyword: '实际上传.png' }, superuser)
+    const id = tagged.items[0].mediaId
+    await post('items/tags', { id, names: ['浏览器测试'] }, alice)
+    await post('items/visibility', { id, enabled: true }, alice)
+    const target = page.url()
+    try {
+      await page.reload({ waitUntil: 'networkidle' })
+      await visibilityGroup.getByRole('radio', { name: '公开' }).click()
+      await page.getByRole('button', { name: '放大预览 实际上传.png' }).waitFor()
+      await click('编辑标签')
+      await click('移除 浏览器测试')
+      await click('保存')
+      await page
+        .getByText('没有符合筛选条件的文件')
+        .or(page.getByRole('heading', { name: '我的标签' }))
+        .waitFor()
+      assert.equal(page.url(), target)
+      await click('显示全部')
+      await page.getByRole('button', { name: '放大预览 图.png' }).waitFor()
+    } finally {
+      await post('items/visibility', { id, enabled: false }, alice)
+      await post('items/tags', { id, names: [] }, alice)
+    }
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(100)
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth))
+  await visit('/control/media/manage/access', superuser)
+  const content = page.locator('#control-content')
+  assert.equal(await content.getByRole('link', { name: '全部上传' }).count(), 0)
+  await page.getByText('a@example.org', { exact: true }).first().waitFor()
+  const search = page.locator('[data-slot="input-group"]').getByRole('searchbox', { name: '搜索' })
+  await search.fill('nobody')
+  await page.locator('[data-slot="empty"]').getByText('没有匹配的记录').waitFor()
+  await click('清空筛选')
+  await page.getByRole('switch', { name: '撤销授权 · a@example.org' }).click()
+  assert.equal(await page.getByRole('alertdialog').getAttribute('data-ui-theme'), 'control')
+  await click('确认撤销')
+  await page.getByRole('switch', { name: '开通权限 · a@example.org' }).waitFor()
+  await page.context().setExtraHTTPHeaders({ cookie: alice })
+  const denied = await page.goto(`${origin}/media/library`)
+  assert.equal(denied?.status(), 403)
+  await page.getByRole('heading', { name: '你没有媒体访问权限' }).waitFor()
+  assert.ok(await page.locator('main [data-slot="empty"] [data-slot="avatar"]').isVisible())
+  assert.equal(await page.locator('img,video,[download]').count(), 0)
+  const operator = await browser.newPage()
+  await operator.context().setExtraHTTPHeaders({ cookie: superuser })
+  await operator.goto(`${origin}/control/media/manage/access`, { waitUntil: 'networkidle' })
+  await operator.getByRole('switch', { name: '开通权限 · a@example.org' }).click()
+  await operator.getByRole('button', { name: '确认开通' }).click()
+  await operator.getByRole('switch', { name: '撤销授权 · a@example.org' }).waitFor()
+  await operator.close()
+  await click('重新检查权限')
+  await page.getByRole('heading', { name: '我的媒体' }).waitFor()
+  const publicUrl = origin + share((await visibility(true)).shareId)
+  await visit('/control/media/manage/uploads', superuser)
+  assert.equal(await content.getByRole('link', { name: '用户授权' }).count(), 0)
+  await page.getByText('图.png', { exact: true }).first().waitFor()
+  await page.getByRole('combobox', { name: '文件类型' }).click()
+  assert.equal(await page.getByRole('listbox').getAttribute('data-ui-theme'), 'control')
+  await page.getByRole('option', { name: '图片', exact: true }).click()
+  const card = page.locator('[data-slot="card"]').filter({ hasText: '实际上传.png' })
+  await card.getByRole('button', { name: '查看 实际上传.png' }).waitFor()
+  await card.click({ position: { x: 32, y: 32 } })
+  const detail = page.getByRole('dialog', { name: '上传详情' })
+  await detail.getByText('私密', { exact: true }).waitFor()
+  assert.equal(await detail.getAttribute('data-ui-theme'), 'control')
+  await t.test('a failed admin image preview can retry without losing access to the original', async () => {
+    const photo = detail.getByRole('img', { name: '实际上传.png' })
+    await photo.dispatchEvent('error')
+    await detail.getByRole('link', { name: '下载原件' }).waitFor()
+    await detail.getByRole('alert').getByRole('button', { name: '重试' }).click({ timeout: 2000 })
+    await photo.waitFor()
+    assert.ok(
+      await photo.evaluate(async (el: HTMLImageElement) => {
+        await el.decode()
+        return el.naturalWidth > 0
+      }),
+    )
+  })
+  const url = detail.getByLabel('文件地址')
+  const copyButton = detail.getByRole('button', { name: '复制', exact: true })
+  assert.equal(await url.count(), 0)
+  assert.equal(await copyButton.count(), 0)
+  await page.keyboard.press('Escape')
+  const publicCard = page.locator('[data-slot="card"]').filter({ hasText: '公开' })
+  await publicCard.getByRole('button', { name: '查看 图.png' }).click()
+  await url.waitFor()
+  assert.equal(await url.inputValue(), publicUrl)
+  assert.equal(await url.isEditable(), false)
+  assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth))
+  assert.ok(await url.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async text => {
+      document.body.dataset.copied = text
+    }
+  })
+  await copyButton.click()
+  await detail.getByText('已复制外链').waitFor()
+  assert.equal(await page.locator('body').getAttribute('data-copied'), publicUrl)
+  await page.keyboard.press('Escape')
+  await visibility(false)
+  await publicCard.getByRole('button', { name: '查看 图.png' }).click()
+  await detail.getByText('私密', { exact: true }).waitFor()
+  assert.equal(await url.count(), 0)
+  assert.equal(await copyButton.count(), 0)
+  await t.test('returning to a super-admin tab as an administrator removes cross-owner details', async () => {
+    await page.context().setExtraHTTPHeaders({ cookie: manager })
+    const navigation = page.waitForResponse(r => r.request().isNavigationRequest() && r.url() === page.url())
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    assert.equal((await navigation).status(), 403)
+    await page.waitForLoadState('networkidle')
+    assert.equal(await page.getByText('图.png', { exact: true }).count(), 0)
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    assert.equal(await page.locator('img[src*="/-/media/"], video, [download]').count(), 0)
+  })
+  await t.test('a stale resume entry keeps its original name and cannot reuse a deleted upload', async () => {
+    const data = await sharp(image).resize(7, 9).png().toBuffer()
+    const name = '断点原件.png'
+    const task = await post(
+      'uploads/create',
+      {
+        expectedUserId: a,
+        filename: name,
+        mediaType: 'image/png',
+        size: data.length,
+        contentSha256: createHash('sha256').update(data).digest('hex'),
+      },
+      alice,
+    )
+    await visit('/media/upload', alice)
+    const recover = page.locator('input[type=file][aria-label=重选原件]')
+    const choose = async (filename: string, buffer: Buffer) => {
+      const choosing = page.waitForEvent('filechooser')
+      await click('重选原件')
+      await choosing
+      await recover.setInputFiles({ name: filename, mimeType: 'image/png', buffer })
+    }
+    await choose('错误.png', Buffer.alloc(data.length))
+    await page.getByRole('alert').filter({ hasText: '完整摘要不符' }).waitFor()
+    const retained = await page.getByText(name, { exact: true }).isVisible()
+    assert.equal((await post('uploads/read', { id: task.id }, alice)).offset, 0)
+    const completed = await upload(data, name, 'image/png', alice)
+    await post('items/delete', { id: completed }, alice)
+    await choose(name, data)
+    await page.waitForFunction(
+      () => location.pathname === '/media/library' || document.body.textContent?.includes('断点已失效'),
+    )
+    assert.equal(page.url(), `${origin}/media/upload`)
+    assert.ok(retained)
+  })
+  await t.test('revocation stops the upload queue and removes all names before entering the denial page', async () => {
+    await visit('/media/upload', alice)
+    let creates = 0
+    await page.route('**/-/media/uploads/create', route => {
+      creates++
+      return route.continue()
+    })
+    await page.route(
+      '**/-/media/uploads/chunk',
+      async route => {
+        await grant(a, false)
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await picker.setInputFiles([
+      { name: '撤权前.png', mimeType: 'image/png', buffer: await sharp(image).resize(8, 5).png().toBuffer() },
+      { name: '撤权后.png', mimeType: 'image/png', buffer: await sharp(image).resize(8, 6).png().toBuffer() },
+    ])
+    await page.getByRole('heading', { name: '你没有媒体访问权限' }).waitFor()
+    assert.equal(creates, 1)
+    assert.equal(await page.getByText(/撤权[前后]\.png/u).count(), 0)
+    await grant(a)
+    const tasks = await post('uploads/list', {}, alice)
+    assert.equal(tasks.length, 1)
+    assert.equal(tasks[0].offset, 0)
+    await post('uploads/delete', { id: tasks[0].id }, alice)
+  })
+  await post('items/delete', { id: first }, alice)
+  assert.equal((await get(file, superuser)).status, 404)
+  assert.deepEqual(await post('tags', {}, alice), [])
+  assert.equal((await get(`/-/media/items/download?id=${second}`, bob)).status, 200)
+  await t.test('a mobile gallery waits to load distant photos until their tiles scroll into view', async () => {
+    for (let i = 1; i < 10; i++) {
+      await upload(
+        await sharp(image)
+          .resize(10 + i, 4)
+          .png()
+          .toBuffer(),
+        `photo-${i}.png`,
+        'image/png',
+        bob,
+      )
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await visit('/media/library', bob)
+    const path = `/-/media/items/image?id=${second}`
+    const requests = await page.evaluate(() =>
+      performance
+        .getEntriesByType('resource')
+        .map(entry => entry.name)
+        .filter(name => name.includes('/-/media/items/image')),
+    )
+    assert.ok(requests.length > 0 && requests.length < 10)
+    assert.equal(new Set(requests).size, requests.length)
+    assert.ok(!requests.includes(origin + path))
+    const strip = page.getByRole('region', { name: '媒体缩略带' })
+    const last = strip.getByRole('button', { name: '图.png', exact: true })
+    const response = page.waitForResponse(origin + path)
+    await last.scrollIntoViewIfNeeded()
+    assert.equal((await response).status(), 200)
+    await last.locator('img').evaluate((img: HTMLImageElement) => img.decode())
+  })
+  await t.test('cancelling logout retains access and confirmation ends only the current web session', async () => {
+    await visit('/media/library', bob)
+    const confirm = page.getByRole('alertdialog')
+    const logout = async () => {
+      await click('账号')
+      await page.getByRole('menuitem', { name: '退出登录' }).click()
+    }
+    await logout()
+    await confirm.getByRole('button', { name: '取消' }).click()
+    assert.equal((await post('access', {}, bob)).userId, b)
+    await logout()
+    const end = page.waitForRequest('**/-/auth-center/logout?scene=web')
+    await confirm.getByRole('button', { name: '退出登录' }).click()
+    assert.equal((await end).method(), 'DELETE')
+    await page.waitForURL(`${origin}/`)
+    await post('access', {}, bob, 401)
+    assert.equal((await post('access', {}, alice)).userId, a)
+  })
+  assert.deepEqual(errors, [])
+})

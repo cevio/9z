@@ -277,7 +277,7 @@ export function Management({ menu, initial }: Omit<BackInput, 'shell' | 'access'
         <h1 className="text-2xl font-semibold tracking-tight">{pages[menu]}</h1>
         <p className="text-sm text-muted-foreground">
           {access
-            ? '仅普通用户可单独开通。管理员不可使用，超级管理员默认开通。'
+            ? '超级管理员默认开通。普通成员和管理员需单独授权，开通后只能管理自己的媒体。'
             : '查看所有用户的上传记录。可预览和下载已完成的文件。'}
         </p>
       </div>
@@ -345,7 +345,7 @@ export function Management({ menu, initial }: Omit<BackInput, 'shell' | 'access'
           <Table aria-busy={busy} className="table-fixed">
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="pl-4">普通用户</TableHead>
+                <TableHead className="pl-4">用户</TableHead>
                 <TableHead className="hidden w-36 sm:table-cell">当前状态</TableHead>
                 <TableHead className="w-24 pr-4 text-right">使用权限</TableHead>
               </TableRow>

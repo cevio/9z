@@ -54,9 +54,7 @@ function Blocked({ input }: { input: ErrorPage }) {
   const text = denied
     ? input.admin
       ? '只有超级管理员可以查看全部上传和管理用户授权。'
-      : input.manager
-        ? '管理员账号不能使用个人媒体库。请使用已获授权的普通账号登录。'
-        : '当前账号尚未开通媒体功能，请联系超级管理员授权。'
+      : '当前账号尚未开通媒体功能，请联系超级管理员授权。'
     : input.error === 404
       ? '文件可能已删除，或链接已失效。'
       : '请稍后重新尝试。'

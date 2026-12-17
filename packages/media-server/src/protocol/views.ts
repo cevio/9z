@@ -22,7 +22,7 @@ export type PrivatePage = {
   tags: TagInfo[]
   uploads: Task[]
 }
-export type ErrorPage = { error: number; account?: Member; siteName: string; admin?: boolean; manager?: boolean }
+export type ErrorPage = { error: number; account?: Member; siteName: string; admin?: boolean }
 export type FrontInput = PrivatePage | ErrorPage
 export type Accounts = Awaited<ReturnType<typeof accessPage>>
 export type Uploads = Awaited<ReturnType<typeof uploadsPage>>

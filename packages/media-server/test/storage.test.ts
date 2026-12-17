@@ -18,8 +18,8 @@ test('media model transactions, recovery and private storage', { skip: !database
   const admin = { caller: { userId: randomUUID(), level: userLevels.superAdmin } }
   const alice = { caller: { userId: owner, level: userLevels.member } }
   const bob = { caller: { userId: other, level: userLevels.member } }
-  await t.test('the grant operation itself rejects non-members and non-super-admin callers', async () => {
-    for (const targetLevel of [null, userLevels.admin, userLevels.superAdmin]) {
+  await t.test('only super admins can manage grants and cannot target a missing user or a super admin', async () => {
+    for (const targetLevel of [null, userLevels.superAdmin]) {
       const input = { userId: randomUUID(), enabled: true, targetLevel }
       await assert.rejects(grants.save(input, admin), { status: 404 })
     }
@@ -27,6 +27,17 @@ test('media model transactions, recovery and private storage', { skip: !database
     await assert.rejects(grants.save(input, alice), { status: 403 })
     await assert.rejects(grants.save(input, { caller: { userId: other, level: userLevels.admin } }), { status: 403 })
     assert.equal((await db.query('SELECT 1 FROM media_grants')).rowCount, 0)
+  })
+  await t.test('an administrator needs a personal grant and cannot manage grants even with one', async () => {
+    const manager = { caller: { userId: other, level: userLevels.admin } }
+    const input = { userId: other, enabled: true, targetLevel: userLevels.admin }
+    await assert.rejects(m.access({}, manager), { status: 403 })
+    await grants.save(input, admin)
+    assert.deepEqual(await m.access({}, manager), manager.caller)
+    await assert.rejects(grants.save(input, manager), { status: 403 })
+    await assert.rejects(grants.access({ ids: [other], page: 1 }, manager), { status: 403 })
+    await grants.save({ ...input, enabled: false }, admin)
+    await assert.rejects(m.access({}, manager), { status: 403 })
   })
   const grant = (userId: string, enabled: boolean) =>
     grants.save({ userId, enabled, targetLevel: userLevels.member }, admin)

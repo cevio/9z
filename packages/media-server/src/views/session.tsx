@@ -6,31 +6,27 @@ import { request as post, RequestError } from './request.js'
 import { MediaErrorAlert } from './controls.js'
 
 type Destination = 'reload' | 'unavailable' | { redirectTo: string }
-// Portalled dialogs can set visibility explicitly. Conceal them without resetting scroll positions.
-function conceal(hidden: boolean) {
-  document.body.classList.toggle('**:transition-none!', hidden)
-  document.body.classList.toggle('**:invisible!', hidden)
-}
 function createSession(access: MediaAccess | undefined, redirect: (path: Destination) => void) {
   const lifetime = new AbortController()
   const { signal } = lifetime
   let checking: AbortController | undefined
+  let foreground: Promise<void> | undefined
 
   function leave(path: Destination = 'reload') {
     lifetime.abort()
     redirect(path)
   }
-  async function verify(background = false) {
+  async function checkIdentity(background: boolean) {
     if (!access || signal.aborted || (background && checking)) return
     checking?.abort()
     const c = new AbortController()
     checking = c
-    if (!background) conceal(true)
     try {
-      const current = await post<MediaAccess>('access', {}, AbortSignal.any([signal, c.signal]))
+      // Bound how long the previous view can remain on screen when the connection stalls.
+      const active = AbortSignal.any([signal, c.signal, AbortSignal.timeout(5000)])
+      const current = await post<MediaAccess>('access', {}, active)
       if (signal.aborted || c.signal.aborted) return
       if (current.userId !== access.userId || current.level !== access.level) leave()
-      else if (!document.hidden) conceal(false)
     } catch (e) {
       if (signal.aborted || c.signal.aborted) return
       if (unauthorized(e)) leave()
@@ -39,8 +35,18 @@ function createSession(access: MediaAccess | undefined, redirect: (path: Destina
       if (checking === c) checking = undefined
     }
   }
+  function verify(fresh = false) {
+    if (foreground && !fresh) return foreground
+    const pending = checkIdentity(false)
+    foreground = pending
+    return pending.finally(() => {
+      if (foreground === pending) foreground = undefined
+    })
+  }
   async function run<T>(operation: (signal: AbortSignal) => Promise<T>, cancel?: AbortSignal) {
     const active = cancel ? AbortSignal.any([signal, cancel]) : signal
+    // Do not send an action from the old view using a newly signed-in account.
+    while (foreground && !active.aborted) await foreground
     active.throwIfAborted()
     try {
       const result = await operation(active)
@@ -55,9 +61,15 @@ function createSession(access: MediaAccess | undefined, redirect: (path: Destina
     return run(active => post<T>(path, body, active), cancel)
   }
   function listen() {
+    let away = true
+    const markAway = () => {
+      away = true
+    }
     const check = () => {
-      if (document.hidden) conceal(true)
-      else void verify()
+      if (document.hidden) return markAway()
+      // A single return can trigger both visibilitychange and focus. A later return needs a fresh check.
+      void verify(away)
+      away = false
     }
     const asset = (event: Event) => {
       const target = event.target
@@ -65,10 +77,11 @@ function createSession(access: MediaAccess | undefined, redirect: (path: Destina
         (target instanceof HTMLImageElement || target instanceof HTMLVideoElement) &&
         target.getAttribute('src')?.startsWith(apiPath('items/'))
       )
-        void verify(true)
+        void checkIdentity(true)
     }
     if (access) {
       check()
+      window.addEventListener('blur', markAway, { signal })
       window.addEventListener('focus', check, { signal })
       document.addEventListener('visibilitychange', check, { signal })
       document.addEventListener('error', asset, { capture: true, signal })
@@ -81,7 +94,6 @@ function createSession(access: MediaAccess | undefined, redirect: (path: Destina
     return () => {
       lifetime.abort()
       window.removeEventListener('pageshow', restore)
-      conceal(false)
     }
   }
   return { request, run, verify, leave, listen }

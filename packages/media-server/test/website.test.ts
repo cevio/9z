@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
 import { createAdminApp } from '@9z/admin-server'
 import { createAuthCenterApp } from '@9z/auth-center-server'
 import {
@@ -127,12 +127,23 @@ test('private media and super admin access through Gateway', {
   const forbidden = await get('/media/library', alice)
   assert.equal(forbidden.status, 403)
   assert.match(await forbidden.text(), /你没有媒体访问权限/u)
-  await grant(adminId, true, 404)
+  await grant(randomUUID(), true, 404)
   await grant(root, true, 404)
   await post('manage/save', { userId: adminId, enabled: true, targetLevel: 0 }, superuser, 400)
   await grant(a)
   await grant(b)
-  assert.equal((await post('manage/access', {}, superuser)).items.length, 2)
+  await t.test('the grant directory includes members and administrators but excludes super admins', async () => {
+    const directory = await post('manage/access', {}, superuser)
+    assert.equal(directory.total, 3)
+    assert.deepEqual(
+      directory.items.map((row: { id: string }) => row.id),
+      [a, b, adminId].sort(),
+    )
+    const pending = await post('manage/access', { keyword: 'admin@', enabled: false }, superuser)
+    assert.equal(pending.total, 1)
+    assert.equal(pending.items[0].id, adminId)
+    assert.equal((await post('manage/access', { keyword: 'root@' }, superuser)).total, 0)
+  })
   const wrongAccount = { filename: 'test.png', mediaType: 'image/png', size: 1, contentSha256: '0'.repeat(64) }
   await post('uploads/create', { ...wrongAccount, expectedUserId: a }, bob, 409)
   assert.deepEqual(await post('uploads/list', {}, bob), [])
@@ -247,26 +258,56 @@ test('private media and super admin access through Gateway', {
     assert.equal(all.items[0].mediaId, second)
   })
   assert.equal((await post('manage/access', { enabled: true }, superuser)).total, 2)
-  assert.equal((await post('manage/access', { enabled: false }, superuser)).total, 0)
+  assert.equal((await post('manage/access', { enabled: false }, superuser)).total, 1)
   assert.equal((await get('/control/media/manage/uploads', manager)).status, 403)
   assert.equal((await get('/media/manage/access', superuser)).status, 404)
   await post('manage/uploads', {}, manager, 403)
-  await post('manage/uploads', {}, alice, 403)
-  await db.query('UPDATE users SET level=1 WHERE id=$1', [a])
-  assert.equal((await get(file, alice)).status, 403)
+  await t.test(
+    'personal grants never give a member control access or either role media management access',
+    async () => {
+      assert.equal((await get('/control/overview', alice)).status, 403)
+      const denied = await get('/media/library', manager)
+      assert.match(await denied.text(), /请联系超级管理员授权/u)
+      await grant(adminId)
+      assert.equal((await post('access', {}, manager)).userId, adminId)
+      assert.equal((await post('manage/access', { enabled: true }, superuser)).total, 3)
+      for (const cookie of [alice, manager]) {
+        for (const path of ['access', 'uploads']) {
+          assert.equal((await get(`/control/media/manage/${path}`, cookie)).status, 403)
+          await post(`manage/${path}`, {}, cookie, 403)
+        }
+        await post('manage/save', { userId: b, enabled: false }, cookie, 403)
+      }
+      assert.deepEqual((await post('list', {}, manager)).items, [])
+      assert.equal((await get(file, manager)).status, 404)
+      await post('items/read', { id: first }, manager, 404)
+      await post('items/delete', { id: first }, manager, 404)
+      await grant(adminId, false)
+      await post('access', {}, manager, 403)
+    },
+  )
+  await t.test('the same personal grant and public link survive a member becoming an administrator', async () => {
+    await db.query('UPDATE users SET level=1 WHERE id=$1', [a])
+    assert.equal((await get(file, alice)).status, 200)
+    assert.equal((await get(share(reopened.shareId))).status, 200)
+    await post('manage/access', {}, alice, 403)
+  })
   await t.test('an ineligible owner and a missing link have the same public response', async () => {
+    await db.query('UPDATE users SET forbidden=true WHERE id=$1', [a])
     const blocked = await get(share(reopened.shareId))
     const missing = await get(share(randomUUID()))
     assert.equal(blocked.status, 404)
     assert.equal(missing.status, 404)
     assert.deepEqual(await blocked.json(), await missing.json())
+    await db.query('UPDATE users SET forbidden=false WHERE id=$1', [a])
   })
-  await db.query('UPDATE users SET level=0 WHERE id=$1', [a])
   await grant(a, false)
   assert.equal((await get(share(reopened.shareId))).status, 404)
   assert.equal((await get(file, alice)).status, 403)
   await grant(a)
   assert.equal((await get(share(reopened.shareId))).status, 404)
+  assert.equal((await get(file, alice)).status, 200)
+  await db.query('UPDATE users SET level=0 WHERE id=$1', [a])
   const video = execFileSync('ffmpeg', [
     '-loglevel',
     'error',
@@ -424,14 +465,13 @@ test('private media and super admin access through Gateway', {
         await playing.evaluate((video: HTMLVideoElement) => video.play())
         await viewer.keyboard.press('Escape')
         await detail.waitFor({ state: 'detached' })
-        assert.ok(
-          await playing.evaluate(
-            (video: HTMLVideoElement) =>
-              video.paused &&
-              !video.hasAttribute('src') &&
-              video.networkState === video.NETWORK_EMPTY &&
-              video.buffered.length === 0,
-          ),
+        assert.ok(await playing.evaluate((video: HTMLVideoElement) => video.paused && !video.hasAttribute('src')))
+        // Chrome finishes resetting the network state after the player leaves the DOM.
+        await viewer.waitForFunction(
+          video =>
+            video instanceof HTMLVideoElement && video.networkState === video.NETWORK_EMPTY && !video.buffered.length,
+          playing,
+          { timeout: 2000 },
         )
         assert.equal(poster, `/-/media/items/poster?id=${movie}`)
       } finally {
@@ -625,6 +665,22 @@ test('private media and super admin access through Gateway', {
   const album = page.getByRole('link', { name: /浏览器测试/u })
   await album.locator('img').waitFor()
   assert.equal(await album.locator('img').getAttribute('src'), `/-/media/items/image?id=${first}`)
+  await t.test('tag links stay transparent on hover and retain keyboard focus feedback', async () => {
+    await album.hover()
+    const background = await album.evaluate(async element => {
+      await Promise.all(element.getAnimations().map(animation => animation.finished))
+      return getComputedStyle(element).backgroundColor
+    })
+    assert.equal(background, 'rgba(0, 0, 0, 0)')
+    await album.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    assert.ok(
+      await album.evaluate(
+        element => element.matches(':focus-visible') && getComputedStyle(element).boxShadow !== 'none',
+      ),
+    )
+  })
   await visit('/media/upload', alice)
   await page.locator('[data-slot="empty"]').getByText('还没有上传任务').waitFor()
   const picker = page.getByLabel('选择上传文件')
@@ -722,7 +778,7 @@ test('private media and super admin access through Gateway', {
   await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(100)
   assert.ok(await editor.isVisible())
-  await t.test('switching accounts hides the previous library and dialog before the next document loads', async () => {
+  async function holdAccessCheck() {
     const identity = deferred()
     await page.route(
       '**/-/media/access',
@@ -732,7 +788,40 @@ test('private media and super admin access through Gateway', {
       },
       { times: 1 },
     )
+    return identity.resolve
+  }
+  async function checkVisibleOnReturn(...elements: Locator[]) {
+    const release = await holdAccessCheck()
+    const before = accessChecks
+    const checking = page.waitForRequest('**/-/media/access')
+    const checked = page.waitForResponse('**/-/media/access')
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    await checking
+    try {
+      for (const element of elements) assert.ok(await element.isVisible(), String(element))
+    } finally {
+      release()
+      await (await checked).finished()
+      await page.waitForLoadState('networkidle')
+    }
+    assert.equal(accessChecks - before, 1)
+    for (const element of elements) assert.ok(await element.isVisible(), String(element))
+  }
+  await t.test('returning to the library keeps the current frame and dialog during one permission check', async () => {
+    await checkVisibleOnReturn(page.locator('header'), page.locator('main'), editor)
+  })
+  await t.test('a switched account drops the previous dialog and pending edits before navigation', async () => {
+    const release = await holdAccessCheck()
     await page.context().setExtraHTTPHeaders({ cookie: bob })
+    let saves = 0
+    await page.route('**/-/media/items/tags', route => {
+      saves++
+      return route.continue()
+    })
     const checking = page.waitForRequest('**/-/media/access')
     const loading = page.waitForEvent('framenavigated', frame => frame === page.mainFrame())
     await page.evaluate(() => {
@@ -743,10 +832,13 @@ test('private media and super admin access through Gateway', {
     })
     await checking
     const visible = await editor.isVisible()
-    identity.resolve()
+    if (visible) await editor.getByRole('button', { name: '保存' }).click()
+    release()
     await loading
+    await page.unroute('**/-/media/items/tags')
     const stale = await page.evaluate(() => sessionStorage.getItem('stale-elements'))
-    assert.equal(visible, false)
+    assert.ok(visible)
+    assert.equal(saves, 0)
     assert.equal(stale, '0')
   })
   await page.getByText('实际上传.png', { exact: true }).first().waitFor({ state: 'detached' })
@@ -828,6 +920,17 @@ test('private media and super admin access through Gateway', {
   assert.equal(await content.getByRole('link', { name: '全部上传' }).count(), 0)
   await page.getByText('a@example.org', { exact: true }).first().waitFor()
   const search = page.locator('[data-slot="input-group"]').getByRole('searchbox', { name: '搜索' })
+  await t.test('returning to the grant table keeps user permissions visible', async () => {
+    await checkVisibleOnReturn(content, search, content.getByRole('table'))
+  })
+  await t.test('a super admin can find and enable an administrator in the grant table', async () => {
+    assert.equal(await content.getByRole('columnheader', { name: '用户', exact: true }).count(), 1)
+    await search.fill('admin@example.org')
+    await content.getByRole('row').filter({ hasText: 'a@example.org' }).waitFor({ state: 'hidden' })
+    await content.getByRole('switch', { name: '开通权限 · admin@example.org' }).click()
+    await click('确认开通')
+    await content.getByRole('switch', { name: '撤销授权 · admin@example.org' }).waitFor()
+  })
   await search.fill('nobody')
   await page.locator('[data-slot="empty"]').getByText('没有匹配的记录').waitFor()
   await click('清空筛选')
@@ -847,9 +950,10 @@ test('private media and super admin access through Gateway', {
   await operator.getByRole('switch', { name: '开通权限 · a@example.org' }).click()
   await operator.getByRole('button', { name: '确认开通' }).click()
   await operator.getByRole('switch', { name: '撤销授权 · a@example.org' }).waitFor()
-  await operator.close()
+  const restored = page.waitForResponse('**/-/media/access')
   await click('重新检查权限')
   await page.getByRole('heading', { name: '我的媒体' }).waitFor()
+  assert.equal((await (await restored).json()).data.userId, a)
   const publicUrl = origin + share((await visibility(true)).shareId)
   await visit('/control/media/manage/uploads', superuser)
   assert.equal(await content.getByRole('link', { name: '用户授权' }).count(), 0)
@@ -863,6 +967,9 @@ test('private media and super admin access through Gateway', {
   const detail = page.getByRole('dialog', { name: '上传详情' })
   await detail.getByText('私密', { exact: true }).waitFor()
   assert.equal(await detail.getAttribute('data-ui-theme'), 'control')
+  await t.test('returning to all uploads keeps the list and private preview visible', async () => {
+    await checkVisibleOnReturn(content, detail, detail.getByRole('img', { name: '实际上传.png' }))
+  })
   await t.test('a failed admin image preview can retry without losing access to the original', async () => {
     const photo = detail.getByRole('img', { name: '实际上传.png' })
     await photo.dispatchEvent('error')
@@ -903,16 +1010,48 @@ test('private media and super admin access through Gateway', {
   await detail.getByText('私密', { exact: true }).waitFor()
   assert.equal(await url.count(), 0)
   assert.equal(await copyButton.count(), 0)
-  await t.test('returning to a super-admin tab as an administrator removes cross-owner details', async () => {
+  await t.test('returning to a super-admin tab as a granted administrator removes cross-owner details', async () => {
+    assert.equal((await post('access', {}, manager)).userId, adminId)
     await page.context().setExtraHTTPHeaders({ cookie: manager })
+    const release = await holdAccessCheck()
+    const checking = page.waitForRequest('**/-/media/access')
     const navigation = page.waitForResponse(r => r.request().isNavigationRequest() && r.url() === page.url())
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await checking
+    const visible = await detail.isVisible()
+    release()
     assert.equal((await navigation).status(), 403)
     await page.waitForLoadState('networkidle')
+    assert.ok(visible)
     assert.equal(await page.getByText('图.png', { exact: true }).count(), 0)
     assert.equal(await page.getByRole('dialog').count(), 0)
     assert.equal(await page.locator('img[src*="/-/media/"], video, [download]').count(), 0)
   })
+  await t.test('a granted administrator can upload privately and loses access on revocation', async () => {
+    await visit('/media/upload', manager)
+    await picker.setInputFiles({ name: '管理员上传.png', mimeType: 'image/png', buffer: image })
+    await page.waitForURL(`${origin}/media/library`, { waitUntil: 'networkidle' })
+    await page.getByRole('img', { name: '管理员上传.png' }).waitFor()
+    await click('账号')
+    await page.getByRole('menu').waitFor()
+    assert.equal(await page.getByRole('menuitem', { name: '全部上传' }).count(), 0)
+    await page.keyboard.press('Escape')
+    const list = await post('list', {}, manager)
+    assert.equal(list.items.length, 1)
+    const [{ id, shareId }] = list.items
+    assert.equal(shareId, null)
+    assert.notEqual(id, first)
+    await post('items/read', { id }, alice, 404)
+    assert.equal((await post('items/read', { id }, superuser)).id, id)
+    await operator.getByRole('switch', { name: '撤销授权 · admin@example.org' }).click()
+    await operator.getByRole('button', { name: '确认撤销' }).click()
+    await operator.getByRole('switch', { name: '开通权限 · admin@example.org' }).waitFor()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.getByRole('heading', { name: '你没有媒体访问权限' }).waitFor()
+    assert.equal(await page.locator('img, video, [download]').count(), 0)
+    assert.equal((await get(`/-/media/items/image?id=${id}`, manager)).status, 403)
+  })
+  await operator.close()
   await t.test('a stale resume entry keeps its original name and cannot reuse a deleted upload', async () => {
     const data = await sharp(image).resize(7, 9).png().toBuffer()
     const name = '断点原件.png'
@@ -941,12 +1080,36 @@ test('private media and super admin access through Gateway', {
     assert.equal((await post('uploads/read', { id: task.id }, alice)).offset, 0)
     const completed = await upload(data, name, 'image/png', alice)
     await post('items/delete', { id: completed }, alice)
+    // A stale upload can return 404 while the tab is already rechecking its identity.
+    const reading = page.waitForRequest('**/-/media/uploads/read')
+    const read = deferred()
+    await page.route(
+      '**/-/media/uploads/read',
+      async route => {
+        await read.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
     await choose(name, data)
+    await reading
+    const before = accessChecks
+    const release = await holdAccessCheck()
+    const checking = page.waitForRequest('**/-/media/access')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await checking
+    const missing = page.waitForResponse('**/-/media/uploads/read')
+    read.resolve()
+    await (await missing).finished()
+    await click('账号')
+    await page.keyboard.press('Escape')
+    release()
     await page.waitForFunction(
       () => location.pathname === '/media/library' || document.body.textContent?.includes('断点已失效'),
     )
     assert.equal(page.url(), `${origin}/media/upload`)
     assert.ok(retained)
+    assert.equal(accessChecks - before, 1)
   })
   await t.test('revocation stops the upload queue and removes all names before entering the denial page', async () => {
     await visit('/media/upload', alice)

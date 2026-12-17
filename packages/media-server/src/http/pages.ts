@@ -4,9 +4,8 @@ import { definePageController, type PageErrorRenderer, type PageControllerRespon
 import { homeMemberAccount, optionalFrontNavigation } from '@9z/home-shared'
 import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
 import { getUserAccount, isSuperAdmin } from '@9z/user-center-shared/users'
-import { userLevels } from '@9z/user-center-shared'
 import type { Context } from '@deepseek-ai/cordis'
-import { MediaError, requireAdmin } from '../models/access.js'
+import { MediaError, requireSuperAdmin } from '../models/access.js'
 import { pages, media, managementPath, viewPath, sectionKind, type Section, type Menu } from '../protocol/routes.js'
 import type { FrontInput, BackInput } from '../protocol/views.js'
 import type {} from '../services/media-view.service.js'
@@ -49,7 +48,7 @@ export function page(name: Section | Menu) {
     const model = ctx.models.mediaLibrary
     try {
       if (backend(name)) {
-        requireAdmin(caller)
+        requireSuperAdmin(caller)
         const navigation = await listAdminNavigation(ctx.micro, { signal })
         if (
           !navigation
@@ -107,7 +106,6 @@ export function page(name: Section | Menu) {
         siteName,
         admin: backend(name),
         account: homeMemberAccount(account),
-        manager: caller.level === userLevels.admin,
       })
     }
   })

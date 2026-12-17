@@ -1,5 +1,4 @@
-import type { UserLevel } from '@9z/user-center-shared'
-import { userLevels } from '@9z/user-center-shared'
+import { userLevels, type UserLevel } from '@9z/user-center-shared'
 import { isSuperAdmin } from '@9z/user-center-shared/users'
 import { defineModelOperation, type ModelCall } from '@ainess/model'
 import type { Context } from '@deepseek-ai/cordis'
@@ -20,7 +19,8 @@ export class MediaError extends Error {
     super(message)
   }
 }
-export function requireAdmin(actor: Actor) {
+export const grantLevels = Object.values(userLevels).filter(level => !isSuperAdmin(level))
+export function requireSuperAdmin(actor: Actor) {
   if (!isSuperAdmin(actor.level)) throw new MediaError(403, '仅超级管理员可访问')
 }
 export function required<T>(value: T | null | undefined) {
@@ -37,14 +37,9 @@ export type Access = { actor: Actor; db: EntityManager; storage: Context['mediaS
 export async function lockOwner(db: EntityManager, owner: string) {
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [owner])
 }
-async function canUse(db: EntityManager, actor: Actor) {
-  return (
-    isSuperAdmin(actor.level) ||
-    (actor.level === userLevels.member && (await db.existsBy(Grant, { owner: actor.userId })))
-  )
-}
 export async function requireAccess(db: EntityManager, actor: Actor) {
-  if (!(await canUse(db, actor))) throw new MediaError(403, '没有媒体使用权限')
+  if (!isSuperAdmin(actor.level) && !(await db.existsBy(Grant, { owner: actor.userId })))
+    throw new MediaError(403, '没有媒体使用权限')
 }
 export async function originalPath(root: string, row: ItemRow, purpose: 'read' | 'reuse' = 'read') {
   const path = join(root, row.path)
@@ -71,7 +66,7 @@ export function operation<S extends z.ZodType, T>(
     inject: ['typeorm', 'mediaStorage'],
     async execute(input, { caller, signal }: ModelCall<Actor>, { typeorm, mediaStorage }) {
       signal?.throwIfAborted()
-      if (scope === 'admin') requireAdmin(caller)
+      if (scope === 'admin') requireSuperAdmin(caller)
       else await requireAccess(typeorm.manager, caller)
       const result = await run(
         { actor: caller, db: typeorm.manager, storage: mediaStorage, signal },

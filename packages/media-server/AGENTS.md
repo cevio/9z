@@ -5,4 +5,4 @@
 - `src/models/` 用 Ainess Model 维护授权、所有者约束、可见性、上传、转换和故障恢复。`src/entities/` 只声明媒体表。`src/services/` 管理存储、FFmpeg、后台调度、页面构建和导航的生命周期。清理与转换不暴露为外部维护接口。
 - `src/protocol/` 定义页面参数、路径和共享展示数据。`src/views/` 复用共享 UI 和 Admin 的公开外壳。前后台均在本包独立构建，不向 Gateway 加入媒体特例。
 - `media.config.yaml` 提供绝对路径 `storageRoot`。使用站点 PostgreSQL 配置，单实例写入，保留目录绑定和文件权限。停机排空任务后再释放存储。历史归属和旧设备信息不属于新站授权依据。
-- 在隔离 PostgreSQL 上设置 `MEDIA_PG_TEST_URL`，准备 Redis、Chrome 和 FFmpeg。根目录运行 `pnpm test`。修改权限或传输时，覆盖登录、普通用户隔离、管理员拒绝、超级管理员查看、匿名外链、撤权、分片、断连、Range 和真实浏览器入口。
+- 在隔离 PostgreSQL 上设置 `MEDIA_PG_TEST_URL`，准备 Redis、Chrome 和 FFmpeg。根目录运行 `pnpm test`。修改权限或传输时，覆盖登录、普通成员和管理员按账号授权及隔离、普通成员禁止进入后台、媒体后台仅限超级管理员、匿名外链、撤权、分片、断连、Range 和真实浏览器入口。

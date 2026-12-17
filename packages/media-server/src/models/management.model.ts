@@ -1,11 +1,10 @@
 import { defineModel, type InferModel } from '@ainess/model'
 import { adminPagination } from '@9z/admin-shared/pagination'
-import { userLevels } from '@9z/user-center-shared'
 import { userProfileSchema } from '@9z/user-center-shared/users'
 import { Any, IsNull, Not } from 'typeorm'
 import { z } from 'zod'
 import { Grant, Item, Upload, type UploadRow, type ItemRow } from '../entities/media.js'
-import { operation, uuid, lockOwner, MediaError } from './access.js'
+import { grantLevels, operation, uuid, lockOwner, MediaError } from './access.js'
 import { adminLimit, states, uploadStates } from '../protocol/media.js'
 import { mediaFilters } from './library.js'
 import { uploadInfo } from './uploads.js'
@@ -32,7 +31,7 @@ const management = defineModel('mediaManagement', {
   save: operation(
     z.strictObject({ userId: uuid, enabled: z.boolean(), targetLevel: userProfileSchema.shape.level.nullable() }),
     async ({ db }, { userId: owner, enabled, targetLevel }) => {
-      if (targetLevel !== userLevels.member) throw new MediaError(404, '内容不存在')
+      if (!grantLevels.some(level => level === targetLevel)) throw new MediaError(404, '内容不存在')
       return db.transaction(async tx => {
         await lockOwner(tx, owner)
         if (enabled) await tx.createQueryBuilder().insert().into(Grant).values({ owner }).orIgnore().execute()

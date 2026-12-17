@@ -370,7 +370,7 @@ export function TagsPage({ tags }: { tags: TagInfo[] }) {
         <ItemGroup aria-label="我的标签" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {tags.map((t, index) => (
             <li key={t.id} className="min-w-0">
-              <Item asChild className="flex-col items-stretch p-0 pb-2">
+              <Item asChild className="flex-col items-stretch p-0 pb-2 [a]:hover:bg-transparent">
                 <a href={viewPath('tags', t.id)}>
                   <AspectRatio ratio={1.85} className="flex gap-0.5 overflow-hidden rounded-lg">
                     {t.covers?.map((m, i) => (

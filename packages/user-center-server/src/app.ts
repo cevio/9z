@@ -49,7 +49,7 @@ export function createUserCenterApp(address: RpcAddress) {
             'models.userProfile',
             'models.userProfile.getProfile',
             'models.userProfile.getAccount',
-            'models.userProfile.isAdmin',
+            'models.userProfile.level',
             'models.userProfile.listForAdmin',
             'models.userProfile.adminAccounts',
           ],

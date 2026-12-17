@@ -62,7 +62,7 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
   const ownerId = randomUUID(),
     adminId = randomUUID()
   await db.query(
-    "INSERT INTO users(id,email,password_hash,is_admin,nick_name) VALUES ($1,'owner@example.org','fixture',false,'作者'),($2,'admin@example.org','fixture',true,'管理员')",
+    "INSERT INTO users(id,email,password_hash,level,nick_name) VALUES ($1,'owner@example.org','fixture',0,'作者'),($2,'admin@example.org','fixture',2,'管理员')",
     [ownerId, adminId],
   )
   const owner = await session(ownerId),
@@ -72,7 +72,7 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
     fetch(`${origin}/-/resume/${path}`, {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: { cookie, origin, 'content-type': 'application/json', ...headers },
+      headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', ...headers },
     })
   const match = (userId: string, id?: string) => ({ 'if-match': workspaceTag(workspaceKey(userId), id) })
   async function ok(path: string, body: unknown, cookie = owner, headers?: Record<string, string>) {
@@ -90,16 +90,19 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
   assert.equal((await post('manage/list', { page: 1 })).status, 403)
   assert.equal((await get('/resume/manage/list', manager)).status, 404)
   assert.equal((await get('/-/user-center/users/accounts', manager)).status, 404)
-  assert.equal(
-    (
-      await fetch(`${origin}/-/resume/workspace/read`, {
+  await t.test('resume JSON uses the Gateway same-origin policy for browser and non-browser requests', async () => {
+    const read = (headers: Record<string, string>) =>
+      fetch(`${origin}/-/resume/workspace/read`, {
         method: 'POST',
         body: '{}',
-        headers: { cookie: owner, 'content-type': 'application/json' },
+        headers: { cookie: owner, 'content-type': 'application/json', ...headers },
       })
-    ).status,
-    403,
-  )
+    assert.equal((await read({})).status, 200)
+    assert.equal((await read({ origin })).status, 403)
+    const blocked = await post('manage/list', { page: 1 }, manager, { 'sec-fetch-site': 'cross-site' })
+    assert.equal(blocked.status, 403)
+    assert.equal((await blocked.json()).code, 87006)
+  })
   assert.deepEqual(await ok('workspace/read', {}), { resume: null })
   assert.equal((await post('workspace/read', {}, '')).status, 401)
   assert.equal((await post('workspace/read', { owner: adminId })).status, 400)
@@ -123,6 +126,12 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
   const current = match(ownerId, (await ok('workspace/read', {})).resume.id)
   const first = await ok('draft/save', { document: draft, expectedRevision: 1 }, owner, current)
   assert.equal(first.revision, 1)
+  await t.test('a valid owner session and If-Match cannot authorize a cross-site save', async () => {
+    const input = { expectedRevision: first.revision, document: draft }
+    const blocked = await post('draft/save', input, owner, { ...current, 'sec-fetch-site': 'cross-site' })
+    assert.equal(blocked.status, 403)
+    assert.equal((await blocked.json()).code, 87006)
+  })
   const records: { code: string; share: ResumeShare }[] = []
   for (const theme of RESUME_SHARE_THEMES) {
     const item = await ok(
@@ -271,12 +280,59 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
   assert.equal((await fetch(link)).status, 404)
   await page.keyboard.press('Escape')
   await page.context().setExtraHTTPHeaders({ cookie: manager })
-  await page.goto(`${origin}/control/resume/manage/list`)
-  await page.getByRole('columnheader', { name: '分享次数' }).waitFor()
-  await page.getByRole('button', { name: '查看夏雨的简历' }).click()
-  await page.getByRole('dialog').getByText('当前版本').waitFor()
-  assert.deepEqual(errors, [])
-  await page.keyboard.press('Escape')
+  await t.test('status filters keep the tabs and table in place during and after a request', async () => {
+    const tabs = page.getByRole('tablist', { name: '筛选分享状态' })
+    const position = async () => ({
+      tabs: (await tabs.boundingBox())?.y,
+      table: (await page.locator('table').boundingBox())?.y,
+      columns: await page.locator('thead th').evaluateAll(heads => heads.map(head => head.getBoundingClientRect().x)),
+    })
+    for (const [menu, path, width, filter, empty] of [
+      ['list', 'manage/list', 1440, '有分享', '无分享'],
+      ['shares', 'manage/shares/list', 390, '已撤销', '已过期'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 960 })
+      await page.goto(`${origin}/control/resume/manage/${menu}`)
+      await tabs.waitFor()
+      const before = await position()
+      const url = `${origin}/-/resume/${path}`
+      let during: Awaited<ReturnType<typeof position>> | undefined
+      await page.route(
+        url,
+        async route => {
+          await page.locator('[inert] table').waitFor()
+          during = await position()
+          await route.continue()
+        },
+        { times: 1 },
+      )
+      const response = page.waitForResponse(url)
+      await tabs.getByRole('tab', { name: filter }).click()
+      assert.equal((await response).status(), 200)
+      await page.locator('[inert] table').waitFor({ state: 'detached' })
+      assert.deepEqual({ during, after: await position() }, { during: before, after: before }, menu)
+      await tabs.getByRole('tab', { name: empty }).click()
+      await page.getByText('没有匹配的记录').waitFor()
+      assert.deepEqual(await position(), before)
+      await page.getByRole('button', { name: '清除筛选' }).click()
+      await page.getByRole('row').nth(1).waitFor()
+      assert.equal(await tabs.getByRole('tab', { name: '全部' }).getAttribute('aria-selected'), 'true')
+      assert.deepEqual(await position(), before)
+    }
+    await page.setViewportSize({ width: 1440, height: 960 })
+  })
+  for (const site of [origin, `http://localhost:${new URL(origin).port}`]) {
+    await page.goto(`${site}/control/resume/manage/list`)
+    await page.getByRole('columnheader', { name: '分享次数' }).waitFor()
+    const resumeMenu = page.getByRole('button', { name: '简历', exact: true })
+    assert.equal(await resumeMenu.locator('svg.lucide-file-user').count(), 1)
+    const detail = page.waitForResponse(`${site}/-/resume/manage/read`)
+    await page.getByRole('button', { name: '查看夏雨的简历' }).click()
+    assert.equal((await detail).status(), 200, site)
+    await page.getByRole('dialog').getByText('当前版本').waitFor()
+    assert.deepEqual(errors, [])
+    await page.keyboard.press('Escape')
+  }
   await page.getByRole('link', { name: '查看夏雨的分享' }).click()
   await page.getByRole('tab', { name: '已撤销' }).click()
   await page.getByRole('button', { name: '查看公开样本的分享详情' }).click()
@@ -342,9 +398,14 @@ test('resume through Gateway, PostgreSQL, user sessions, shared pages, PDF and c
   assert.equal((await get(`/resume/view/${records[2].code}`)).status, 404)
   const active = await ok('shares/create', { expectedRevision: 3, note: '最终', days: 30 }, owner, current)
   assert.equal((await post('manage/delete', { id: first.id, expectedRevision: 2 }, manager)).status, 409)
-  await db.query('update users set is_admin=false where id=$1', [adminId])
+  await db.query('update users set level=1 where id=$1', [adminId])
+  const denied = await get('/control/resume/manage/list', manager)
+  assert.equal(denied.status, 403)
+  assert.match(await denied.text(), /data-site-layout="control"/u)
   assert.equal((await post('manage/list', { page: 1 }, manager)).status, 403)
-  await db.query('update users set is_admin=true where id=$1', [adminId])
+  await db.query('update users set level=0 where id=$1', [adminId])
+  assert.equal((await post('manage/list', { page: 1 }, manager)).status, 403)
+  await db.query('update users set level=2 where id=$1', [adminId])
   await page.goto(`${origin}/control/resume/manage/list`)
   await page.getByRole('button', { name: '删除夏雨的简历' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()

@@ -60,23 +60,23 @@ Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本
 
 ## 微服务查询
 
-其他微服务使用 `@9z/user-center-shared/users` 的 `getUserProfile(micro, { userId }, options?)` 读取昵称、头像、简介、网站及 `is_admin`。用户不存在时返回 `null`。需要识别当前用户时，先用 Auth Center 的 `identity` 验证会话，再使用已验证的用户 ID。
+其他微服务使用 `@9z/user-center-shared/users` 的 `getUserProfile(micro, { userId }, options?)` 读取昵称、头像、简介、网站及 `level`（仅供资料展示）。用户不存在时返回 `null`。需要识别当前用户时，先用 Auth Center 的 `identity` 验证会话，再使用已验证的用户 ID。
 
 `users.profile` 仅供内部 Micro 调用。完整资料由 User Center 使用 `@ainess/ioredis/cache` 按数据源和用户 ID 缓存 24 小时，未命中时由缓存加载器查询 PostgreSQL。资料保存成功后直接刷新缓存，并重新计算 24 小时的有效期。刷新失败时记录错误。手工改库或刷新失败时，已有条目按原 TTL 到期。
 
-需要判断管理员权限时，`getUserAdminStatus(micro, userId, options?)` 通过内部方法 `users.admin-status` 读取 PostgreSQL 的当前值。不存在或已禁用的账号返回 `false`。
+管理请求使用 `getUserLevel(micro, userId, options?)` 通过内部方法 `users.access-level` 查询 PostgreSQL 当前等级。账号不存在或已禁用时返回 `null`。资料缓存不能用于授权。
 
 需要展示当前账号时，`getUserAccount(micro, cookie, options?)` 通过内部方法 `users.account` 读取邮箱、昵称和头像。用户中心通过授权中心核实浏览器会话，只读取该会话本人的账号信息。会话无效、账号不存在或账号已禁用时返回 `null`。
 
-内部 `users.accounts` 经授权中心验证会话并在数据库核验当前管理员。其他服务通过 [adminAccounts](../user-center-shared/README.md) 搜索匹配的账号 ID 或按当页 ID 批量读取邮箱。该方法不对浏览器开放。
+内部 `users.accounts` 经授权中心验证会话并在数据库核验当前超级管理员。其他服务通过 [adminAccounts](../user-center-shared/README.md) 按等级筛选或按昵称、邮箱搜索账号 ID，再按当页 ID 批量读取昵称和邮箱。该方法不对浏览器开放。
 
 ## 后台用户列表
 
 User Center 在 Micro 就绪后向 Admin 发布一级「用户」链接，使用 `users` 图标，直接打开用户列表。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。用户中心通过[设置服务](../configs-server/README.md)发布并订阅 `user-center.users`。列表默认按注册时间倒序，每页 20 人。可在设置中修改默认人数或改为最早注册、昵称升序，下一次查询生效。列表复用 `@9z/admin-server/pagination`，`page` 从 1 开始，`limit` 可临时指定每页 1 至 100 人，省略时读取用户中心设置。名片显示头像、昵称、邮箱、角色、账号状态和注册时间，当前账号标记为「我」。名片和账号管理弹窗中的头像缺失或加载失败时，统一显示默认用户图标。
 
-User Center Controller 校验后台入口地址和当前 Web 会话，将验证后的身份交给 Model。Model 在查询用户数据前校验当前 `is_admin`。页面在构建时复用 `@9z/admin-server/layout`，由 User Center 返回自己的 Flight。未登录时跳转授权中心，已登录的普通用户收到 403。
+User Center Controller 校验后台入口地址和当前 Web 会话，将验证后的身份交给 Model。Model 在查询用户数据前校验当前 `level = 2`。页面在构建时复用 `@9z/admin-server/layout`，由 User Center 返回自己的 Flight。未登录时跳转授权中心，已登录但不具备超级管理员权限时返回 403。
 
-用户列表通过 `PATCH /-/user-center/users/forbidden` 提交 `{ "userId": "目标账号的 UUID", "forbidden": true }`，恢复时提交 `false`。接口从当前 Web 会话取得操作者，Model 校验当前管理员权限并拒绝管理员禁用自己。禁用时由 Auth Center 撤销目标账号的现有会话和登录证明。撤销失败会回滚状态变更，恢复后用户须重新登录。
+用户列表通过 `PATCH /-/user-center/users/forbidden` 提交 `{ "userId": "目标账号的 UUID", "forbidden": true }`，恢复时提交 `false`。接口从当前 Web 会话取得操作者，Model 校验当前超级管理员权限并拒绝超级管理员禁用自己。禁用时由 Auth Center 撤销目标账号的现有会话和登录证明。撤销失败会回滚状态变更，恢复后用户须重新登录。
 
 点击名片右上角的「管理账号」按钮打开弹窗，按需读取该用户的权限，可以重新读取或保存权限。管理其他账号时可选择「禁用账号」或「恢复账号」，确认后名片和弹窗立即同步状态，提交失败时恢复原状态并显示错误。
 
@@ -84,7 +84,29 @@ User Center Controller 校验后台入口地址和当前 Web 会话，将验证�
 
 服务使用全局的 `redis.config.yaml` 和 `typeorm.config.yaml`。初次配置独立的 PostgreSQL 空库时，可以开启 `synchronize` 由实体初始化表。修改该选项或切换启用了它的数据源时重启进程。
 
-后台权限依赖 PostgreSQL `users.is_admin`，列定义为 `boolean NOT NULL DEFAULT false`。升级时，启用 `synchronize` 的部署由 TypeORM 在用户中心启动时补齐该列。关闭 `synchronize` 的部署需先走数据库迁移流程，在 `typeorm.config.yaml` 指定的数据库和 schema 内补齐该列，再启动新版用户中心。新建账号和升级时补列的现有账号默认为普通用户。管理员权限变更后，下一次后台请求直接读取数据库中的当前值。
+### 账号等级升级
+
+`users.level` 是 `smallint NOT NULL DEFAULT 0`，约束只接受 0（普通成员）、1（管理员）、2（超级管理员）。空库随实体初始化。只有 1 和 2 可进入后台。等级 1 按各服务授权操作。等级 2 继承原有全站管理权限，只在数据库中设置。
+
+超级管理员从「用户 → 管理账号 → 后台访问」调整其他账号的 0 和 1。页面提示影响并确认后，同源 `PATCH /-/user-center/users/level` 提交 `{ userId, level }`，成功返回 `{ ok: true, level }`。事务内锁定操作者和目标，禁止改自己、设置为 2 或调整现有 2。降级后的下一次页面和 API 请求按新等级校验。原有领域授权保留，重新提升后恢复。MCP 绑定独立。
+
+**已有布尔列的部署先迁移，再启动新版。** 备份并暂停相关服务，确认 `typeorm.config.yaml` 所指数据库、连接的 `search_path` 和目标表，记录原来 true、false 各自的账号数。即使启用了 `synchronize`，也要在首次同步前执行以下一次性转换。核对 2、0 的数量分别与原 true、false 相等后提交，异常时回滚。旧版与新版的内部账号协议不同，升级用户中心及调用方后再开放流量。
+
+```sql
+BEGIN;
+ALTER TABLE users ALTER COLUMN is_admin DROP DEFAULT;
+ALTER TABLE users ALTER COLUMN is_admin TYPE smallint
+  USING (CASE WHEN is_admin THEN 2 ELSE 0 END)::smallint;
+ALTER TABLE users RENAME COLUMN is_admin TO level;
+ALTER TABLE users ALTER COLUMN level SET DEFAULT 0;
+ALTER TABLE users ADD CONSTRAINT users_level_range CHECK (level IN (0, 1, 2));
+SELECT level, count(*) FROM users GROUP BY level ORDER BY level;
+COMMIT;
+```
+
+回退旧版需同时恢复账号结构和调用方。若已调整等级，先保留变更记录，只有 2 可以映射回 true。禁止把 1 转成全站管理权限。
+
+### 禁用状态
 
 `users.forbidden` 同样定义为 `boolean NOT NULL DEFAULT false`。TypeORM 同步或部署流程补齐列后，现有账号和新建账号都默认未禁用。
 
@@ -131,4 +153,4 @@ smtp:
 
 ## MCP OAuth
 
-在用户列表维护权限绑定。`users/scopes` 接受管理员 Web 会话的 GET 和 PATCH，PATCH 只返回事务提交的 `{ version, scopes }`，页面另行 GET 刷新目录。目录查询在账号锁外执行，写入时复核管理员和版本。`users.permissions`、`users.consent` 与 `scopes.publish` 仅供内部调用。`users.permissions` 和 `users.scopes` 的聚合响应走 ServerStream，客户端分别用共享权限客户端和 Gateway 的公开清单读取。账号绑定由 PostgreSQL 管理，Registry 反向读取服务目录，Redis 保留最高修订。服务离线暂停有效权限，不能删除绑定。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。
+在用户列表维护权限绑定。`users/scopes` 接受超级管理员 Web 会话的 GET 和 PATCH，PATCH 只返回事务提交的 `{ version, scopes }`，页面另行 GET 刷新目录。目录查询在账号锁外执行，写入时复核超级管理员和版本。`users.permissions`、`users.consent` 与 `scopes.publish` 仅供内部调用。`users.permissions` 和 `users.scopes` 的聚合响应走 ServerStream，客户端分别用共享权限客户端和 Gateway 的公开清单读取。账号绑定由 PostgreSQL 管理，Registry 反向读取服务目录，Redis 保留最高修订。服务离线暂停有效权限，不能删除绑定。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。

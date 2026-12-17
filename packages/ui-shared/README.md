@@ -11,11 +11,11 @@
 | `@9z/ui-shared/radio-group` | `RadioGroup` 和 `RadioGroupItem`，支持默认指示器和自定义选项内容 |
 | `@9z/ui-shared/checkbox-groups` | `CheckboxGroups`、`CheckboxGroup` 类型 |
 | `@9z/ui-shared/card` | `Card` 及其标题、内容、说明和动作插槽 |
-| `@9z/ui-shared/select` | `Select`、`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectGroup`、`SelectLabel`、`SelectItem`、`SelectSeparator`、`SelectScrollUpButton`、`SelectScrollDownButton` |
+| `@9z/ui-shared/select` | `Select`、`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectGroup`、`SelectLabel`、`SelectItem`、`SelectSeparator`、`SelectScrollUpButton`、`SelectScrollDownButton`。触发器用 `icon`、选项用 `indicator`、内容区用 `scrollUpIcon` 和 `scrollDownIcon` 指定图标，默认沿用内置图标 |
 | `@9z/ui-shared/popover` | `Popover`、`PopoverTrigger`、`PopoverContent` 等浮层插槽 |
 | `@9z/ui-shared/calendar` | [New York Calendar](https://ui.shadcn.com/r/styles/new-york-v4/calendar.json) 基于 React DayPicker，提供 `Calendar`、`CalendarDayButton` 和简体中文 `zhCN`。与 Radix Popover、Select 组合使用，日期粒度与存储格式由消费页面决定 |
 | `@9z/ui-shared/dialog` | `Dialog`、`DialogTrigger`、`DialogContent`、`DialogTitle` 和弹窗插槽 |
-| `@9z/ui-shared/spinner` | `Spinner` |
+| `@9z/ui-shared/spinner` | `Spinner` 可用 `icon` 传入图标组件，保留状态语义和旋转动画 |
 | `@9z/ui-shared/tabs` | `Tabs`、`TabsList`、`TabsTrigger` 和 `TabsContent` |
 | `@9z/ui-shared/badge` | `Badge` |
 | `@9z/ui-shared/item` | `Item`、`ItemGroup`、内容、媒体、分隔线和操作插槽 |
@@ -33,7 +33,7 @@
 | `@9z/ui-shared/breadcrumb` | `Breadcrumb`、`BreadcrumbList`、`BreadcrumbItem`、`BreadcrumbLink`、`BreadcrumbPage`、`BreadcrumbSeparator` |
 | `@9z/ui-shared/collapsible` | `Collapsible`、`CollapsibleTrigger`、`CollapsibleContent` |
 | `@9z/ui-shared/dropdown-menu` | `DropdownMenu`、`DropdownMenuTrigger`、`DropdownMenuContent`、`DropdownMenuGroup`、`DropdownMenuItem`、`DropdownMenuLabel`、`DropdownMenuSeparator` |
-| `@9z/ui-shared/empty` | `Empty`、`EmptyDescription` |
+| `@9z/ui-shared/empty` | `Empty`、`EmptyMedia`、`EmptyDescription` |
 | `@9z/ui-shared/pagination` | `Pagination`、`PaginationContent`、`PaginationItem`、`PaginationLink` |
 | `@9z/ui-shared/separator` | `Separator` |
 | `@9z/ui-shared/sheet` | `Sheet`、`SheetContent`、`SheetTitle`、`SheetClose` |

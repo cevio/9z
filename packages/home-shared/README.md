@@ -46,7 +46,7 @@ await registerFrontNavigation(ctx.micro, {
 
 每个客户端的首参都是 Micro 客户端。两个写操作的第二个参数分别为 `FrontNavigation` 和 `HomeLayout`。读操作不带请求体。所有操作的末参支持 `signal`、`timeoutMs`。客户端不自动重试。写入发出后取消或超时可能已有提交，调用方可重读确认。
 
-`@9z/home-shared/site` 导出 `home.site` 定义、默认值与公开校验契约。首页、编排和博客通过 `@9z/home-shared/site-footer` 复用版权、备案、联系方式和附加链接。
+`@9z/home-shared/site` 导出 `home.site` 定义、默认值与公开校验契约。首页、编排、博客和资源目录通过 `@9z/home-shared/site-footer` 复用版权、备案、联系方式和附加链接。`SiteFooter` 和 `SiteContact` 可通过 `icons` 传入 `mail`、`external` 图标组件，省略时保留默认图标。返回顶部链接由页面通过 `backToTop` 提供。
 
 布局保存只接受 `revision` 与 `blocks`。标题和段落分别用 `heading` 和 `paragraph`，文案由 `text` 提供。图片使用 `image`、`src` 和 `alt`，链接使用 `link`、`href` 和 `text`。地址允许单斜线开头的站内路径及 HTTP(S) 地址。服务区块只允许 `{ kind: 'rsc', namespace, id }`，同一引用只可出现一次。前台解析结果将引用替换为来源服务名与当前 `target`，不传管理员输入给服务区块。
 

@@ -7,7 +7,7 @@ import type { PostContentAuditReport } from './post-content-audit.js'
 export type Viewer = {
   userId?: string
   unavailable?: boolean
-  isAdmin?: boolean
+  isSuperAdmin?: boolean
   scopes?: readonly string[]
   ipAddress?: string
   userAgent?: string
@@ -44,7 +44,7 @@ export function requireManagement(viewer: Viewer, scope?: string) {
   requireUser(viewer)
   if (scope && viewer?.scopes) {
     if (!viewer.scopes.includes(scope)) throw new MissingScope(scope)
-  } else if (!viewer?.isAdmin) throw new BlogError('forbidden')
+  } else if (!viewer?.isSuperAdmin) throw new BlogError('forbidden')
 }
 
 export function existing<T>(value: T | null | undefined): T {

@@ -22,10 +22,12 @@ function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.V
 function SelectTrigger({
   className,
   size = 'default',
+  icon = <ChevronDownIcon className="size-4 opacity-50" />,
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: 'sm' | 'default'
+  icon?: React.ReactElement
 }) {
   return (
     <SelectPrimitive.Trigger
@@ -38,9 +40,7 @@ function SelectTrigger({
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="size-4 opacity-50" />
-      </SelectPrimitive.Icon>
+      <SelectPrimitive.Icon asChild>{icon}</SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
 }
@@ -49,11 +49,16 @@ function SelectContent({
   className,
   children,
   container,
+  scrollUpIcon,
+  scrollDownIcon,
   position = 'item-aligned',
   align = 'center',
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content> &
-  Pick<React.ComponentProps<typeof SelectPrimitive.Portal>, 'container'>) {
+  Pick<React.ComponentProps<typeof SelectPrimitive.Portal>, 'container'> & {
+    scrollUpIcon?: React.ReactNode
+    scrollDownIcon?: React.ReactNode
+  }) {
   return (
     <SelectPrimitive.Portal container={container}>
       <SelectPrimitive.Content
@@ -68,7 +73,7 @@ function SelectContent({
         align={align}
         {...props}
       >
-        <SelectScrollUpButton />
+        <SelectScrollUpButton>{scrollUpIcon}</SelectScrollUpButton>
         <SelectPrimitive.Viewport
           className={cn(
             'p-1',
@@ -78,7 +83,7 @@ function SelectContent({
         >
           {children}
         </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
+        <SelectScrollDownButton>{scrollDownIcon}</SelectScrollDownButton>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
@@ -94,7 +99,12 @@ function SelectLabel({ className, ...props }: React.ComponentProps<typeof Select
   )
 }
 
-function SelectItem({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+function SelectItem({
+  className,
+  children,
+  indicator = <CheckIcon className="size-4" />,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Item> & { indicator?: React.ReactNode }) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -105,9 +115,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
       {...props}
     >
       <span data-slot="select-item-indicator" className="absolute right-2 flex size-3.5 items-center justify-center">
-        <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
-        </SelectPrimitive.ItemIndicator>
+        <SelectPrimitive.ItemIndicator>{indicator}</SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
@@ -124,20 +132,25 @@ function SelectSeparator({ className, ...props }: React.ComponentProps<typeof Se
   )
 }
 
-function SelectScrollUpButton({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
+function SelectScrollUpButton({
+  className,
+  children = <ChevronUpIcon className="size-4" />,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
   return (
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
       className={cn('flex cursor-default items-center justify-center py-1', className)}
       {...props}
     >
-      <ChevronUpIcon className="size-4" />
+      {children}
     </SelectPrimitive.ScrollUpButton>
   )
 }
 
 function SelectScrollDownButton({
   className,
+  children = <ChevronDownIcon className="size-4" />,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
   return (
@@ -146,7 +159,7 @@ function SelectScrollDownButton({
       className={cn('flex cursor-default items-center justify-center py-1', className)}
       {...props}
     >
-      <ChevronDownIcon className="size-4" />
+      {children}
     </SelectPrimitive.ScrollDownButton>
   )
 }

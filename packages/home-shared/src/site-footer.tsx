@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import type { SiteInfo } from './site.js'
-import { SiteContact } from './site-intro.js'
+import { SiteContact, type ContactIcons } from './site-intro.js'
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
 
 export const footerLink =
   'h-auto min-h-7 max-w-full gap-1.5 px-0 py-0 text-left text-[13px] whitespace-normal text-inherit hover:bg-transparent hover:underline underline-offset-4 has-[>svg]:px-0 pointer-coarse:min-h-10'
 
-function Detail({ title, url, arrow, newTab }: { title: string; url: string; arrow?: boolean; newTab?: boolean }) {
+function Detail({ title, url, arrow, newTab }: { title: string; url: string; arrow?: ReactNode; newTab?: boolean }) {
   if (!title) return null
   return url ? (
     <ButtonLink
@@ -18,7 +18,7 @@ function Detail({ title, url, arrow, newTab }: { title: string; url: string; arr
       rel={newTab ? 'noreferrer' : undefined}
     >
       {title}
-      {arrow && <ArrowUpRight aria-hidden className="size-3" />}
+      {arrow}
     </ButtonLink>
   ) : (
     <span>{title}</span>
@@ -27,19 +27,22 @@ function Detail({ title, url, arrow, newTab }: { title: string; url: string; arr
 export function SiteFooter({
   site: s,
   contact = true,
+  icons,
   backToTop,
   newTab,
 }: {
   site: SiteInfo
   contact?: boolean
+  icons?: ContactIcons
   backToTop?: ReactNode
   newTab?: boolean
 }) {
   const year = new Date().getFullYear()
+  const ExternalIcon = icons?.external ?? ArrowUpRight
   const { copyrightStartYear: start } = s
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 text-[13px] leading-5 wrap-anywhere text-muted-foreground">
-      {contact && <SiteContact site={s} newTab={newTab} />}
+      {contact && <SiteContact site={s} newTab={newTab} icons={icons} />}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-1">
         <div className="flex min-w-0 flex-col">
           {s.footer && <span className="mb-1 whitespace-pre-wrap">{s.footer}</span>}
@@ -55,7 +58,12 @@ export function SiteFooter({
                 <span aria-hidden className="text-foreground/30">
                   ·
                 </span>
-                <Detail title={s.licenseName} url={s.licenseUrl} arrow newTab={newTab} />
+                <Detail
+                  title={s.licenseName}
+                  url={s.licenseUrl}
+                  arrow={<ExternalIcon aria-hidden className="size-3" />}
+                  newTab={newTab}
+                />
               </span>
             )}
           </div>

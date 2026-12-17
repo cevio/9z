@@ -12,7 +12,7 @@ import {
 } from '../protocol/contracts.js'
 import { ResumeError } from './errors.js'
 import { ResumeStore } from './resume-store.js'
-export type Identity = { userId: string; isAdmin?: boolean; expectedResumeId?: string | null } | null
+export type Identity = { userId: string; isSuperAdmin?: boolean; expectedResumeId?: string | null } | null
 
 function owner<S extends z.ZodType, R>(
   schema: S,

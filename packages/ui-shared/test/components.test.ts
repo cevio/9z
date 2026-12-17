@@ -396,6 +396,12 @@ test('Select renders an accessible trigger, the selected label and the form valu
   assert.match(select, /最早/u)
   assert.match(select, /<select[^>]*name="order"/u)
   assert.match(select, /data-state="closed"/u)
+  assert.match(select, /lucide-chevron-down/u)
+  const custom = renderToStaticMarkup(
+    createElement(Select, null, createElement(SelectTrigger, { icon: createElement('svg', { id: 'custom-arrow' }) })),
+  )
+  assert.match(custom, /<svg[^>]+id="custom-arrow"/u)
+  assert.doesNotMatch(custom, /lucide-chevron-down/u)
 })
 
 test('popover provides an accessible trigger for article selection', async () => {
@@ -415,6 +421,12 @@ test('public search and reading components keep accessible semantics', async () 
     /aria-haspopup="dialog"/u,
   )
   assert.match(renderToStaticMarkup(createElement(Spinner, { 'aria-label': '加载中' })), /role="status"/u)
+  const busy = renderToStaticMarkup(
+    createElement(Spinner, { icon: props => createElement('svg', { ...props, id: 'custom-spinner' }) }),
+  )
+  assert.match(busy, /id="custom-spinner"/u)
+  assert.match(busy, /role="status"/u)
+  assert.match(busy, /animate-spin/u)
   assert.match(renderToStaticMarkup(createElement(Badge, null, '草稿')), /data-slot="badge"/u)
   assert.match(
     renderToStaticMarkup(

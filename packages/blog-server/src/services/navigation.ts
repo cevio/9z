@@ -19,12 +19,12 @@ import { latestPostsEntry } from '../views/rsc-publication.js'
 
 const admin = adminNavigationSchema.parse({
   namespace: blog,
-  revision: 2,
+  revision: 3,
   entries: [
     {
       id: blog,
       title: blogTitle,
-      icon: 'file-text',
+      icon: 'notebook-pen',
       order: 100,
       children: (Object.keys(resources) as Resource[]).map((id, i) => ({
         id,

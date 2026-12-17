@@ -19,7 +19,9 @@ import CalendarDays from 'lucide-react/icons/calendar-days'
 import Settings2 from 'lucide-react/icons/settings-2'
 import ShieldCheck from 'lucide-react/icons/shield-check'
 import UserRound from 'lucide-react/icons/user-round'
-import { useRef } from 'react'
+import { userLevelNames, userLevels } from '@9z/user-center-shared'
+import { LevelAction } from './admin-user-status.js'
+import { useRef, useState } from 'react'
 import type { AdminUserList } from '../models/user-profile.model.js'
 import './admin-users-utilities.css'
 import AdminUserScopes from './admin-user-scopes.js'
@@ -91,19 +93,20 @@ function ManageButton({ email }: { email: string }) {
 }
 
 export default function AdminUserCard({ user, isCurrentUser }: AdminUserCardProps) {
+  const [level, setLevel] = useState(user.level)
   const status = useAdminUserStatus(user.id, user.forbidden)
   const heading = useRef<HTMLHeadingElement>(null)
   const [date, time] = dateTime.format(new Date(user.created_at)).split(' ')
   const role = (
     <span
-      className={`flex items-center gap-1.5 whitespace-nowrap ${user.is_admin ? 'font-medium' : 'text-muted-foreground'}`}
+      className={`flex items-center gap-1.5 whitespace-nowrap ${level !== userLevels.member ? 'font-medium' : 'text-muted-foreground'}`}
     >
-      {user.is_admin ? (
+      {level !== userLevels.member ? (
         <ShieldCheck className="size-4" aria-hidden="true" />
       ) : (
         <UserRound className="size-4" aria-hidden="true" />
       )}
-      {user.is_admin ? '管理员' : '普通用户'}
+      {userLevelNames[level]}
     </span>
   )
   const registered = (
@@ -175,6 +178,9 @@ export default function AdminUserCard({ user, isCurrentUser }: AdminUserCardProp
         </div>
         {error}
         <Separator />
+        {!isCurrentUser && level !== userLevels.superAdmin && (
+          <LevelAction userId={user.id} email={user.email} level={level} onSaved={setLevel} />
+        )}
         <AdminUserScopes userId={user.id} />
       </DialogContent>
     </Dialog>

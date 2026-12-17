@@ -14,9 +14,12 @@ import {
 } from '@9z/ui-shared/sidebar'
 import ChevronRight from 'lucide-react/icons/chevron-right'
 import FileText from 'lucide-react/icons/file-text'
+import FileUser from 'lucide-react/icons/file-user'
+import FolderOpen from 'lucide-react/icons/folder-open'
 import Frame from 'lucide-react/icons/frame'
 import Gamepad2 from 'lucide-react/icons/gamepad-2'
 import LayoutGrid from 'lucide-react/icons/layout-grid'
+import NotebookPen from 'lucide-react/icons/notebook-pen'
 import PanelsTopLeft from 'lucide-react/icons/panels-top-left'
 import Settings from 'lucide-react/icons/settings'
 import Users from 'lucide-react/icons/users'
@@ -26,11 +29,14 @@ export const overviewLabel = '编排'
 
 const navigationIcons = new Map([
   ['file-text', FileText],
+  ['file-user', FileUser],
+  ['folder-open', FolderOpen],
   ['frame', Frame],
   ['gamepad-2', Gamepad2],
   ['layout-grid', LayoutGrid],
-  ['users', Users],
+  ['notebook-pen', NotebookPen],
   ['settings', Settings],
+  ['users', Users],
 ])
 
 interface ControlNavigationProps {

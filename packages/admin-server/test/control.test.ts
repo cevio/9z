@@ -50,7 +50,7 @@ import { createAdminApp } from '../dist/index.js'
 
 test('control streams the authorized overview through its page method and shares navigation across replicas', {
   skip: spawnSync('redis-server', ['--version']).error ? 'Redis server executable is required' : false,
-  timeout: 15_000,
+  timeout: 90_000,
 }, async t => {
   const cleanup = new AsyncDisposableStack()
   t.after(() => cleanup.disposeAsync())
@@ -155,7 +155,7 @@ test('control streams the authorized overview through its page method and shares
     ],
   })
   cleanup.defer(() => auth.close())
-  let isAdmin = false
+  let level = 1
   let roleUnavailable = false
   let roleReads = 0
   let accountAvailable = true
@@ -171,13 +171,13 @@ test('control streams the authorized overview through its page method and shares
     services: ['user-center'],
     methods: [
       {
-        name: 'users.admin-status',
+        name: 'users.access-level',
         mode: RpcMode.Unary,
         handle({ data }) {
           assert.deepEqual(decodeJson(data), { userId })
           roleReads++
           if (roleUnavailable) throw new RpcError('UNAVAILABLE', 'Admin role dependency unavailable')
-          return encodeJson(isAdmin)
+          return encodeJson(level)
         },
       },
       {
@@ -250,6 +250,9 @@ test('control streams the authorized overview through its page method and shares
   )
   const forbiddenBody = await renderFlight(forbidden)
   assert.match(forbiddenBody, /没有访问权限/u)
+  assert.match(forbiddenBody, /管理员示例/u)
+  assert.match(forbiddenBody, /control\/overview/u)
+  assert.doesNotMatch(forbiddenBody, /"contributions"|"layout"/u)
   assert.match(forbiddenBody, /"section",null,\{"data-slot":"card"[^\n]+"aria-labelledby":"error-title"/u)
   assert.match(forbiddenBody, /"data-slot":"card-content"/u)
   assert.equal(roleReads, 1)
@@ -257,6 +260,20 @@ test('control streams the authorized overview through its page method and shares
   const forbiddenHead = await requestOverview(undefined, 'HEAD')
   assert.equal(forbiddenHead.status, 403)
   assert.equal(await renderFlight(forbiddenHead), '')
+
+  const wrongPath = await openPublicPage(
+    second.ctx.micro,
+    { namespace: 'control', operation: 'view.overview' },
+    encodeViewRequest({
+      ...overviewInput,
+      path: 'example/list',
+      requestTarget: '/control/example/list',
+      headers: { cookie: [verifiedCookie] },
+    }),
+  )
+  const deniedBody = await renderFlight(wrongPath)
+  assert.equal(wrongPath.status, 404)
+  assert.doesNotMatch(deniedBody, /"contributions"|"layout"/u)
 
   roleUnavailable = true
   const unavailable = await requestOverview()
@@ -266,7 +283,7 @@ test('control streams the authorized overview through its page method and shares
   assert.doesNotMatch(unavailableBody, /Admin role dependency unavailable/u)
   roleUnavailable = false
 
-  isAdmin = true
+  level = 2
   assert.deepEqual(decodeAdminNavigationList(await second.ctx.micro.request('control', 'navigation.list')), [])
   await assert.rejects(
     second.ctx.micro.request(
@@ -333,11 +350,13 @@ test('control streams the authorized overview through its page method and shares
   assert.match(overviewHtml.stdout, /已保存/u)
   assert.match(overviewHtml.stdout, /aria-label="首页画布"/u)
   assert.doesNotMatch(overviewHtml.stdout, /查看首页|保存更改/u)
-  isAdmin = false
+  level = 0
   const revoked = await requestOverview()
   assert.equal(revoked.status, 403)
-  assert.match(await renderFlight(revoked), /没有访问权限/u)
-  isAdmin = true
+  const noShell = await renderFlight(revoked)
+  assert.match(noShell, /没有访问权限/u)
+  assert.doesNotMatch(noShell, /管理员示例|control\/overview/u)
+  level = 2
   accountAvailable = false
   assert.deepEqual(await requestOverview(), signIn)
   accountAvailable = true

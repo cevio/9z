@@ -1,0 +1,18 @@
+/* ControlShell ships a separate stylesheet. Keep local responsive utilities after its defaults in either load order. */
+@layer properties, theme, base, components, utilities, resources;
+@import "tailwindcss/utilities.css" layer(resources) source(none);
+@import "@9z/ui-shared/tailwind.css";
+@import "tailwindcss/preflight.css" layer(base);
+@import "./resources.css";
+@source "./";
+@source "../../node_modules/@9z/home-shared/dist";
+@source "../../node_modules/@9z/admin-server/dist/views";
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}

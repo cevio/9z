@@ -15,7 +15,7 @@ const profileCache = defineService('userProfileCache', {
     const address = url ? new URL(url) : undefined
     // The Redis connection can stay unchanged when configuration switches the database.
     const namespace = JSON.stringify([
-      '9z-user-center-profile',
+      '9z-user-center-profile-v2',
       address?.searchParams.get('host') || address?.hostname || host || 'localhost',
       address?.searchParams.get('port') || address?.port || String(port ?? 5432),
       typeorm.driver.database,
@@ -29,11 +29,11 @@ const profileCache = defineService('userProfileCache', {
         signal.throwIfAborted()
         const user = await users.findOne({
           where: { id: userId },
-          select: { id: true, nick_name: true, avatar_url: true, bio: true, website_url: true, is_admin: true },
+          select: { id: true, nick_name: true, avatar_url: true, bio: true, website_url: true, level: true },
         })
         if (!user) return
-        const { id, nick_name, avatar_url, bio, website_url, is_admin } = user
-        return { userId: id, nick_name, avatar_url, bio, website_url, is_admin }
+        const { id, nick_name, avatar_url, bio, website_url, level } = user
+        return { userId: id, nick_name, avatar_url, bio, website_url, level }
       },
     })
     return {

@@ -1,3 +1,4 @@
+import { userLevels } from '@9z/user-center-shared'
 import { scopeList, scopeQuery } from '@9z/user-center-shared/scopes'
 import { userLookupSchema } from '@9z/user-center-shared/users'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
@@ -13,12 +14,12 @@ export const changeSchema = targetSchema.extend({ version: z.int().nonnegative()
 async function load(transaction: EntityManager, actorId: string, userId: string, write = false) {
   const accounts = await transaction.getRepository(userEntity).find({
     where: { id: In([actorId, userId]) },
-    select: { id: true, forbidden: true, is_admin: true, scope_version: true },
+    select: { id: true, forbidden: true, level: true, scope_version: true },
     order: { id: 'ASC' },
     lock: { mode: write ? 'pessimistic_write' : 'pessimistic_read' },
   })
   const actor = accounts.find(a => a.id === actorId)
-  if (!actor?.is_admin || actor.forbidden) throw new AccountError(403, '没有管理权限。')
+  if (actor?.level !== userLevels.superAdmin || actor.forbidden) throw new AccountError(403, '没有管理权限。')
   const target = accounts.find(a => a.id === userId)
   if (!target) throw new AccountError(404, '账号不存在。')
   return { version: target.scope_version, scopes: await bindings(transaction, userId) }

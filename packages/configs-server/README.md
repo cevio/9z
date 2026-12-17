@@ -6,8 +6,8 @@
 
 | 接口 | 输入和结果 |
 | --- | --- |
-| `GET /control/configs/settings` | Admin 核验已发布的路径、会话与管理员权限，转交 `view.settings`。本服务复核权限并返回含目录、数值和修订号的 Flight |
-| `PUT /-/configs/settings` | 同源 Web 管理员提交 `{ namespace, key, definitionRevision, revision, values }`，完整校验该条目并返回 `{ revision }`。400 输入无效、401 需登录、403 权限或来源不符、404 未登记、409 定义或值版本冲突。保存结果不明时重新读取 |
+| `GET /control/configs/settings` | Admin 核验已发布的路径、会话与后台准入等级，转交 `view.settings`。本服务仅允许超级管理员访问并返回含目录、数值和修订号的 Flight |
+| `PUT /-/configs/settings` | 同源 Web 超级管理员提交 `{ namespace, key, definitionRevision, revision, values }`，完整校验该条目并返回 `{ revision }`。400 输入无效、401 需登录、403 权限或来源不符、404 未登记、409 定义或值版本冲突。保存结果不明时重新读取 |
 | `configs.publish` | 内部。接收定义，按 Registry 地址反查每个副本的 `configs.describe({ namespace, key })`。一致后登记并返回空字节。没有可用提供方或版本混用时等待重新发布。冒用、同版本不同定义、旧定义及不兼容的值会被拒绝 |
 | `config.watch` | 内部。按单一来源、键和共享字段接收完整快照与心跳。定义尚未登记时用心跳保持订阅，首次登记事务提交后通知各实例读取快照。已登记后拒绝跨组、未知和未共享字段 |
 

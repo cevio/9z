@@ -1,6 +1,6 @@
 import { requestAuthorization } from '@9z/auth-center-shared'
 import { joinCookieHeaders, type GatewayRequest } from '@9z/gateway-shared'
-import { getUserAdminStatus, getUserProfile } from '@9z/user-center-shared/users'
+import { getUserLevel, isSuperAdmin, getUserProfile } from '@9z/user-center-shared/users'
 import type { Context } from '@deepseek-ai/cordis'
 import { BlogError, existing, type Viewer } from '../models/operations.js'
 
@@ -18,7 +18,11 @@ export async function viewer(
     if (!result.ok) return { unavailable: true }
     const userId = result.value?.userId
     if (!userId) return { userAgent }
-    return { userId, userAgent, ...(admin && { isAdmin: await getUserAdminStatus(micro, userId, { signal }) }) }
+    return {
+      userId,
+      userAgent,
+      ...(admin && { isSuperAdmin: isSuperAdmin(await getUserLevel(micro, userId, { signal })) }),
+    }
   } catch {
     signal.throwIfAborted()
     if (admin) throw new BlogError('unavailable')

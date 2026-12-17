@@ -71,6 +71,7 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     const group = navigation?.entries[0]
     assert.ok(group && 'children' in group)
     assert.equal(group.title, '博客')
+    assert.equal(group.icon, 'notebook-pen')
     assert.deepEqual(
       group.children.map(({ path, title }) => [path, title]),
       resources.map(([name, title]) => [`manage/${name}`, title]),
@@ -105,7 +106,7 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   }
   const userId = randomUUID()
   await db.query(
-    "INSERT INTO users(id,email,password_hash,is_admin,nick_name) VALUES($1,'reader@example.org','fixture',true,'作者')",
+    "INSERT INTO users(id,email,password_hash,level,nick_name) VALUES($1,'reader@example.org','fixture',2,'作者')",
     [userId],
   )
   const password = randomUUID()
@@ -327,6 +328,8 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
   assert.equal((await json('posts/publish', { id })).status, 200)
   await page.setExtraHTTPHeaders(headers)
   await page.goto(`${origin}/control/overview`, { waitUntil: 'networkidle' })
+  const blogMenu = page.getByRole('button', { name: '博客', exact: true })
+  assert.equal(await blogMenu.locator('svg.lucide-notebook-pen').count(), 1)
   const latestLink = page.getByRole('link', { name: '测试文章标题', exact: true })
   await latestLink.waitFor()
   assert.equal(await latestLink.getAttribute('href'), '/blog/posts/list')
@@ -1089,10 +1092,12 @@ test('Gateway serves the built Lines pages, attributed interactions and Blog adm
     assert.ok(await unknown.locator('[data-slot="avatar-fallback"] svg').isVisible())
     assert.deepEqual(errors, [])
   })
-  await db.query('UPDATE users SET is_admin=false WHERE id=$1', [userId])
+  await db.query('UPDATE users SET level=1 WHERE id=$1', [userId])
   assert.equal((await request('/control/blog/manage/posts', { headers })).status, 403)
   assert.equal((await json('posts/options', {})).status, 403)
-  assert.equal((await json('posts/archive', { id })).status, 200)
+  assert.equal((await json('posts/archive', { id })).status, 403)
+  await db.query('UPDATE users SET level=0 WHERE id=$1', [userId])
+  assert.equal((await json('posts/archive', { id })).status, 403)
   const { getUserScopes } = await import('@9z/user-center-shared/scopes')
   const check = async () => getUserScopes(users.ctx.micro, userId, ['blog:posts:read'])
   const second = await start()

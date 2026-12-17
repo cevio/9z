@@ -21,9 +21,9 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 ## 控制台和子服务视图
 
 - Admin 在 Micro 入口启动后通过 [@9z/home-shared](../home-shared/README.md) 向 Home 发布 `control` 的「后台」条目，链接为 `/control/overview`。各副本发布相同的修订号和内容。Home 暂时不可用时，Admin 启动后继续等待并重试发布。
-- `/control/overview` 直达 `control` 的 `view.overview`。后台页面共享 Admin 的访问检查。未登录时跳转到授权中心并携带返回地址，当前 `is_admin` 为 `false` 时返回 403。鉴权通过后，Admin 读取导航并用已发布的外壳生成包含完整布局的 Flight 流，Gateway 通过通用宿主输出页面。
+- `/control/overview` 直达 `control` 的 `view.overview`。未登录时跳转授权中心并携带返回地址。每次后台请求向用户中心查询当前等级。0 和禁用账号无权进入控制台，不返回后台导航。1、2 看到相同的完整已发布菜单。编排读写仅限 2，1 在原地址收到带外壳的 403，可自行选择其他已发布页面。此时不读取编排数据或预览。
 - 控制台布局与菜单沿用 [sidebar-07](https://ui.shadcn.com/r/styles/new-york-v4/sidebar-07.json)，通过 `@9z/ui-shared` 的 Radix UI 和 New York 组件实现。桌面侧栏默认展开，可收起为带文字提示的图标栏。用户手动切换时，shadcn 将桌面侧栏偏好保存到有效期 7 天的 `sidebar_state` Cookie。各后台页面使用 `readSidebarOpen(cookie)` 为 `ControlShell` 提供首屏状态，SSR 和 Flight 使用相同的值。首次水合沿用服务端快照。站内导航新挂载外壳时读取最新 Cookie 作为初始值，保留请求期间用户手动切换的状态。设置副菜单独立于主导航。窄屏使用抽屉，按 Ctrl+B 或 ⌘B 可以切换。侧栏固定展示带 `panels-top-left` 图标的「编排」，随后按顺序展示服务发布的一级链接和折叠分组。分组的 `children` 显示为二级链接。
-- 一级导航可指定 Lucide 图标名 `users`、`file-text`、`frame`、`gamepad-2` 或 `layout-grid`。省略 `icon` 或名称未登记时，显示原有默认图标。
+- 各服务在一级导航的 `icon` 字段发布 Lucide 图标名，调整图标时递增后台导航的 `revision`。侧栏支持 `file-text`、`file-user`、`folder-open`、`frame`、`gamepad-2`、`layout-grid`、`notebook-pen`、`settings` 和 `users`。省略 `icon` 或名称未登记时，显示原有默认图标。
 - 控制台把导航条目渲染为 `/control/{namespace}/{...paths}`。例如 `blog` 发布 `posts/drafts` 后，用户访问 `/control/blog/posts/drafts`。Gateway 将请求交给 `control`，Admin 校验管理员身份和导航发布记录，再调用 `blog` 的 `view.posts.drafts`。目标服务渲染 Flight，浏览器保留原始后台 URL。
 - 侧栏底部显示当前登录账号的头像、昵称和邮箱。菜单沿用 sidebar-07 的账号布局，提供「修改个人信息」和「退出登录」。资料入口打开 `/user-center/profile`。退出入口打开确认弹窗，确认后才调用 Auth Center 撤销当前会话。确认框默认聚焦「取消」，退出失败后可重试，关闭确认框后焦点回到账户菜单。
 - 发布服务可在自己的 RSC 构建中从 `@9z/admin-server/layout` 导入 `ControlShell`。页面鉴权后，传入站名 `siteName`、当前会话的 `account`、通过 `listAdminNavigation()` 读取的后台导航、前台导航快照 `frontNavigation`、用 `readSidebarOpen(cookie)` 得到的 `sidebarOpen`、当前页面的绝对路径（不含查询参数）、标题和正文。发布服务以自己的 RSC 目标输出完整页面。
@@ -48,13 +48,13 @@ Redis Hash `9z:catalog:admin` 保存各服务独立的发布修订号和导航�
 
 通过手柄拖拽排序，也可聚焦手柄按空格、方向键和空格，或使用区块菜单移动。将普通区块拖到另一块的左右边缘可组成分栏。每行支持 2～4 栏，列宽可以选择预设或拖动分隔线调整。栏内可以添加和移动普通区块。减少栏数时多出的内容按顺序移到最后一栏。「拆为单行」按栏依次展开。移空一栏后自动收起该栏，只剩一栏时还原为单行。窄屏按栏纵向排列，保留原比例。
 
-服务区块由各服务发布 RSC 目标，始终独占一行。管理员可以添加、排序和移除整个区块。进入编排时并行读取发布方的[只读预览](../home-shared/README.md#服务区块预览)。画布和预览使用同一份数据，未能取得时保留名称和来源提示。正文与前台使用相同的首节标题、分栏比例和分隔线。服务撤回的区块保留原位置，公开首页隐藏它。
+服务区块由各服务发布 RSC 目标，始终独占一行。超级管理员可以添加、排序和移除整个区块。进入编排时并行读取发布方的[只读预览](../home-shared/README.md#服务区块预览)。画布和预览使用同一份数据，未能取得时保留名称和来源提示。正文与前台使用相同的首节标题、分栏比例和分隔线。服务撤回的区块保留原位置，公开首页隐藏它。
 
-编辑和预览只改变当前页面的草稿。「保存」向 `PUT /-/control/overview` 发送完整布局及读取时的 `revision`。Admin 重新检查同源、Web 会话和当前管理员权限，校验布局后调用 Home 的 `navigation.home.save`。成功返回新修订号并立即生效。无会话返回 401，无权限或跨站请求返回 403，内容不合法或新增的区块已撤回返回 400，版本冲突返回 409。冲突后保留当前草稿供核对，刷新后才能基于最新版本继续修改。
+编辑和预览只改变当前页面的草稿。「保存」向 `PUT /-/control/overview` 发送完整布局及读取时的 `revision`。Admin 重新检查同源、Web 会话和当前超级管理员权限，校验布局后调用 Home 的 `navigation.home.save`。成功返回新修订号并立即生效。无会话返回 401，无权限或跨站请求返回 403，内容不合法或新增的区块已撤回返回 400，版本冲突返回 409。冲突后保留当前草稿供核对，刷新后才能基于最新版本继续修改。
 
 ### 页面错误
 
-已装配的后台页面通过 `src/http/admin-page-error.ts` 处理权限拒绝和渲染开始前的失败。Admin 使用与控制台外壳同一份 RSC 产物渲染 `src/views/page-error.tsx`，向 Gateway 发出带原始状态的 Flight。浏览器保留请求地址。权限与路径错误提供返回操作，服务异常提供重新加载。
+Admin 通过 `src/http/admin-page-error.ts` 和 `src/views/page-error.tsx` 返回实际状态与 Flight。管理员访问已发布但无权的业务页面，目标服务拒绝后，Admin 关闭下游错误流，在控制台外壳内显示 403，保留原地址和菜单。各服务独立校验其页面和 API 权限。Admin 不向其他服务逐个探测访问权。
 
 ### 构建外壳
 

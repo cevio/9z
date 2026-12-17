@@ -23,7 +23,7 @@ export default definePublicHOMController(ctx => ({
     if (!allowsSameOriginRequest(data.headers)) return error(403, '请从站内提交更改。')
     const caller = await currentAdmin(ctx.micro, joinCookieHeaders(data.headers.cookie), signal)
     if (!caller) return error(401, '请重新登录。')
-    if (!caller.isAdmin) return error(403, '需要管理员权限。')
+    if (!caller.isSuperAdmin) return error(403, '需要超级管理员权限。')
     const save = ctx.models.configDirectory.save
     const parsed = save.inputSchema.safeParse(data.body)
     if (!parsed.success) return error(400, '请检查配置内容。')

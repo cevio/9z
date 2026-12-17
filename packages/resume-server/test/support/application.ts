@@ -81,7 +81,6 @@ export async function startResume(t: TestContext) {
       smtp: { host, port: 1025, tls: 'none', from: { address: 'hello@example.org' } },
     }),
   )
-  await writeFile(join(directory, 'resume.config.yaml'), JSON.stringify({ origin: `http://${host}:${address.port}` }))
   const registry = await RegistryServer.listen({ host, port: 0 })
   cleanup.defer(() => registry.close())
   const center = await ConfigCenterServer.listen({ directory, registry: registry.address, host, port: 0 })

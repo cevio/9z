@@ -13,7 +13,7 @@ import {
 } from '@9z/ui-shared/alert-dialog'
 import { Button } from '@9z/ui-shared/button'
 import { Spinner } from '@9z/ui-shared/spinner'
-import { userCenterUserForbiddenApiPath } from '@9z/user-center-shared'
+import { userLevelApiPath, userLevels, userCenterUserForbiddenApiPath } from '@9z/user-center-shared'
 import Ban from 'lucide-react/icons/ban'
 import CircleCheck from 'lucide-react/icons/circle-check'
 import { useRef, useState } from 'react'
@@ -118,5 +118,79 @@ export function StatusAction({ email, status }: StatusActionProps) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+export function LevelAction({
+  userId,
+  email,
+  level,
+  onSaved,
+}: {
+  userId: string
+  email: string
+  level: 0 | 1
+  onSaved: (level: 0 | 1) => void
+}) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const promote = level === userLevels.member
+  const next = promote ? userLevels.admin : userLevels.member
+  const action = promote ? '设为管理员' : '设为普通成员'
+  async function save() {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      const response = await fetch(userLevelApiPath, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId, level: next }),
+      })
+      const body = await response.json()
+      if (response.ok && body.ok && body.level === next) onSaved(next)
+      else setError(body.error || requestError)
+    } catch {
+      setError('无法确认结果，请刷新后核对。')
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">后台访问</span>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button size="sm" variant="outline" disabled={pending}>
+              {pending && <Spinner />}
+              {action}
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent data-ui-theme="control">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{action}？</AlertDialogTitle>
+              <AlertDialogDescription className="wrap-anywhere">
+                {email}{' '}
+                {promote
+                  ? '将可以进入后台。各服务已有的授权会恢复生效，请先核对。'
+                  : '将立即失去后台访问权。各服务已有的授权会保留，再次提升后恢复。'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction disabled={pending} onClick={() => void save()}>
+                确认{action}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }

@@ -131,7 +131,7 @@ test('only a current administrator can read their account summary with a page of
     email: 'member@example.test',
     nick_name: null,
     avatar_url: 'https://example.test/member.png',
-    is_admin: false,
+    level: 0,
     forbidden: true,
     created_at: createdAt,
   }
@@ -140,7 +140,7 @@ test('only a current administrator can read their account summary with a page of
   const repository = {
     async findOne(options: FindOneOptions<User>) {
       assert.deepEqual(options, {
-        where: { id: userId, is_admin: true, forbidden: false },
+        where: { id: userId, level: 2, forbidden: false },
         select: { email: true, nick_name: true, avatar_url: true },
       })
       return isAdmin ? { ...account, password_hash: 'fixture-private-field' } : null
@@ -152,7 +152,7 @@ test('only a current administrator can read their account summary with a page of
           email: true,
           nick_name: true,
           avatar_url: true,
-          is_admin: true,
+          level: true,
           forbidden: true,
           created_at: true,
         },
@@ -202,8 +202,8 @@ test('only a current administrator can read their account summary with a page of
 test('only an enabled administrator can change another account and disabling revokes before commit', async t => {
   const actorId = 'f9b14725-e533-411f-996a-202dd88c24d2'
   const userId = '08454e4b-6542-42a7-a41f-016d18d245bd'
-  const target: Pick<User, 'id' | 'is_admin' | 'forbidden'> = { id: userId, is_admin: false, forbidden: false }
-  const actor = { id: actorId, is_admin: true, forbidden: false }
+  const target: Pick<User, 'id' | 'level' | 'forbidden'> = { id: userId, level: 0, forbidden: false }
+  const actor = { id: actorId, level: 2 as const, forbidden: false }
   const state = new Map([
     [actorId, actor],
     [userId, target],
@@ -279,7 +279,7 @@ test('only an enabled administrator can change another account and disabling rev
   await assert.rejects(update(true, actorId), { status: 403 })
   state.set(actorId, { ...actor, forbidden: true })
   await assert.rejects(update(true), { status: 403 })
-  state.set(actorId, { ...actor, is_admin: false })
+  state.set(actorId, { ...actor, level: 0 })
   await assert.rejects(update(true), { status: 403 })
   state.set(actorId, actor)
   state.delete(userId)

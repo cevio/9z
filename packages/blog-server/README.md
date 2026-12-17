@@ -18,7 +18,7 @@
 
 文章和单页共用 CodeMirror Markdown 编辑器。行首输入 `/` 可选格式，眼睛按钮切换预览，宽屏支持分屏。点击保存按钮或按 `Ctrl/Cmd + S` 保存，草稿保存后可单独发布。文章设置和单页设置在侧栏中编辑。文章可选择已有标签，也可填写名称和 Slug，点击「添加标签」立即创建并选中。保存文章后写入标签关联。公开标签页和标签 API 保留。
 
-Admin 校验已发布路径。Blog 使用 Auth Center 确认会话，通过 User Center 查询当前管理员状态，并由 Model 判断操作权限。页面入口、数据字段、状态机与延后事项见[迁移手册](../../docs/blog-migration.md)。
+Admin 校验已发布路径。Blog 使用 Auth Center 确认会话，通过 User Center 查询当前超级管理员状态，并由 Model 判断操作权限。页面入口、数据字段、状态机与延后事项见[迁移手册](../../docs/blog-migration.md)。
 
 默认首页每页 10 篇，分类、标签每页 9 篇。设置具体的每页文章数后三者统一使用该数值。归档每页 10 篇。年份选项覆盖所有公开文章，侧栏最多展示最近 120 个有文章的月份。归档使用 UTC，支持 `year`、`year` 加 `month`，或 `startYear`、`startMonth`、`endYear`、`endMonth` 一起使用。
 
@@ -26,7 +26,7 @@ Admin 校验已发布路径。Blog 使用 Auth Center 确认会话，通过 User
 
 ## 首页可选区块
 
-Blog 向 Home 同时发布“博客”链接和“最新日志”区块，启动时保留当前首页布局。管理员在 `/control/overview` 的“添加内容”中选择“最新日志”，排好位置后点击“保存更改”即可展示。
+Blog 向 Home 同时发布“博客”链接和“最新日志”区块，启动时保留当前首页布局。超级管理员在 `/control/overview` 的“添加内容”中选择“最新日志”，排好位置后点击“保存更改”即可展示。
 
 区块使用稳定 ID `latest-posts`。Gateway 通过内部 `rsc.render` 请求当前构建的该入口。Blog 自行查询最近 5 篇公开文章，按发布时间和 ID 倒序展示标题链接、日期和已填写的摘要。首篇摘要最多显示 5 行，其余各显示 1 行，超出部分以省略号收尾。未填写摘要时省略该行。空列表显示“暂无日志”。点击“全部日志”进入 `/blog/home`。区块不接受外部筛选条件，不能用它渲染管理页面或 Lines 页面。
 
@@ -42,8 +42,8 @@ Blog 从 Home 读取已发布的导航。内容与目标构建一致时无需重
 | `GET /-/blog/comments?slug=…` | 可选 `order=asc` 或 `desc`、`cursor`、`limit`，默认倒序 20 条。回复连同作者资料按 RPC 容量分批，继续读取使用 `nextCursor` |
 | `POST /-/blog/comments?slug=…` | JSON 只提交 `content`，成功返回 201 和本人评论，`pendingReview` 表示是否待审 |
 | `PUT`、`DELETE /-/blog/likes?slug=…` | 无正文，设置点赞或取消，返回 `liked`、`likeCount` |
-| `POST /-/blog/manage/posts/options` | 仅管理员会话可用。JSON 可选 `query`（标题包含的文字，1 至 200 字符）、`page`、`limit`。省略关键词列出全部状态的文章。按更新时间、ID 倒序，返回 `page`、`pageSize`、`total` 及 `items`，单项仅含 `id`、`title`、`slug`、`status` |
-| `POST /-/blog/manage/{resource}/{action}` | 由管理员提交下表中的写操作或检查。创建返回 201，其余成功返回 200。保存后按 ID 重新读取当前状态 |
+| `POST /-/blog/manage/posts/options` | 仅超级管理员会话可用。JSON 可选 `query`（标题包含的文字，1 至 200 字符）、`page`、`limit`。省略关键词列出全部状态的文章。按更新时间、ID 倒序，返回 `page`、`pageSize`、`total` 及 `items`，单项仅含 `id`、`title`、`slug`、`status` |
+| `POST /-/blog/manage/{resource}/{action}` | 由超级管理员提交下表中的写操作或检查。创建返回 201，其余成功返回 200。保存后按 ID 重新读取当前状态 |
 
 | 资源 | 操作 |
 | --- | --- |
@@ -83,6 +83,6 @@ pnpm --filter @9z/blog-server start
 
 ## MCP OAuth
 
-`src/protocol/scopes.ts` 维护文章权限和修订。`scopes.catalog` 与发布任务使用同一目录。`src/controllers/(mcp)/posts/*.mcp.ts` 按资源分组，与 `manage/posts/` 的 HTTP API 共用 Model。目录名不参与工具命名。`mcpControllers` 自动挂载两个内部方法，随 Micro 注册路由。`mcp.route` 核对目标，`mcp.provider` 负责列举及调用。HTTP、MCP 和 Model 复用 `postOperationScopes`，保留后台管理员准入。用 `test/website.test.ts` 验证。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。
+`src/protocol/scopes.ts` 维护文章权限和修订。`scopes.catalog` 与发布任务使用同一目录。`src/controllers/(mcp)/posts/*.mcp.ts` 按资源分组，与 `manage/posts/` 的 HTTP API 共用 Model。目录名不参与工具命名。`mcpControllers` 自动挂载两个内部方法，随 Micro 注册路由。`mcp.route` 核对目标，`mcp.provider` 负责列举及调用。HTTP、MCP 和 Model 复用 `postOperationScopes`，Cookie 管理操作只允许超级管理员。MCP 和 Bearer 委托按授权范围判定，绑定不授予 Web 后台权限。用 `test/website.test.ts` 验证。 详见[权限与接入步骤](../../docs/mcp-oauth.md)。
 
 `blog:posts:read` 开放两项读取操作。`blog_posts_list` 与 `POST /-/blog/manage/posts/list` 接受 `{ cursor?, limit?, status?, categoryId? }`，默认取 50 条，返回 `{ items, nextCursor }`。`blog_posts_read` 与 `POST /-/blog/manage/posts/read` 接受 `{ id }`，返回含完整 Markdown 的详情。请求体使用 JSON，日期统一为 ISO 格式。共用 [输出字段](src/protocol/posts.ts) 和 Blog Model。Gateway 根据公开清单中的流式方法声明调用对应操作。

@@ -56,7 +56,7 @@ export function managementPage<R extends Resource>(
     }
     if (caller?.unavailable) throw new BlogError('unavailable')
     if (!caller?.userId) return login
-    if (!caller.isAdmin) return { status: 403 }
+    if (!caller.isSuperAdmin) return { status: 403 }
     const cookie = joinCookieHeaders(data.headers.cookie)
     const account = await getUserAccount(ctx.micro, cookie, { signal })
     if (!account) return login

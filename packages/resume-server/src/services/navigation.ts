@@ -24,13 +24,12 @@ export const publishNavigation = {
     ctx.effect(() => {
       const lifetime = new AbortController()
       const { signal } = lifetime
-      const base = { namespace: resume, revision: 1 }
       const jobs = [
         publish(
           () =>
             registerFrontNavigation(
               ctx.micro,
-              { ...base, entries: [{ id: resume, title: '简历', path: 'edit', order: 220 }] },
+              { namespace: resume, revision: 1, entries: [{ id: resume, title: '简历', path: 'edit', order: 220 }] },
               { signal },
             ),
           signal,
@@ -40,12 +39,13 @@ export const publishNavigation = {
             registerAdminNavigation(
               ctx.micro,
               {
-                ...base,
+                namespace: resume,
+                revision: 2,
                 entries: [
                   {
                     id: resume,
                     title: '简历',
-                    icon: 'file-text',
+                    icon: 'file-user',
                     order: 110,
                     children: [child('list', 10), child('shares', 20)],
                   },

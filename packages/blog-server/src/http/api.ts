@@ -1,5 +1,4 @@
 import { delegatedIdentity } from '@9z/auth-center-shared/access'
-import { getUserScopes } from '@9z/user-center-shared/scopes'
 import {
   allowsSameOriginRequest,
   definePublicHOMController,
@@ -58,12 +57,6 @@ export function api(
           caller = { userId: identity.userId, scopes: identity.scopes }
         } else {
           caller = await viewer(ctx, data, signal, access.kind !== 'public')
-          if (access.kind === 'scoped' && caller?.userId && !caller.isAdmin) {
-            const groups = await getUserScopes(ctx.micro, caller.userId, [access.scope], { signal }).catch(() => {
-              throw new BlogError('unavailable')
-            })
-            caller = { ...caller, scopes: groups?.flatMap(group => group.permissions.map(item => item.scope)) ?? [] }
-          }
         }
         if (access.kind !== 'public') requireManagement(caller, access.kind === 'scoped' ? access.scope : undefined)
         return await handle(ctx, data, { caller, signal }, input)

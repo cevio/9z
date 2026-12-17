@@ -81,7 +81,7 @@ test('permission binding is admin-only, optimistic and independent of provider a
       id,
       email: `${id}@example.test`,
       password_hash: 'unused',
-      is_admin: id === actorId,
+      level: id === actorId ? 2 : 0,
     })),
   )
   const scope = 'blog:read'
@@ -154,6 +154,6 @@ test('permission binding is admin-only, optimistic and independent of provider a
   await assert.rejects(inspect(args, options), /catalog unavailable/)
   failDirectory = false
   assert.deepEqual(await inspect(args, options), { version: 2, scopes: [], catalogs: [] })
-  await users.update(actorId, { is_admin: false })
+  await users.update(actorId, { level: 0 })
   await assert.rejects(inspect(args, options), { status: 403 })
 })

@@ -40,7 +40,7 @@ const reading = defineConfigs({
   },
 })
 const user = { ...reading, namespace: 'user-center' }
-const caller = { isAdmin: true, userId: randomUUID() }
+const caller = { isSuperAdmin: true, userId: randomUUID() }
 test('two independent config instances deliver only committed changes and recover missed notifications', {
   skip: !url,
   timeout: 45000,
@@ -80,7 +80,7 @@ test('two independent config instances deliver only committed changes and recove
     assert.equal(await second.register(def, { caller: null }), true)
   }
   assert.equal(await first.register({ ...reading, title: '冲突' }, { caller: null }), false)
-  await assert.rejects(first.list(null, { caller: { ...caller, isAdmin: false } }), { code: 'INVALID_ARGUMENT' })
+  await assert.rejects(first.list(null, { caller: { ...caller, isSuperAdmin: false } }), { code: 'INVALID_ARGUMENT' })
   // Subscribers can start before a different service publishes its definition.
   const pending = { ...reading, namespace: 'notes' }
   const received: number[] = []

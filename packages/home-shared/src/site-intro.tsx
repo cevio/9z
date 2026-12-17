@@ -2,17 +2,33 @@ import { ButtonLink } from '@9z/ui-shared/button-link'
 import { SiteIntro } from '@9z/ui-shared/site-intro'
 import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
 import Mail from 'lucide-react/icons/mail'
+import type { ComponentType } from 'react'
 import type { Introduction } from './site.js'
+
+export type ContactIcons = {
+  mail: ComponentType<{ className: string }>
+  external: ComponentType<{ className: string }>
+}
 
 const contactLink =
   'h-auto min-h-7 max-w-full px-0 py-0 text-left whitespace-normal hover:bg-transparent hover:underline underline-offset-4 has-[>svg]:px-0 pointer-coarse:min-h-10'
-export function SiteContact({ site: { contactEmail, socialLinks }, newTab }: { site: Introduction; newTab?: boolean }) {
+export function SiteContact({
+  site: { contactEmail, socialLinks },
+  newTab,
+  icons,
+}: {
+  site: Introduction
+  newTab?: boolean
+  icons?: ContactIcons
+}) {
   if (!contactEmail && !socialLinks.length) return null
+  const MailIcon = icons?.mail ?? Mail
+  const ExternalIcon = icons?.external ?? ArrowUpRight
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm text-foreground/85 @max-[21rem]/page:flex-col @max-[21rem]/page:items-start">
       {contactEmail && (
         <ButtonLink variant="ghost" className={contactLink} href={`mailto:${contactEmail}`}>
-          <Mail aria-hidden className="size-4 text-muted-foreground" />
+          <MailIcon aria-hidden className="size-4 text-muted-foreground" />
           {contactEmail}
         </ButtonLink>
       )}
@@ -29,7 +45,7 @@ export function SiteContact({ site: { contactEmail, socialLinks }, newTab }: { s
               className={`${contactLink} gap-1`}
             >
               {title}
-              <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden />
+              <ExternalIcon className="size-3.5 text-muted-foreground" aria-hidden />
             </ButtonLink>
           ))}
         </div>

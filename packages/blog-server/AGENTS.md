@@ -8,4 +8,4 @@
 - `src/protocol/` 保存本包复用的输入、输出契约和路径。`views.ts` 由 Model 输出派生页面数据，渲染层不导入 Controller。正文由 HTTP 适配层消费 RPC 输入流。`src/services/` 负责配置订阅、导航发布与 RSC 加载。`src/views/` 负责渲染、交互和样式，管理界面从 `@9z/admin-server/layout` 复用外壳。
 - 沿用 `scripts/build-view.ts` 和 `scripts/prepack.ts` 构建并打包同一份发布清单。实际启动、停机、数据库、Redis 集群、Gateway 和 Chrome 验证步骤见 README。服务启动不读取旧库。
 
-- `src/protocol/scopes.ts` 维护文章权限和修订。`scopes.catalog` 与发布任务使用同一目录。`src/controllers/(mcp)/posts/*.mcp.ts` 按资源分组，与 `manage/posts/` 的 HTTP API 共用 Model。目录名不参与工具命名。`mcpControllers` 自动挂载两个内部方法，随 Micro 注册路由。`mcp.route` 核对目标，`mcp.provider` 负责列举及调用。HTTP、MCP 和 Model 复用 `postOperationScopes`，保留后台管理员准入。用 `test/website.test.ts` 验证。
+- `src/protocol/scopes.ts` 维护文章权限和修订。`scopes.catalog` 与发布任务使用同一目录。`src/controllers/(mcp)/posts/*.mcp.ts` 按资源分组，与 `manage/posts/` 的 HTTP API 共用 Model。目录名不参与工具命名。`mcpControllers` 自动挂载两个内部方法，随 Micro 注册路由。`mcp.route` 核对目标，`mcp.provider` 负责列举及调用。HTTP、MCP 和 Model 复用 `postOperationScopes`，Cookie 管理操作只允许超级管理员。MCP 和 Bearer 委托按授权范围判定，绑定不授予 Web 后台权限。用 `test/website.test.ts` 验证。

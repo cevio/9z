@@ -1,6 +1,11 @@
 import { gatewayHomPath, gatewayViewPath } from '@9z/gateway-shared/paths'
 
 export const userCenter = 'user-center'
+export const userLevels = { member: 0, admin: 1, superAdmin: 2 } as const
+export type UserLevel = (typeof userLevels)[keyof typeof userLevels]
+export const userLevelNames = ['普通成员', '管理员', '超级管理员'] as const
+export const userLevelPath = 'users/level'
+export const userLevelApiPath = gatewayHomPath(userCenter, userLevelPath)
 export const userScopesPath = 'users/scopes'
 export const userScopesApiPath = gatewayHomPath(userCenter, userScopesPath)
 export const userCenterUsersListPath = 'users/list'

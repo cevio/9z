@@ -14,7 +14,7 @@ import { createAdminApp } from '@9z/admin-server'
 import { listAdminNavigation } from '@9z/admin-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import { userCenter, userCenterUsersListPath } from '@9z/user-center-shared'
-import { getUserAdminStatus, getUserProfile, userProfileMethod } from '@9z/user-center-shared/users'
+import { getUserLevel, getUserProfile, userProfileMethod } from '@9z/user-center-shared/users'
 import { ConfigCenterServer } from '@ainess/config-center-server'
 import { createMicroClient } from '@ainess/micro'
 import { RegistryClient, type RpcAddress } from '@ainess/registry-client'
@@ -628,11 +628,11 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   )
   const registered = await post('register', { ...registration, nick_name: `  ${nickname}  ` })
   assert.equal(registered.status, 200)
-  const registeredUser = await db.query<{ id: string; is_admin: boolean }>(
-    `SELECT id, is_admin FROM "${schema}".users WHERE email = $1`,
+  const registeredUser = await db.query<{ id: string; level: number }>(
+    `SELECT id, level FROM "${schema}".users WHERE email = $1`,
     [email],
   )
-  assert.equal(registeredUser.rows[0]?.is_admin, false)
+  assert.equal(registeredUser.rows[0]?.level, 0)
   const { id: userId } = registeredUser.rows[0]
   const registeredProfile = {
     userId,
@@ -640,23 +640,20 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     avatar_url: null,
     bio: null,
     website_url: null,
-    is_admin: false,
+    level: 0,
   }
-  await t.test('serves cached profiles and current admin permissions only through Micro', async () => {
+  await t.test('serves cached profiles and current access levels only through Micro', async () => {
     const missingUser = { userId: randomUUID() }
     assert.equal(await getUserProfile(userQueries, missingUser), null)
-    assert.equal(await getUserAdminStatus(userQueries, missingUser.userId), false)
+    assert.equal(await getUserLevel(userQueries, missingUser.userId), null)
     assert.deepEqual(await getUserProfile(userQueries, { userId: userId.toUpperCase() }), registeredProfile)
-    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [
-      'Only in PostgreSQL',
-      userId,
-    ])
+    await db.query(`UPDATE "${schema}".users SET bio = $1, level=2 WHERE id = $2`, ['Only in PostgreSQL', userId])
     assert.deepEqual(await getUserProfile(userQueries, { userId }), registeredProfile)
-    assert.equal(await getUserAdminStatus(userQueries, userId), true)
+    assert.equal(await getUserLevel(userQueries, userId), 2)
     await assert.rejects(userQueries.request(userCenter, userProfileMethod, Buffer.from('{"userId":"invalid"}')), {
       code: 'INVALID_ARGUMENT',
     })
-    for (const operation of ['profile', 'admin-status']) {
+    for (const operation of ['profile', 'access-level']) {
       const path = `/user-center/users/${operation}`
       assert.equal(
         (
@@ -759,11 +756,11 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
   const session = cookiePair(sessionCookie)
   const existingBio = '公开简介'
   const profileInput = { expectedUserId: userId, nick_name: nickname, bio: existingBio }
-  assert.equal((await post('profile', { ...profileInput, is_admin: false }, session)).status, 400)
+  assert.equal((await post('profile', { ...profileInput, level: 0 }, session)).status, 400)
   assert.equal((await post('profile', { ...profileInput, nick_name: ' ' }, session)).status, 400)
   assert.equal((await post('profile', profileInput, session)).status, 200)
-  assert.equal(await getUserAdminStatus(userQueries, userId), true)
-  await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = false WHERE id = $2`, [
+  assert.equal(await getUserLevel(userQueries, userId), 2)
+  await db.query(`UPDATE "${schema}".users SET bio = $1, level=0 WHERE id = $2`, [
     'Changed outside User Center',
     userId,
   ])
@@ -772,11 +769,11 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       ...registeredProfile,
       nick_name: nickname,
       bio: existingBio,
-      is_admin: true,
+      level: 2,
     })
-    assert.equal(await getUserAdminStatus(userQueries, userId), false)
+    assert.equal(await getUserLevel(userQueries, userId), 0)
   } finally {
-    await db.query(`UPDATE "${schema}".users SET bio = $1, is_admin = true WHERE id = $2`, [existingBio, userId])
+    await db.query(`UPDATE "${schema}".users SET bio = $1, level=2 WHERE id = $2`, [existingBio, userId])
   }
   await t.test('serves the owned users page in the Admin shell and rechecks the current role', async () => {
     const overview = await get('/control/overview', session)
@@ -795,7 +792,10 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     assert.match(listHtml, /data-site-layout="control"/u)
     assert.match(listHtml, /<title>用户列表 · 后台<\/title>/u)
     assert.match(listHtml, usersLink)
-    assert.doesNotMatch(listHtml, /data-slot="sidebar-menu-sub-button"/u)
+    assert.doesNotMatch(
+      listHtml,
+      /<a\b(?=[^>]*data-slot="sidebar-menu-sub-button")[^>]*href="\/control\/user-center\//u,
+    )
     assert.ok(usersMenuIcon.test(listHtml), 'Admin users list shows the published icon beside 用户')
     assert.match(listHtml, /data-slot="breadcrumb-page"[^>]*>用户<\//u)
     assert.match(listHtml, /<a\b(?=[^>]*aria-current="page")[^>]*href="\/control\/user-center\/users\/list"[^>]*>/u)
@@ -843,13 +843,13 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       assert.equal((await get(path, session)).status, 404, path)
     }
 
-    await db.query(`UPDATE "${schema}".users SET is_admin = false WHERE id = $1`, [userId])
+    await db.query(`UPDATE "${schema}".users SET level=0 WHERE id = $1`, [userId])
     try {
       const forbidden = await get(usersListPath, session)
       assert.equal(forbidden.status, 403)
       assert.ok(!(await forbidden.text()).includes(email))
     } finally {
-      await db.query(`UPDATE "${schema}".users SET is_admin = true WHERE id = $1`, [userId])
+      await db.query(`UPDATE "${schema}".users SET level=2 WHERE id = $1`, [userId])
     }
   })
   const signedInStart = await get(authStartWithReturnTo, session)
@@ -1052,7 +1052,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
     }
     assert.equal((await post('profile', updates)).status, 401)
     assert.equal((await post('profile', { ...updates, userId }, otherSession)).status, 400)
-    assert.equal((await post('profile', { ...updates, is_admin: true }, otherSession)).status, 400)
+    assert.equal((await post('profile', { ...updates, level: 2 }, otherSession)).status, 400)
     assert.equal((await post('profile', { ...updates, expectedUserId: userId }, otherSession)).status, 409)
     assert.equal((await post('profile', { ...updates, loginChallenge }, otherSession)).status, 400)
     const crossSite = await fetch(`${origin}/-${profilePath}`, {
@@ -1072,7 +1072,7 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       avatar_url: updates.avatar_url,
       bio: updates.bio,
       website_url: updates.website_url,
-      is_admin: false,
+      level: 0,
     })
     const page = await get(profilePath, otherSession)
     const pageHtml = await page.text()
@@ -1087,14 +1087,32 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
       avatar_url: null,
       bio: null,
       website_url: null,
-      is_admin: false,
+      level: 0,
     })
     assert.equal((await getUserProfile(userQueries, { userId }))?.nick_name, nickname)
   })
-  await t.test('administrators can disable and restore another account, revoking its old sessions', async t => {
+  await t.test('super administrators can assign levels and revoke sessions by disabling an account', async t => {
     const {
       rows: [target],
     } = await db.query<{ id: string }>(`SELECT id FROM "${schema}".users WHERE email = $1`, [otherEmail])
+    const changeLevel = (id: string, level: number, cookie: string) =>
+      fetch(`${origin}/-/user-center/users/level`, {
+        method: 'PATCH',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: id, level }),
+      })
+    assert.equal((await changeLevel(target.id, 2, session)).status, 400)
+    assert.equal((await changeLevel(userId, 1, session)).status, 403)
+    await db.query(`UPDATE "${schema}".users SET level=2 WHERE id=$1`, [target.id])
+    assert.equal((await changeLevel(target.id, 0, session)).status, 403)
+    assert.equal(await getUserLevel(userQueries, target.id), 2)
+    await db.query(`UPDATE "${schema}".users SET level=0 WHERE id=$1`, [target.id])
+    assert.equal((await changeLevel(target.id, 1, session)).status, 200)
+    assert.equal(await getUserLevel(userQueries, target.id), 1)
+    assert.equal((await changeLevel(userId, 0, otherSession)).status, 403)
+    assert.equal((await get(usersListPath, otherSession)).status, 403)
+    assert.equal((await changeLevel(target.id, 0, session)).status, 200)
+    assert.equal(await getUserLevel(userQueries, target.id), 0)
     const endpoint = '/-/user-center/users/forbidden'
     const pagePath = '/user-center/login-forbidden'
     const disable = { userId: target.id, forbidden: true }
@@ -1197,13 +1215,23 @@ test('the Gateway serves and completes the user center workflow', { skip: !datab
         await manage(email).click()
         await dialog.getByText('当前账号').waitFor()
         await dialog.getByText('暂无可分配的权限。').waitFor()
-        assert.equal(await dialog.getByRole('button', { name: /禁用账号|恢复账号/ }).count(), 0)
+        assert.equal(await dialog.getByRole('button', { name: /禁用账号|恢复账号|设为管理员|设为普通成员/ }).count(), 0)
         await close()
         await manage(otherEmail).focus()
         await page.getByRole('tooltip', { name: '管理账号' }).last().waitFor()
         await page.keyboard.press('Enter')
         await dialog.getByTitle(otherEmail).waitFor()
         const confirm = page.getByRole('alertdialog')
+        await dialog.getByRole('button', { name: '设为管理员' }).click()
+        await confirm.getByText(/授权会恢复生效/u).waitFor()
+        await confirm.getByRole('button', { name: '确认设为管理员' }).click()
+        await dialog.getByText('管理员', { exact: true }).waitFor()
+        assert.equal(await getUserLevel(userQueries, target.id), 1)
+        await dialog.getByRole('button', { name: '设为普通成员' }).click()
+        await confirm.getByText(/将立即失去后台访问权/u).waitFor()
+        await confirm.getByRole('button', { name: '确认设为普通成员' }).click()
+        await dialog.getByText('普通成员', { exact: true }).waitFor()
+        assert.equal(await getUserLevel(userQueries, target.id), 0)
         const disableButton = dialog.getByRole('button', { name: '禁用账号' })
         await disableButton.click()
         await confirm.getByRole('button', { name: '取消' }).click()

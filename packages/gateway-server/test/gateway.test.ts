@@ -744,7 +744,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   assert.doesNotMatch(await homeWithReservedNamespace.text(), /href="\/-\/overview"/u)
 
   const adminUserId = randomUUID()
-  let role = true
+  let role = 2
   let roleLookupUnavailable = false
   const authArtifact = await loadPublishedRscBuild(
     new URL('../../auth-center-server/dist/rsc-publication.json', import.meta.url),
@@ -787,7 +787,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     services: ['user-center'],
     methods: [
       {
-        name: 'users.admin-status',
+        name: 'users.access-level',
         mode: RpcMode.Unary,
         handle({ data }) {
           assert.deepEqual(JSON.parse(Buffer.from(data).toString()), { userId: adminUserId })
@@ -875,11 +875,11 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
   await t.test('only a current administrator can change the homepage through Control', async () => {
     assert.deepEqual(await getHomeLayout(first.ctx.micro), { ...empty, site: siteDefaults })
     assert.equal((await saveLayout(empty, {})).status, 401)
-    role = false
+    role = 1
     try {
       assert.equal((await saveLayout(empty)).status, 403)
     } finally {
-      role = true
+      role = 2
     }
     assert.equal((await saveLayout(empty, { ...adminHeaders, origin: 'https://other.example' })).status, 403)
     assert.equal((await fetch(`${origin}/-/control/overview`, { headers: adminHeaders })).status, 405)
@@ -1001,17 +1001,18 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
     const html = await response.text()
     const messages = errors.mock.calls.map(call => call.arguments.join(' ')).join('\n')
     assert.doesNotMatch(messages, /unique "key" prop/u)
-    assert.match(html, new RegExp(`<main\\b[^>]*\\bdata-page-error="${status}"`, 'u'))
+    assert.match(html, new RegExp(`<div\\b[^>]*\\bdata-page-error="${status}"`, 'u'))
     assert.ok(html.includes(heading), `The Admin error page includes the status heading ${heading}`)
     assert.match(html, /返回首页/u)
-    assert.doesNotMatch(html, /<header\b|data-site-layout="control"|data-slot="sidebar"/u)
+    if (status === 403) assert.match(html, /data-slot="sidebar"/u)
+    else assert.doesNotMatch(html, /<header\b|data-site-layout="control"|data-slot="sidebar"/u)
   }
 
   const anonymous = await fetch(origin + overviewPath, { redirect: 'manual' })
   assert.equal(anonymous.status, 302)
   assert.match(anonymous.headers.get('location') ?? '', /^\/auth-center\/start\?/u)
   await t.test('renders the Admin error page when an authenticated user lacks access', async probe => {
-    role = false
+    role = 1
     try {
       await expectAdminError(probe, overviewPath, 403, '没有访问权限')
       const head = await fetch(origin + overviewPath, { headers: adminHeaders, method: 'HEAD' })
@@ -1029,7 +1030,7 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       assert.match(fragment.headers.get('vary') ?? '', /\bAccept\b/iu)
       assert.doesNotMatch(await fragment.text(), /data-page-error/u)
     } finally {
-      role = true
+      role = 2
     }
   })
   await t.test('renders an Admin page error when the role lookup service is unavailable', async probe => {
@@ -1688,13 +1689,25 @@ test('Gateway preserves View targets and integrates with Home and Control', asyn
       assert.doesNotMatch(html, /href="\/control\/blog\/drafts"/u)
       assert.doesNotMatch(html, /href="\/control\/archive\/queue"/u)
       const requestTarget = `/control/blog/${path}?tag=a&tag=b`
-      const previous = received
-      role = false
+      role = 0
       try {
-        await expectAdminError(probe, requestTarget, 403, '没有访问权限')
+        const previous = received
+        const blocked = await fetch(origin + requestTarget, { headers: adminHeaders })
+        assert.equal(blocked.status, 403)
+        assert.doesNotMatch(
+          await blocked.text(),
+          /href="\/control\/blog\/moderation\/queue"|sidebar-inset|>Queue<|>Playground</u,
+        )
         assert.equal(received, previous)
+        role = 1
+        await expectAdminError(probe, requestTarget, 403, '没有访问权限')
+        assert.equal(received?.requestTarget, requestTarget)
+        const denied = await fetch(origin + requestTarget, { headers: adminHeaders })
+        const deniedHtml = await denied.text()
+        assert.match(deniedHtml, /href="\/control\/blog\/moderation\/queue"/u)
+        assert.doesNotMatch(deniedHtml, /首页编排/u)
       } finally {
-        role = true
+        role = 2
       }
       const response = await fetch(origin + requestTarget, { headers: adminHeaders })
       assert.equal(response.status, 403)

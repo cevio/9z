@@ -1,3 +1,4 @@
+import type { UserLevel } from '@9z/user-center-shared'
 import { EntitySchema } from 'typeorm'
 
 export interface User {
@@ -5,7 +6,7 @@ export interface User {
   email: string
   password_hash: string
   scope_version: number
-  is_admin: boolean
+  level: UserLevel
   forbidden: boolean
   nick_name: string | null
   avatar_url: string | null
@@ -23,7 +24,7 @@ export const userEntity = new EntitySchema<User>({
     email: { type: 'varchar', length: 254 },
     password_hash: { type: 'text' },
     scope_version: { type: 'integer', default: 0 },
-    is_admin: { type: 'boolean', default: false },
+    level: { type: 'smallint', default: 0 },
     forbidden: { type: 'boolean', default: false },
     nick_name: { type: 'varchar', length: 80, nullable: true },
     avatar_url: { type: 'varchar', length: 2048, nullable: true },
@@ -33,5 +34,8 @@ export const userEntity = new EntitySchema<User>({
     updated_at: { type: 'timestamptz', updateDate: true },
   },
   uniques: [{ name: 'users_email_unique', columns: ['email'] }],
-  checks: [{ name: 'users_email_lowercase', expression: '"email" = lower("email")' }],
+  checks: [
+    { name: 'users_level_range', expression: '"level" IN (0, 1, 2)' },
+    { name: 'users_email_lowercase', expression: '"email" = lower("email")' },
+  ],
 })

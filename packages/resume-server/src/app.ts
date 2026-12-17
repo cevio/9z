@@ -33,7 +33,7 @@ export function createResumeApp(address: RpcAddress) {
           directory: controllerDirectory,
           scopePage: scopedPage,
           renderPageError: pageError,
-          inject: ['siteBrand', 'resumeOrigin', 'micro', 'resumeView', 'models', ...operations],
+          inject: ['siteBrand', 'micro', 'resumeView', 'models', ...operations],
         }),
       ),
       use(typeormFromConfig(typeormSubscription), {

@@ -41,7 +41,11 @@ export default function AdminUsersPage({ input: { actorId, list, limit, ...shell
                 @min-[78rem]/users:grid-cols-4 @min-[98rem]/users:grid-cols-5 @min-[118rem]/users:grid-cols-6"
             >
               {users.map(user => (
-                <AdminUserCard key={`${user.id}:${user.forbidden}`} user={user} isCurrentUser={user.id === actorId} />
+                <AdminUserCard
+                  key={`${user.id}:${user.forbidden}:${user.level}`}
+                  user={user}
+                  isCurrentUser={user.id === actorId}
+                />
               ))}
             </div>
           ) : (

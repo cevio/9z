@@ -25,7 +25,7 @@ export default definePageController(ctx => async ({ data, signal }) => {
       location: authStartLocation(AuthorizationScene.Web, data.requestTarget),
       headers: { 'cache-control': ['no-store'] },
     }
-  if (!caller.isAdmin) return { status: 403 }
+  if (!caller.isSuperAdmin) return { status: 403 }
   const [account, navigation, frontNavigation, records] = await Promise.all([
     getUserAccount(ctx.micro, cookie, { signal }),
     listAdminNavigation(ctx.micro, { signal }),

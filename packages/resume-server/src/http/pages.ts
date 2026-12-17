@@ -64,7 +64,7 @@ export function managementPage(menu: Menu) {
       return { status: 404 }
     const caller = await identity(ctx, data, signal, true)
     if (!caller) return login(data.requestTarget)
-    if (!caller.isAdmin) return { status: 403 }
+    if (!caller.isSuperAdmin) return { status: 403 }
     const cookie = joinCookieHeaders(data.headers.cookie)
     const [navigation, frontNavigation, account] = await Promise.all([
       listAdminNavigation(ctx.micro, { signal }),

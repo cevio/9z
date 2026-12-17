@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { databaseUrl, startBlog } from './support/application.ts'
 
-const admin = { caller: { isAdmin: true, userId: randomUUID() } }
+const admin = { caller: { isSuperAdmin: true, userId: randomUUID() } }
 const reader = { caller: { userId: randomUUID(), userAgent: 'Chrome/126 Linux' } }
 const guest = { caller: null }
 const slug = 'first'

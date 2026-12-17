@@ -157,7 +157,7 @@ test('registered providers, Gateway SSR, isolated form saves and live updates', 
   }
   const userId = randomUUID()
   await db.query(
-    "INSERT INTO users(id,email,password_hash,is_admin,nick_name) VALUES($1,'reader@example.org','fixture',true,'作者')",
+    "INSERT INTO users(id,email,password_hash,level,nick_name) VALUES($1,'reader@example.org','fixture',2,'作者')",
     [userId],
   )
   const cookie = await session(userId)
@@ -175,7 +175,7 @@ test('registered providers, Gateway SSR, isolated form saves and live updates', 
       },
       body: JSON.stringify(payload),
     })
-  const caller = { userId, isAdmin: true }
+  const caller = { userId, isSuperAdmin: true }
   const directoryList = () => app.ctx.models.configDirectory.list(null, { caller })
   for (let i = 0; i < 100 && (await directoryList()).length < 4; i++) await wait(50)
   const records = await directoryList()
@@ -665,7 +665,12 @@ test('registered providers, Gateway SSR, isolated form saves and live updates', 
   assert.equal(await contact.count(), 1)
   assert.equal(await page.locator('footer a[href="mailto:contact@example.org"]').count(), 1)
   assert.deepEqual(errors, [])
-  await db.query('UPDATE users SET is_admin=false WHERE id=$1', [userId])
+  await db.query('UPDATE users SET level=1 WHERE id=$1', [userId])
+  const denied = await request(url, { headers })
+  assert.equal(denied.status, 403)
+  assert.match(await denied.text(), /data-site-layout="control"/u)
+  assert.equal((await write(stale)).status, 403)
+  await db.query('UPDATE users SET level=0 WHERE id=$1', [userId])
   assert.equal((await request(url, { headers })).status, 403)
   assert.equal((await write(stale)).status, 403)
 })

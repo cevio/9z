@@ -2,9 +2,13 @@ import { cn } from 'cn'
 
 import Loader2Icon from 'lucide-react/icons/loader-circle'
 
-function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
+function Spinner({
+  className,
+  icon: Icon = Loader2Icon,
+  ...props
+}: React.ComponentProps<'svg'> & { icon?: React.ComponentType<{ className?: string }> }) {
   return (
-    <Loader2Icon
+    <Icon
       data-slot="spinner"
       role="status"
       aria-label="加载中"

@@ -1,7 +1,9 @@
+import { userLevels } from '@9z/user-center-shared'
 import { adminPagination, adminPageSize } from '@9z/admin-shared/pagination'
 import {
   adminAccountQuery,
   adminAccountPageSize,
+  type AdminAccount,
   type UserAccount,
   userLookupSchema,
 } from '@9z/user-center-shared/users'
@@ -18,7 +20,7 @@ export const adminUserListSchema = userLookupSchema.extend({
 
 async function findAccount(
   users: Repository<User>,
-  where: Pick<User, 'id'> & Partial<Pick<User, 'is_admin' | 'forbidden'>>,
+  where: Pick<User, 'id'> & Partial<Pick<User, 'level' | 'forbidden'>>,
 ): Promise<UserAccount | null> {
   const user = await users.findOne({ where, select: { email: true, nick_name: true, avatar_url: true } })
   if (!user) return null
@@ -43,12 +45,15 @@ const model = defineModel('userProfile', {
       return findAccount(typeorm.getRepository(userEntity), { id: userId, forbidden: false })
     },
   }),
-  isAdmin: defineModelOperation({
+  level: defineModelOperation({
     schema: userLookupSchema,
     inject: ['typeorm'],
-    execute({ userId }, { signal }, { typeorm }) {
+    async execute({ userId }, { signal }, { typeorm }) {
       signal?.throwIfAborted()
-      return typeorm.getRepository(userEntity).existsBy({ id: userId, is_admin: true, forbidden: false })
+      const account = await typeorm
+        .getRepository(userEntity)
+        .findOne({ select: { level: true }, where: { id: userId, forbidden: false } })
+      return account?.level ?? null
     },
   }),
   adminAccounts: defineModelOperation({
@@ -57,15 +62,24 @@ const model = defineModel('userProfile', {
     async execute({ userId, query }, { signal }, { typeorm }) {
       signal?.throwIfAborted()
       const users = typeorm.getRepository(userEntity)
-      if (!(await users.existsBy({ id: userId, is_admin: true, forbidden: false }))) return null
-      const select = users.createQueryBuilder('u').select('u.id', 'id')
+      if (!(await users.existsBy({ id: userId, level: userLevels.superAdmin, forbidden: false }))) return null
+      const select = users.createQueryBuilder('u').select('u.id', 'id').orderBy('u.id', 'ASC')
+      if ('level' in query && query.level !== undefined) select.andWhere('u.level = :level', { level: query.level })
       if ('ids' in query)
-        return select.addSelect('u.email', 'email').whereInIds(query.ids).getRawMany<{ id: string; email: string }>()
-      select.where('(strpos(lower(u.email),lower(:keyword)) > 0 OR strpos(lower(u.nick_name),lower(:keyword)) > 0)', {
-        keyword: query.keyword,
-      })
+        return select
+          .addSelect('u.email', 'email')
+          .addSelect('u.nick_name', 'nick_name')
+          .andWhereInIds(query.ids)
+          .getRawMany<AdminAccount>()
+      if (query.keyword)
+        select.andWhere(
+          '(strpos(lower(u.email),lower(:keyword)) > 0 OR strpos(lower(u.nick_name),lower(:keyword)) > 0)',
+          {
+            keyword: query.keyword,
+          },
+        )
       if (query.after) select.andWhere('u.id > :after', { after: query.after })
-      return select.orderBy('u.id', 'ASC').limit(adminAccountPageSize).getRawMany<{ id: string }>()
+      return select.limit(adminAccountPageSize).getRawMany<{ id: string }>()
     },
   }),
   listForAdmin: defineModelOperation({
@@ -77,7 +91,7 @@ const model = defineModel('userProfile', {
       signal?.throwIfAborted()
       return typeorm.transaction('REPEATABLE READ', async transaction => {
         const users = transaction.getRepository(userEntity)
-        const account = await findAccount(users, { id: userId, is_admin: true, forbidden: false })
+        const account = await findAccount(users, { id: userId, level: userLevels.superAdmin, forbidden: false })
         if (!account) return null
         signal?.throwIfAborted()
         const [records, total] = await users.findAndCount({
@@ -86,7 +100,7 @@ const model = defineModel('userProfile', {
             email: true,
             nick_name: true,
             avatar_url: true,
-            is_admin: true,
+            level: true,
             forbidden: true,
             created_at: true,
           },
@@ -99,12 +113,12 @@ const model = defineModel('userProfile', {
         })
         return {
           account,
-          users: records.map(({ id, email, nick_name, avatar_url, is_admin, forbidden, created_at }) => ({
+          users: records.map(({ id, email, nick_name, avatar_url, level, forbidden, created_at }) => ({
             id,
             email,
             nick_name,
             avatar_url,
-            is_admin,
+            level,
             forbidden,
             created_at: created_at.toISOString(),
           })),

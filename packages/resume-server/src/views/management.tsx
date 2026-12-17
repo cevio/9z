@@ -51,7 +51,9 @@ function Person({ user }: { user: AdminSummary }) {
         <AvatarFallback className="bg-muted text-xs font-medium">{user.name[0] || '—'}</AvatarFallback>
       </Avatar>
       <div className="min-w-0">
-        <div className="font-medium">{user.name}</div>
+        <div className="truncate font-medium" title={user.name}>
+          {user.name}
+        </div>
         <div className="truncate text-xs text-muted-foreground">{user.account || '账号已不存在'}</div>
       </div>
     </div>
@@ -127,7 +129,10 @@ export function Management({
 }) {
   const interactive = useInteractive()
   const sharing = input.menu === 'shares'
-  const [data, setData] = useState<AdminList | null>(input.list)
+  const [data, setData] = useState<(AdminList & { filtered: boolean }) | null>(() => ({
+    ...input.list,
+    filtered: !!input.resumeId,
+  }))
   const [filter, setFilter] = useState('全部')
   const [themeFilter, setThemeFilter] = useState('all')
   const [newFirst, setNewFirst] = useState(true)
@@ -169,6 +174,7 @@ export function Management({
   }
   const rows = data?.items ?? []
   const keywords = search.trim()
+  const filtered = !!(focus || keywords || themeFilter !== 'all' || filter !== '全部')
   const requestBody = JSON.stringify({
     page: current,
     keyword: keywords || undefined,
@@ -205,7 +211,7 @@ export function Management({
             setCurrent(Math.max(1, Math.ceil(result.total / adminPageSize)))
             return
           }
-          setData(result)
+          setData({ ...result, filtered })
         } catch (error) {
           if (!controller.signal.aborted) {
             setData(null)
@@ -221,7 +227,7 @@ export function Management({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [requestBody, refresh, keywords, listPath])
+  }, [requestBody, refresh, keywords, listPath, filtered])
   async function open(row: AdminRow) {
     lookup.current?.abort()
     const controller = new AbortController()
@@ -266,21 +272,29 @@ export function Management({
     reload(v => v + 1)
   }
   const title = sharing ? '分享记录' : '简历列表'
-  const criteria = !!(focus || search || themeFilter !== 'all' || filter !== '全部')
   const category = sharing ? ['全部', '有效', '已过期', '已撤销'] : ['全部', '有分享', '无分享']
   return (
     <>
       <section inert={!interactive} className="mx-auto flex w-full max-w-[1420px] flex-col gap-4 pb-8 md:px-3 xl:px-7">
         <div className="mt-1 mb-2 flex items-end justify-between gap-2">
           <div className="flex flex-col gap-1.5">
-            <h2 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
-              <span>{title}</span>
-              {data && (
-                <Badge variant="secondary" className="tabular-nums">
-                  {data.total}
-                </Badge>
+            <div className="flex items-center gap-2.5">
+              <h2 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
+                <span>{title}</span>
+                {data && (
+                  <Badge variant="secondary" className="tabular-nums">
+                    {data.filtered ? `匹配 ${data.total} 条` : data.total}
+                  </Badge>
+                )}
+              </h2>
+              {data?.filtered && (
+                <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={reset}>
+                  <X />
+                  清除筛选
+                </Button>
               )}
-            </h2>
+              {pending && <Spinner className="text-muted-foreground transition-opacity delay-150 starting:opacity-0" />}
+            </div>
             <p className="text-sm text-muted-foreground">
               {sharing ? '所有用户的分享记录，包含已过期和已撤销的链接。' : '所有用户已保存的简历，每个账号一份。'}
             </p>
@@ -298,7 +312,6 @@ export function Management({
             </Button>
           </Alert>
         )}
-        {pending && <Spinner />}
         {notice && (
           <Alert role="status">
             <Check />
@@ -374,28 +387,29 @@ export function Management({
             )}
           </div>
         </div>
-        {criteria && data && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {focus && <Badge variant="outline">{rows[0]?.resume.account || '指定简历'}</Badge>}匹配 {data.total} 条
-            <Button size="xs" variant="ghost" onClick={reset}>
-              <X />
-              清除筛选
-            </Button>
-          </div>
+        {focus && data && (
+          <Badge variant="outline" className="max-w-full">
+            {rows[0]?.resume.account || '指定简历'}
+          </Badge>
         )}
-        <div inert={pending} className="overflow-hidden rounded-lg border">
+        <div inert={pending} aria-busy={pending} className="overflow-hidden rounded-lg border">
           <Table
             aria-label={title}
-            className="[&_td]:py-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4"
+            className="table-fixed [&_td]:py-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4"
           >
             <TableHeader className="bg-muted/60">
               <TableRow>
                 <TableHead>{sharing ? '分享人' : '所属账号'}</TableHead>
-                <TableHead className="hidden sm:table-cell">{sharing ? '分享备注' : '简历姓名 / 职业标题'}</TableHead>
-                <TableHead className="hidden lg:table-cell">{sharing ? '主题' : '城市'}</TableHead>
-                <TableHead className="hidden xl:table-cell">{sharing ? '分享版本' : '版本'}</TableHead>
-                {!sharing && <TableHead className="hidden md:table-cell">分享次数</TableHead>}
-                <TableHead className="hidden lg:table-cell" aria-sort={newFirst ? 'descending' : 'ascending'}>
+                <TableHead className="hidden whitespace-normal sm:table-cell">
+                  {sharing ? '分享备注' : '简历姓名 / 职业标题'}
+                </TableHead>
+                <TableHead className="hidden w-20 lg:table-cell 2xl:w-28">{sharing ? '主题' : '城市'}</TableHead>
+                <TableHead className="hidden w-22 xl:table-cell 2xl:w-28">{sharing ? '分享版本' : '版本'}</TableHead>
+                {!sharing && <TableHead className="hidden w-22 md:table-cell 2xl:w-32">分享次数</TableHead>}
+                <TableHead
+                  className="hidden w-40 lg:table-cell 2xl:w-48"
+                  aria-sort={newFirst ? 'descending' : 'ascending'}
+                >
                   <Button
                     className="-ml-2"
                     variant="ghost"
@@ -411,11 +425,11 @@ export function Management({
                 </TableHead>
                 {sharing && (
                   <>
-                    <TableHead className="hidden xl:table-cell">到期时间</TableHead>
-                    <TableHead>状态</TableHead>
+                    <TableHead className="hidden w-40 xl:table-cell 2xl:w-48">到期时间</TableHead>
+                    <TableHead className="w-22 2xl:w-28">状态</TableHead>
                   </>
                 )}
-                <TableHead className="text-right">操作</TableHead>
+                <TableHead className={sharing ? 'w-20 text-right md:w-26' : 'w-28 text-right md:w-36'}>操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -425,18 +439,14 @@ export function Management({
                 return (
                   <TableRow key={share?.id ?? user.id}>
                     <TableCell>
-                      <div className="max-w-[38vw] sm:max-w-52">
-                        <Person user={user} />
-                        <div className="mt-1 truncate text-xs sm:hidden">
-                          {sharing ? share?.note || '未填写备注' : basic.title}
-                        </div>
+                      <Person user={user} />
+                      <div className="mt-1 truncate text-xs sm:hidden">
+                        {sharing ? share?.note || '未填写备注' : basic.title}
                       </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      <div className="max-w-[19vw] truncate font-medium">
-                        {sharing ? share?.note || '未填写备注' : basic.name}
-                      </div>
-                      <div className="max-w-[19vw] truncate text-xs text-muted-foreground">
+                      <div className="truncate font-medium">{sharing ? share?.note || '未填写备注' : basic.name}</div>
+                      <div className="truncate text-xs text-muted-foreground">
                         {share ? (
                           <span className="xl:hidden">
                             <span className="lg:hidden">{themes[share.theme]} · </span>第{' '}
@@ -447,8 +457,10 @@ export function Management({
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell">{share ? themes[share.theme] : basic.city}</TableCell>
-                    <TableCell className="hidden text-muted-foreground tabular-nums xl:table-cell">
+                    <TableCell className="hidden truncate lg:table-cell" title={share ? undefined : basic.city}>
+                      {share ? themes[share.theme] : basic.city}
+                    </TableCell>
+                    <TableCell className="hidden truncate text-muted-foreground tabular-nums xl:table-cell">
                       第 {share?.revision ?? user.revision} 版
                     </TableCell>
                     {!sharing && (
@@ -516,8 +528,8 @@ export function Management({
           {data && !rows.length && (
             <div className="flex flex-col items-center gap-3 py-20 text-sm text-muted-foreground">
               <FileSearch className="size-7" />
-              {criteria ? '没有匹配的记录' : sharing ? '暂无分享记录' : '暂无简历'}
-              {criteria && (
+              {data.filtered ? '没有匹配的记录' : sharing ? '暂无分享记录' : '暂无简历'}
+              {data.filtered && (
                 <Button variant="outline" size="sm" onClick={reset}>
                   重置筛选
                 </Button>

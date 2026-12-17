@@ -1,4 +1,5 @@
 import {
+  allowsSameOriginRequest,
   definePublicHOMController,
   encodeHomResponse,
   joinCookieHeaders,
@@ -13,7 +14,6 @@ import type { z } from 'zod'
 import { ResumeError } from '../models/errors.js'
 import { RESUME_ERROR_CODES } from '../protocol/contracts.js'
 import { identity, expectedRecord } from './identity.js'
-import type {} from '../services/origin.service.js'
 
 const statuses = {
   unauthorized: 401,
@@ -63,8 +63,7 @@ export function api(access: Access, action: Action, mode: Mode = RpcMode.Unary) 
   return (ctx: Context) => {
     async function handle({ data, signal }: { data: HomRequest; signal: AbortSignal }) {
       try {
-        const origin = data.headers.origin
-        if (origin?.length !== 1 || origin[0] !== ctx.resumeOrigin.origin) return failure('origin', '请求来源不允许')
+        if (!allowsSameOriginRequest(data.headers)) return failure('origin', '请求来源不允许')
         if (
           data.method !== 'POST' ||
           data.requestTarget.includes('?') ||
@@ -74,7 +73,7 @@ export function api(access: Access, action: Action, mode: Mode = RpcMode.Unary) 
           return failure('invalid', '请求格式错误')
         const caller = access === 'public' ? null : await identity(ctx, data, signal, access === 'admin')
         if (access !== 'public' && !caller) return failure('unauthorized', '请先登录')
-        if (access === 'admin' && !caller?.isAdmin) return failure('forbidden', '无权访问')
+        if (access === 'admin' && !caller?.isSuperAdmin) return failure('forbidden', '无权访问')
         if (access === 'owner' && caller)
           caller.expectedResumeId = expectedRecord(caller.userId, data.headers['if-match'])
         const value = await action({ ctx, signal, caller, cookie: joinCookieHeaders(data.headers.cookie) }, data.body)

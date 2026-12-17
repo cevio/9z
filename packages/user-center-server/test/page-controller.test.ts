@@ -156,7 +156,7 @@ test('the published users list renders account cards, management triggers and bo
             email: account.email,
             nick_name: account.nick_name,
             avatar_url: null,
-            is_admin: true,
+            level: 2,
             forbidden: false,
             created_at: '2025-02-02T10:00:00.000Z',
           },
@@ -165,7 +165,7 @@ test('the published users list renders account cards, management triggers and bo
             email: 'member@example.test',
             nick_name: '成员',
             avatar_url: 'https://example.test/member.png',
-            is_admin: false,
+            level: 0,
             forbidden: false,
             created_at: '2025-02-02T10:00:00.000Z',
           },
@@ -174,7 +174,7 @@ test('the published users list renders account cards, management triggers and bo
             email: 'disabled@example.test',
             nick_name: null,
             avatar_url: null,
-            is_admin: false,
+            level: 0,
             forbidden: true,
             created_at: '2025-02-02T10:00:00.000Z',
           },
@@ -229,9 +229,9 @@ test('the published users list renders account cards, management triggers and bo
   assert.equal(cards.length, 3)
   const [current, member, disabled] = cards
   assert.match(current, />我<\/span>/u)
-  assert.match(current, />管理员<\/span>/u)
+  assert.match(current, />超级管理员<\/span>/u)
   assert.match(member, />成员<\/span>/u)
-  assert.match(member, />普通用户<\/span>/u)
+  assert.match(member, />普通成员<\/span>/u)
   assert.match(disabled, />未填写<\/span>/u)
   for (const [card, email, status] of [
     [current, account.email, '正常'],

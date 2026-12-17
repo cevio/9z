@@ -1,14 +1,14 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
-import { userAccountForbiddenCode } from '@9z/user-center-shared'
+import { userAccountForbiddenCode, userLevels } from '@9z/user-center-shared'
 import { userLookupSchema } from '@9z/user-center-shared/users'
 import type {} from '@ainess/ioredis'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type {} from '@ainess/typeorm'
 import type { Context } from '@deepseek-ai/cordis'
-import { In, QueryFailedError } from 'typeorm'
+import { type Repository, In, QueryFailedError } from 'typeorm'
 import { z } from 'zod'
 import { authorizationClient } from '../clients/authorization-client.js'
-import { userEntity } from '../entities/user.js'
+import { type User, userEntity } from '../entities/user.js'
 import {
   normalizeAccountEmail,
   profileLimits,
@@ -63,6 +63,10 @@ export const accountSchemas = {
   register: z.strictObject({ email, password, code, nick_name: nickname }),
   login: z.strictObject({ email, password }),
   updateProfile: profileFields.extend({ userId: z.uuid() }),
+  setLevel: userLookupSchema.extend({
+    actorId: userLookupSchema.shape.userId,
+    level: z.literal([userLevels.member, userLevels.admin]),
+  }),
   setForbidden: userLookupSchema.extend({ actorId: userLookupSchema.shape.userId, forbidden: z.boolean() }),
   sendResetCode: z.strictObject({ email }),
   resetPassword: z
@@ -378,6 +382,23 @@ const model = defineModel('userAccount', {
     },
   }),
 
+  setLevel: defineModelOperation({
+    schema: accountSchemas.setLevel,
+    inject: ['typeorm', 'userProfileCache'],
+    async execute({ actorId, userId, level }, { signal }, { typeorm, userProfileCache }) {
+      signal?.throwIfAborted()
+      if (actorId === userId) throw new AccountError(403, '不能修改自己的账号等级。')
+      await typeorm.transaction(async transaction => {
+        const users = transaction.getRepository(userEntity)
+        const target = await managedAccount(users, actorId, userId)
+        if (target.level === userLevels.superAdmin) throw new AccountError(403, '不能在后台修改超级管理员等级。')
+        signal?.throwIfAborted()
+        await users.update({ id: userId }, { level })
+      })
+      await userProfileCache.refresh(userId)
+    },
+  }),
+
   setForbidden: defineModelOperation({
     schema: accountSchemas.setForbidden,
     inject: ['typeorm', 'micro'],
@@ -386,17 +407,7 @@ const model = defineModel('userAccount', {
       if (actorId === userId) throw new AccountError(403, '不能更改自己的禁用状态。')
       await typeorm.transaction(async transaction => {
         const users = transaction.getRepository(userEntity)
-        // Lock both accounts in a consistent order when administrators act on each other.
-        const accounts = await users.find({
-          where: { id: In([actorId, userId]) },
-          select: { id: true, is_admin: true, forbidden: true },
-          order: { id: 'ASC' },
-          lock: { mode: 'pessimistic_write' },
-        })
-        const actor = accounts.find(account => account.id === actorId)
-        if (!actor?.is_admin || actor.forbidden) throw new AccountError(403, '没有管理账号的权限。')
-        const target = accounts.find(account => account.id === userId)
-        if (!target) throw new AccountError(404, '账号不存在。')
+        const target = await managedAccount(users, actorId, userId)
         if (target.forbidden === forbidden) return
 
         signal?.throwIfAborted()
@@ -451,3 +462,18 @@ declare module '@ainess/model' {
 }
 
 export default model
+
+async function managedAccount(users: Repository<User>, actorId: string, userId: string) {
+  // Lock both accounts in a consistent order when administrators act on each other.
+  const accounts = await users.find({
+    where: { id: In([actorId, userId]) },
+    select: { id: true, level: true, forbidden: true },
+    order: { id: 'ASC' },
+    lock: { mode: 'pessimistic_write' },
+  })
+  const actor = accounts.find(account => account.id === actorId)
+  if (actor?.level !== userLevels.superAdmin || actor.forbidden) throw new AccountError(403, '没有管理账号的权限。')
+  const target = accounts.find(account => account.id === userId)
+  if (!target) throw new AccountError(404, '账号不存在。')
+  return target
+}

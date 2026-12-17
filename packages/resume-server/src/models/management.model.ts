@@ -24,7 +24,7 @@ function manage<S extends z.ZodType, T>(
     schema,
     inject: ['typeorm'],
     async execute(input, { caller, signal }: ModelCall<Identity>, { typeorm }) {
-      if (!caller?.isAdmin) throw new ResumeError('forbidden', '无权访问')
+      if (!caller?.isSuperAdmin) throw new ResumeError('forbidden', '无权访问')
       signal?.throwIfAborted()
       const result = await execute(typeorm.manager, input as z.output<S>, signal)
       signal?.throwIfAborted()

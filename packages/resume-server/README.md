@@ -8,20 +8,16 @@
 | --- | --- |
 | `/resume/edit`、`/resume/preview` | 本人编辑和预览，未登录跳转授权中心 |
 | `/resume/view/{code}`、`GET /-/resume/pdf/{code}` | 有效持码访问，网页和 PDF 使用同一份公开快照 |
-| `/control/resume/manage/list`、`/control/resume/manage/shares` | 全站管理员查阅和筛选。列表支持按版本确认永久删除 |
-| `POST /-/resume/…` | [前台 8 项](../../docs/resume-migration.md#51-前台-json-接口)与[后台 5 项](../../docs/resume-migration.md#52-后台管理) JSON 操作。全部要求匹配配置的 Origin |
+| `/control/resume/manage/list`、`/control/resume/manage/shares` | 超级管理员查阅和筛选。列表支持按版本确认永久删除 |
+| `POST /-/resume/…` | [前台 8 项](../../docs/resume-migration.md#51-前台-json-接口)与[后台 5 项](../../docs/resume-migration.md#52-后台管理) JSON 操作。统一使用 [Gateway 的同源检查](../gateway-shared/README.md) |
 
 本人保存（含首次）、删除、创建分享和撤销分享（单条或全部）必须携带 [If-Match 条件](../../docs/resume-migration.md#编辑器的-if-match-条件)。本人读取可以省略该请求头。写入缺少条件或账号、简历不匹配时返回 412，编辑器重新载入。版本冲突返回 409，保留未保存输入。日期和月份通过共享 Calendar、Radix Popover 与 Select 选择，保持原日期字符串格式。
 
 ## 配置与启动
 
-先启动 Registry 和配置中心。在配置目录放置已有的 `typeorm.config.yaml` 指向 PostgreSQL，另提供 `resume.config.yaml`，将以下示例替换成浏览器实际访问的站点来源。
+先启动 Registry 和配置中心，使用已有的 `typeorm.config.yaml` 连接 PostgreSQL。简历服务无需单独配置站点来源。用 `localhost` 或 `127.0.0.1` 打开的页面均可向各自的同源地址发起请求。
 
-```yaml
-origin: https://www.example.org
-```
-
-简历直接使用 PostgreSQL 的 `resumes`、`resume_snapshots` 和 `resume_shares`。旧数据须按迁移手册核对用户与表结构后单独导入。渲染 PDF 使用包内两种字重的 Noto Sans SC 和随附许可，不请求外部资源。站点会话由 Auth Center 管理，账号与管理员身份由 User Center 提供。Home 和 Admin 接收导航。Gateway 和用户中心需支持本版公开清单与内部账号查询。
+简历直接使用 PostgreSQL 的 `resumes`、`resume_snapshots` 和 `resume_shares`。旧数据须按迁移手册核对用户与表结构后单独导入。渲染 PDF 使用包内两种字重的 Noto Sans SC 和随附许可，不请求外部资源。站点会话由 Auth Center 管理，账号与实时等级由 User Center 提供。Home 和 Admin 接收导航。Gateway 和用户中心需支持本版公开清单与内部账号查询。
 
 从工作区根目录运行以下命令。
 

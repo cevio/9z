@@ -1,0 +1,201 @@
+.resources-page,
+.resource-dialog {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.57142857;
+  font-feature-settings: "kern";
+  text-rendering: optimizeLegibility;
+  overflow-wrap: anywhere;
+  color: #292936;
+}
+.resources-page :is(button, input) {
+  font-feature-settings: normal;
+  text-rendering: auto;
+}
+.resources-page .resource-action {
+  border: 1px solid transparent;
+  padding-block: 0;
+}
+.resources-page :is([data-slot="button"], [data-slot="button-link"]) {
+  line-height: 1.57142857;
+}
+.resources-page :is(button, a):focus-visible,
+.resource-dialog a:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.resource-dialog {
+  box-shadow:
+    0 6px 16px #00000014,
+    0 3px 6px -4px #0000001f,
+    0 9px 28px 8px #0000000d;
+}
+[data-slot="dialog-overlay"]:has(+ .resource-dialog) {
+  background: rgb(0 0 0 / 45%);
+}
+
+.resources-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  gap: var(--resources-grid-gap-y) var(--resources-grid-gap-x);
+}
+.resources-posters {
+  --columns: 2;
+}
+@media (min-width: 576px) {
+  .resources-posters {
+    --columns: 3;
+  }
+}
+@media (min-width: 768px) {
+  .resources-grid {
+    --columns: 2;
+  }
+  .resources-posters {
+    --columns: 4;
+  }
+}
+@media (min-width: 992px) {
+  .resources-grid {
+    --columns: 3;
+  }
+  .resources-posters {
+    --columns: 5;
+  }
+}
+@media (min-width: 1200px) {
+  .resources-posters {
+    --columns: 6;
+  }
+}
+
+.resources-page {
+  /* CSS breakpoints keep the server render and hydrated layout identical. */
+  --resources-grid-gap-x: 15px;
+  --resources-grid-gap-y: 24px;
+  --resources-poster-action-height: 44px;
+  --resources-text-action-height: 44px;
+  --resources-header-gap: 18px;
+  --resources-header-padding: 20px;
+  --resources-main-padding: 20px 20px 0;
+  --resources-hero-height: 220px;
+  --resources-hero-gap: 14px;
+  --resources-hero-padding: 26px 22px;
+  --resources-hero-content-width: 74%;
+  --resources-headline-size: 27px;
+  --resources-description-size: 13px;
+  --resources-posters-width: 200px;
+  --resources-posters-right: -100px;
+  --resources-posters-top: 25px;
+  --resources-hero-cover-width: 112px;
+  --resources-hero-cover-step: 50px;
+  --resources-nav-margin: 22px 28px;
+  --resources-nav-gap: 9px;
+  --resources-nav-label-margin: 0px;
+  --resources-category-height: 44px;
+  --resources-all-padding: 15px;
+  --resources-category-padding: 12px;
+  --resources-category-title-size: 27px;
+  --resources-section-gap: 34px;
+  --resources-section-title-size: 20px;
+}
+
+.resources-page .resources-search {
+  width: 100%;
+  order: 3;
+}
+
+.resources-page .resources-desktop-only {
+  display: none;
+}
+
+.resources-page .resources-headline-tail {
+  display: block;
+}
+
+.resources-page .resources-hero-description {
+  white-space: pre-line;
+}
+
+@media (min-width: 768px) {
+  .resources-page {
+    --resources-grid-gap-x: 22px;
+    --resources-grid-gap-y: 28px;
+    --resources-poster-action-height: 34px;
+    --resources-text-action-height: 36px;
+    --resources-header-gap: 28px;
+    --resources-header-padding: 22px 28px;
+    --resources-main-padding: 26px 28px 0;
+    --resources-hero-height: 258px;
+    --resources-hero-gap: 17px;
+    --resources-hero-padding: 34px 42px;
+    --resources-hero-content-width: 56%;
+    --resources-headline-size: 38px;
+    --resources-description-size: 14px;
+    --resources-posters-width: 480px;
+    --resources-posters-right: 18px;
+    --resources-posters-top: -6px;
+    --resources-hero-cover-width: 142px;
+    --resources-hero-cover-step: 126px;
+    --resources-nav-margin: 25px 32px;
+    --resources-nav-gap: 14px;
+    --resources-nav-label-margin: 7px;
+    --resources-category-height: 40px;
+    --resources-all-padding: 22px;
+    --resources-category-padding: 20px;
+    --resources-category-title-size: 32px;
+    --resources-section-gap: 42px;
+    --resources-section-title-size: 22px;
+  }
+
+  .resources-page .resources-search {
+    width: 420px;
+    order: 0;
+  }
+
+  .resources-page .resources-desktop-only,
+  .resources-page .resources-headline-tail {
+    display: inline;
+  }
+
+  .resources-page .resources-hero-description {
+    white-space: normal;
+  }
+}
+
+.resources-page .resource-hero-poster {
+  pointer-events: auto;
+  transition:
+    translate 180ms ease,
+    scale 180ms ease;
+}
+
+.resources-page .resource-hero-poster:hover,
+.resources-page .resource-hero-poster:focus-visible {
+  translate: 0 -10px;
+  scale: 1.04;
+  z-index: 3;
+}
+
+.resources-page .resource-poster-button {
+  cursor: pointer;
+  transition: filter 180ms ease;
+}
+
+.resources-page .resource-poster-button:hover {
+  filter: brightness(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resources-page .resource-poster-button,
+  .resources-page .resource-hero-poster {
+    transition: none;
+  }
+
+  .resources-page .resource-hero-poster:hover,
+  .resources-page .resource-hero-poster:focus-visible {
+    translate: none;
+    scale: none;
+  }
+}

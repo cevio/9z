@@ -16,7 +16,7 @@ const profile: UserProfile = {
   avatar_url: null,
   bio: null,
   website_url: null,
-  is_admin: false,
+  level: 0,
 }
 
 test('one internal RPC returns the complete user profile and passes caller options through', async () => {
@@ -47,9 +47,9 @@ test('unknown users resolve to null and invalid profiles fail', async () => {
       return encodeUserProfileResult(null)
     },
   }
-  const missingAdmin = {
+  const missingLevel = {
     async request() {
-      const { is_admin: _isAdmin, ...incomplete } = profile
+      const { level: _level, ...incomplete } = profile
       return encodeJson(incomplete)
     },
   }
@@ -67,26 +67,32 @@ test('unknown users resolve to null and invalid profiles fail', async () => {
 
   assert.equal(await getUserProfile(missing, { userId }), null)
   await assert.rejects(getUserProfile(invalid, { userId }), { code: 'INTERNAL' })
-  await assert.rejects(getUserProfile(missingAdmin, { userId }), { code: 'INTERNAL' })
+  await assert.rejects(getUserProfile(missingLevel, { userId }), { code: 'INTERNAL' })
   await assert.rejects(getUserProfile(failed, { userId }), error => error === unavailable)
 })
 
-test('administrator status uses an independent RPC and rejects malformed replies', async () => {
-  const { getUserAdminStatus } = await import('@9z/user-center-shared/users')
+test('access level uses an independent RPC and rejects malformed replies', async () => {
+  const { getUserLevel, canAccessControl, isSuperAdmin } = await import('@9z/user-center-shared/users')
   const signal = new AbortController().signal
-  const client: Parameters<typeof getUserAdminStatus>[0] = {
+  const client: Parameters<typeof getUserLevel>[0] = {
     async request(service, method, bytes, options) {
       assert.equal(service, 'user-center')
-      assert.equal(method, 'users.admin-status')
+      assert.equal(method, 'users.access-level')
       assert.deepEqual(bytes && decodeJson(bytes), { userId })
       assert.deepEqual(options, { signal })
-      return encodeJson(true)
+      return encodeJson(1)
     },
   }
-  assert.equal(await getUserAdminStatus(client, userId.toUpperCase(), { signal }), true)
-  await assert.rejects(getUserAdminStatus({ request: async () => encodeJson({ is_admin: true }) }, userId), {
-    code: 'INTERNAL',
-  })
+  assert.equal(await getUserLevel(client, userId.toUpperCase(), { signal }), 1)
+  for (const level of [null, 0, 1, 2] as const) {
+    assert.equal(await getUserLevel({ request: async () => encodeJson(level) }, userId), level)
+    assert.equal(canAccessControl(level), level === 1 || level === 2)
+    assert.equal(isSuperAdmin(level), level === 2)
+  }
+  for (const invalid of [true, false, -1, 3, '2', { level: 2 }])
+    await assert.rejects(getUserLevel({ request: async () => encodeJson(invalid) }, userId), {
+      code: 'INTERNAL',
+    })
 })
 
 test('the current account lookup sends the session cookie and validates the private summary', async () => {
@@ -108,7 +114,7 @@ test('the current account lookup sends the session cookie and validates the priv
   assert.deepEqual(await getUserAccount(client, cookie, { signal }), account)
   assert.equal(await getUserAccount({ request: async () => encodeUserAccountResult(null) }, cookie), null)
   assert.throws(() => decodeUserAccountRequest(encodeJson({ cookie, userId })), { code: 'INVALID_ARGUMENT' })
-  await assert.rejects(getUserAccount({ request: async () => encodeJson({ ...account, is_admin: true }) }, cookie), {
+  await assert.rejects(getUserAccount({ request: async () => encodeJson({ ...account, level: 2 }) }, cookie), {
     code: 'INTERNAL',
   })
 })
@@ -120,18 +126,49 @@ test('passkey APIs share the account flow cookie path', () => {
 })
 
 test('administrative account lookup only sends a session and a bounded lookup', async () => {
-  const { adminAccounts } = await import('@9z/user-center-shared/users')
+  const { adminAccounts, decodeAdminAccounts, encodeAdminAccounts } = await import('@9z/user-center-shared/users')
+  const account = { id: userId, email: 'a@example.org', nick_name: '作者' }
+  const after = 'ccf71a53-0e55-47f6-8975-d19064ec75a3'
   const client: Parameters<typeof adminAccounts>[0] = {
     async request(service, method, data) {
       assert.equal(service, 'user-center')
       assert.equal(method, 'users.accounts')
       assert.ok(data)
-      assert.deepEqual(decodeJson(data), { cookie: 'session', ids: [userId] })
-      return encodeJson([{ id: userId, email: 'a@example.org' }])
+      const query = decodeAdminAccounts(data)
+      if ('level' in query) {
+        assert.deepEqual(query, { cookie: 'session', level: 1, after })
+        return encodeAdminAccounts([{ id: userId }])
+      }
+      assert.deepEqual(query, { cookie: 'session', ids: [userId] })
+      return encodeAdminAccounts([account])
     },
   }
-  assert.deepEqual(await adminAccounts(client, { cookie: 'session', ids: [userId] }), [
-    { id: userId, email: 'a@example.org' },
-  ])
+  assert.deepEqual(await adminAccounts(client, { cookie: 'session', ids: [userId] }), [account])
+  assert.deepEqual(await adminAccounts(client, { cookie: 'session', level: 1, after }), [{ id: userId }])
+  for (const query of [
+    { level: 1, ids: [userId] },
+    { keyword: '作者', level: 1, after: userId },
+  ]) {
+    const request = { cookie: 'session', ...query }
+    assert.deepEqual(decodeAdminAccounts(encodeJson(request)), request)
+  }
+  for (const filter of [{ level: 3 }, { level: 1, ids: [userId], keyword: '作者' }, { keyword: '', level: 1 }]) {
+    assert.throws(() => decodeAdminAccounts(encodeJson({ cookie: 'session', ...filter })), { code: 'INVALID_ARGUMENT' })
+  }
   await assert.rejects(adminAccounts(client, { cookie: 'session', ids: [] }))
+})
+
+test('administrative account replies must match the lookup and advance the cursor', async () => {
+  const { adminAccounts } = await import('@9z/user-center-shared/users')
+  const lookup = { cookie: 'session', ids: [userId] }
+  const search = { cookie: 'session', level: 1, after: userId } as const
+  const account = { id: userId, email: 'a@example.org', nick_name: null }
+  for (const [input, result] of [
+    [lookup, [{ id: userId }]],
+    [lookup, [{ ...account, id: 'ccf71a53-0e55-47f6-8975-d19064ec75a3' }]],
+    [search, [account]],
+    [search, [{ id: userId }]],
+  ] as const) {
+    await assert.rejects(adminAccounts({ request: async () => encodeJson([...result]) }, input), { code: 'INTERNAL' })
+  }
 })

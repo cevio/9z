@@ -16,9 +16,9 @@ import type { EntityManager } from 'typeorm'
 import { z } from 'zod'
 import { configs, changes } from '../entities/config.js'
 
-export type Actor = { userId: string; isAdmin: boolean }
+export type Actor = { userId: string; isSuperAdmin: boolean }
 function authorize(actor: Actor) {
-  if (!actor?.isAdmin) throw new RpcError('INVALID_ARGUMENT', 'Administrator required')
+  if (!actor?.isSuperAdmin) throw new RpcError('INVALID_ARGUMENT', 'Super administrator required')
 }
 async function notify(manager: EntityManager, ref: { namespace: string; key: string; revision: number }) {
   await manager.query('SELECT pg_notify($1,$2)', ['business_configs', `${configId(ref)}:${ref.revision}`])

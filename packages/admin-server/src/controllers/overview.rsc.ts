@@ -1,3 +1,4 @@
+import { adminNavigationService, adminOverviewPath } from '@9z/admin-shared'
 import { getHomePreview, getHomeLayout, homeContributions, listFrontNavigation } from '@9z/home-shared'
 import { definePageController, joinCookieHeaders } from '@9z/gateway-shared'
 import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
@@ -6,6 +7,7 @@ import { redirectToAdminSignIn } from '../http/admin-page-access.js'
 import { controlOverviewTitle } from '../services/control-shell.service.js'
 
 export default definePageController(ctx => async ({ data, signal }) => {
+  if (data.namespace !== adminNavigationService || data.path !== adminOverviewPath) return { status: 404 }
   const cookie = joinCookieHeaders(data.headers.cookie)
   const account = await getUserAccount(ctx.micro, cookie, { signal })
   if (!account) return redirectToAdminSignIn(data.requestTarget)

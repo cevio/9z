@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { databaseUrl, startBlog } from './support/application.ts'
 
-const admin = { caller: { userId: randomUUID(), isAdmin: true } }
+const admin = { caller: { userId: randomUUID(), isSuperAdmin: true } }
 const reader = { caller: { userId: randomUUID() } }
 const guest = { caller: null }
 

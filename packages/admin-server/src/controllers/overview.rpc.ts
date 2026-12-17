@@ -21,7 +21,7 @@ export default definePublicHOMController(ctx => ({
     if (data.headers.authorization !== undefined) return failure(401, '请使用网页登录。')
     if (!allowsSameOriginRequest(data.headers)) return failure(403, '请从站内提交更改。')
     const denied = await adminAccess(ctx.micro, data.headers.cookie, signal)
-    if (denied) return failure(denied, denied === 401 ? '请重新登录。' : '需要管理员权限。')
+    if (denied) return failure(denied, denied === 401 ? '请重新登录。' : '需要超级管理员权限。')
     const layout = homeLayoutSchema.safeParse(data.body)
     if (!layout.success) return failure(400, '请检查首页内容。')
     const result = await saveHomeLayout(ctx.micro, layout.data, { signal })

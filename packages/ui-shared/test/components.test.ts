@@ -31,6 +31,16 @@ import { Textarea } from '@9z/ui-shared/textarea'
 import { createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+test('the shared calendar exposes the selected day through the site button', async () => {
+  const { Calendar, zhCN } = await import('@9z/ui-shared/calendar')
+  const selected = new Date(2000, 1, 29)
+  const html = renderToStaticMarkup(
+    createElement(Calendar, { mode: 'single', selected, defaultMonth: selected, locale: zhCN }),
+  )
+  assert.match(html, /data-slot="calendar"/u)
+  assert.match(html, /<button[^>]+data-slot="button"[^>]+data-selected-single="true"/u)
+})
+
 test('FormPage shares the site layout and accepts header content and the consumer width', () => {
   const html = renderToStaticMarkup(
     createElement(
@@ -510,4 +520,14 @@ test('column grids and editing controls are available through the shared UI expo
     assert.equal(columnsFit(375, count), false)
     assert.equal(columnsFit(800, count), true)
   }
+})
+
+test('radio group exports the selected item and supports visual choices', async () => {
+  const { RadioGroup, RadioGroupItem } = await import('@9z/ui-shared/radio-group')
+  const html = renderToStaticMarkup(
+    createElement(RadioGroup, { defaultValue: 'a' }, createElement(RadioGroupItem, { value: 'a' }, '示例')),
+  )
+  assert.match(html, /role="radiogroup"/u)
+  assert.match(html, /aria-checked="true"/u)
+  assert.match(html, /示例/u)
 })

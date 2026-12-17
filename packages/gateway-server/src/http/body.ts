@@ -15,12 +15,7 @@ export function requireIdentityEncoding(request: IncomingMessage): void {
   }
 }
 
-export async function parseJsonBody(
-  request: IncomingMessage,
-  mediaType: string,
-  limit: number,
-  signal?: AbortSignal,
-): Promise<JsonValue | undefined> {
+export async function readJsonBytes(request: IncomingMessage, mediaType: string, limit: number, signal?: AbortSignal) {
   checkContentLength(request, limit)
   const chunks: Buffer[] = []
   let length = 0
@@ -38,9 +33,18 @@ export async function parseJsonBody(
     chunks.push(chunk)
   }
 
-  if (length === 0) return
+  return Buffer.concat(chunks, length)
+}
+export async function parseJsonBody(
+  request: IncomingMessage,
+  mediaType: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<JsonValue | undefined> {
+  const bytes = await readJsonBytes(request, mediaType, limit, signal)
+  if (!bytes.length) return
   try {
-    return decodeJson(Buffer.concat(chunks, length)) as JsonValue
+    return decodeJson(bytes) as JsonValue
   } catch (error) {
     throw new GatewayHttpError(400, 'Invalid JSON request body', { cause: error })
   }

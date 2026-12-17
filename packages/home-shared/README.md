@@ -12,6 +12,8 @@
 
 `@9z/home-shared/home-layout` 的 `homeSections` 供正式首页和后台预览按相同规则分组。标题开始新的一节，站点介绍、分栏和服务区块各自独立，原始排列与保存数据不变。
 
+已登录的 `AccountMenu` 可传 `compact` 让 `SiteMemberMenu` 只显示头像，传 `disabled` 禁用触发按钮。菜单和退出确认沿用站点行为。
+
 ## 服务发布
 
 服务用 `registerFrontNavigation(micro, snapshot, options?)` 向 `navigation.home.publish` 发布完整快照。当前服务的每次更新递增 `revision`，同版本同内容可以重放。发布 `entries: []` 撤回全部条目。示例中的 `target` 来自发布服务已部署的 RSC 构建。

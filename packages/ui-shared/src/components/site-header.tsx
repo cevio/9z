@@ -294,26 +294,35 @@ export function MemberMenuContent({
 interface SiteMemberMenuProps extends MemberMenuProps {
   label: string
   triggerRef?: Ref<HTMLButtonElement>
+  compact?: boolean
+  disabled?: boolean
 }
 
-export function SiteMemberMenu({ label, triggerRef, ...member }: SiteMemberMenuProps) {
+export function SiteMemberMenu({ label, triggerRef, compact, disabled, ...member }: SiteMemberMenuProps) {
   const { name, avatarUrl } = member
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="sm"
+          size={compact ? 'icon-sm' : 'sm'}
+          disabled={disabled}
           ref={triggerRef}
           aria-label={label}
-          className={cn(triggerStyle, 'data-[state=open]:[&>svg]:rotate-180')}
+          className={compact ? undefined : cn(triggerStyle, 'data-[state=open]:[&>svg]:rotate-180')}
         >
           <SiteAvatar src={avatarUrl} size="sm" />
-          <span className="max-w-9 truncate @max-[20rem]/masthead:hidden @min-[35rem]/masthead:max-w-24">{name}</span>
-          <ChevronDown
-            aria-hidden="true"
-            className="size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none @max-[16rem]/masthead:hidden"
-          />
+          {!compact && (
+            <>
+              <span className="max-w-9 truncate @max-[20rem]/masthead:hidden @min-[35rem]/masthead:max-w-24">
+                {name}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className="size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none @max-[16rem]/masthead:hidden"
+              />
+            </>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <MemberMenuContent {...member} alignOffset={-1} sideOffset={9} />

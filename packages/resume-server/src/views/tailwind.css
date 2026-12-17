@@ -1,0 +1,92 @@
+/* ControlShell ships a separate stylesheet. Keep local responsive utilities after its defaults in either load order. */
+@layer properties, theme, base, components, utilities, resume;
+@import "tailwindcss/utilities.css" layer(resume) source(none);
+@import "@9z/ui-shared/tailwind.css";
+@import "tailwindcss/preflight.css" layer(base);
+@import "./reader.css";
+@source "./";
+@source "../../node_modules/@9z/home-shared/dist";
+@source "../../node_modules/@9z/admin-server/dist/views";
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+body:has([data-resume]) {
+  margin: 0;
+  font-family: var(--font-home);
+  color: var(--foreground);
+  background: var(--background);
+}
+body:has([data-resume="owner"]),
+body:has([data-resume="owner"]) [data-ui-theme="site"] {
+  --background: #fffefb;
+  --foreground: #30372f;
+  --primary: #83573f;
+  --muted: #f5f3ee;
+  --secondary: #f0eee7;
+  --secondary-foreground: #454a42;
+  --accent: #eee9df;
+  --accent-foreground: #79482c;
+  --border: #e1dfd7;
+  --input: #dcd9d1;
+  --muted-foreground: #686b66;
+  --ring: #ac8168;
+  --popover: #fffefb;
+  --popover-foreground: #30372f;
+}
+.paper-name {
+  font:
+    500 clamp(34px, 4vw, 48px) / 1.32 "Songti SC",
+    SimSun,
+    serif;
+  letter-spacing: 1px;
+}
+.markdown {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.markdown :is(table, pre) {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre;
+}
+.markdown :is(td, th) {
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+}
+.markdown blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+}
+.markdown ol {
+  list-style: decimal inside;
+}
+.markdown ul {
+  list-style: disc inside;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  font-size: 1.1em;
+}
+.markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.markdown code {
+  background: var(--muted);
+  padding: 0.15rem 0.3rem;
+}
+.markdown > * + * {
+  margin-top: 0.5em;
+}
+
+[data-resume="owner"] {
+  background: #f6f5f2;
+}

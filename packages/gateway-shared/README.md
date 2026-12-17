@@ -17,6 +17,10 @@ Gateway 用 `encodeViewRequest()` 和 `encodeHomRequest()` 写入 `kind: 'view'`
 
 `path` 是 namespace 分隔符之后的原始字符串，保留重复斜杠及转义。完整的 `requestTarget` 保留查询串，`rawQuery` 与 `headers` 以数组保留重复值。上传请求使用 `upload`，普通 JSON 请求可以携带 `body`。
 
+大 JSON 双向分帧通过 `{ mode: RpcMode.Bidi, maxJsonBytes }` 显式公开。Gateway 按声明限制请求体，首帧仅发 HOM 元信息，后续输入帧发送 JSON 原始字节。接收端复核总长度、合并解码并调用处理函数，返回的编码 HOM 响应同样分帧。普通方法的请求上限不变。
+
+附件使用 `{ mode: RpcMode.ServerStream, binary: true }`。另声明 `pathParam: true` 时要求一个尾部路径段，具名方法优先匹配。处理函数返回 `{ type, filename, fallback, bytes }` 或已编码的 HOM 错误。成功首帧发送 200、媒体类型、文件名和 1 至 33,554,432 字节的长度，后续为原始字节。Gateway 校验元信息后按流转发，中途长度不符时终止。首帧及后续空闲超时分别为 30 秒。取消信号沿用调用方的 `signal`。
+
 有文件的 API 声明 `RpcMode.ClientStream`，`hom.list` 以 `{ name, mode: RpcMode.ClientStream }` 公布。Gateway 只在 `upload.fields` 和 `upload.files` 发送表单与文件信息。每个文件包含 `fieldName`、`originalName`、可选 `mediaType` 和 `sizeBytes`。`call.input` 按文件顺序发送字节，不传服务器路径。先校验字段、文件数量和业务上限，再按各自 `sizeBytes` 读取。需要一次接收整个有界内容时可用 `readUpload(input, size)`，长短不符会拒绝。取消由信号传递，响应仍为单帧。Gateway 在调用结束后移除本机暂存。
 
 需要限制浏览器来源的 Controller 可调用 `allowsSameOriginRequest(request.headers)`。无 `Origin` 和 `Sec-Fetch-Site` 时允许调用。有来源信息时，要求唯一的 `Sec-Fetch-Site: same-origin`，如带有 `Origin`，它也必须唯一且为规范的来源地址。

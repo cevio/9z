@@ -8,10 +8,12 @@
 | `@9z/ui-shared/button` | `Button`、`buttonVariants` |
 | `@9z/ui-shared/button-link` | 沿用 Button 样式的原生链接 `ButtonLink` |
 | `@9z/ui-shared/checkbox` | `Checkbox`，支持 `checked="indeterminate"` 半选状态 |
+| `@9z/ui-shared/radio-group` | `RadioGroup` 和 `RadioGroupItem`，支持默认指示器和自定义选项内容 |
 | `@9z/ui-shared/checkbox-groups` | `CheckboxGroups`、`CheckboxGroup` 类型 |
 | `@9z/ui-shared/card` | `Card` 及其标题、内容、说明和动作插槽 |
 | `@9z/ui-shared/select` | `Select`、`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectGroup`、`SelectLabel`、`SelectItem`、`SelectSeparator`、`SelectScrollUpButton`、`SelectScrollDownButton` |
 | `@9z/ui-shared/popover` | `Popover`、`PopoverTrigger`、`PopoverContent` 等浮层插槽 |
+| `@9z/ui-shared/calendar` | [New York Calendar](https://ui.shadcn.com/r/styles/new-york-v4/calendar.json) 基于 React DayPicker，提供 `Calendar`、`CalendarDayButton` 和简体中文 `zhCN`。与 Radix Popover、Select 组合使用，日期粒度与存储格式由消费页面决定 |
 | `@9z/ui-shared/dialog` | `Dialog`、`DialogTrigger`、`DialogContent`、`DialogTitle` 和弹窗插槽 |
 | `@9z/ui-shared/spinner` | `Spinner` |
 | `@9z/ui-shared/tabs` | `Tabs`、`TabsList`、`TabsTrigger` 和 `TabsContent` |

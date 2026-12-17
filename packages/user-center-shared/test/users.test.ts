@@ -118,3 +118,20 @@ test('passkey APIs share the account flow cookie path', () => {
     assert.equal(passkeyApiPath(action), `${userCenterLoginEntry.submitPath}/passkeys/${action}`)
   }
 })
+
+test('administrative account lookup only sends a session and a bounded lookup', async () => {
+  const { adminAccounts } = await import('@9z/user-center-shared/users')
+  const client: Parameters<typeof adminAccounts>[0] = {
+    async request(service, method, data) {
+      assert.equal(service, 'user-center')
+      assert.equal(method, 'users.accounts')
+      assert.ok(data)
+      assert.deepEqual(decodeJson(data), { cookie: 'session', ids: [userId] })
+      return encodeJson([{ id: userId, email: 'a@example.org' }])
+    },
+  }
+  assert.deepEqual(await adminAccounts(client, { cookie: 'session', ids: [userId] }), [
+    { id: userId, email: 'a@example.org' },
+  ])
+  await assert.rejects(adminAccounts(client, { cookie: 'session', ids: [] }))
+})

@@ -1,5 +1,10 @@
 import { adminPagination, adminPageSize } from '@9z/admin-shared/pagination'
-import { type UserAccount, userLookupSchema } from '@9z/user-center-shared/users'
+import {
+  adminAccountQuery,
+  adminAccountPageSize,
+  type UserAccount,
+  userLookupSchema,
+} from '@9z/user-center-shared/users'
 import { defineModel, defineModelOperation, type InferModel } from '@ainess/model'
 import type { Repository } from 'typeorm'
 import { type User, userEntity } from '../entities/user.js'
@@ -44,6 +49,23 @@ const model = defineModel('userProfile', {
     execute({ userId }, { signal }, { typeorm }) {
       signal?.throwIfAborted()
       return typeorm.getRepository(userEntity).existsBy({ id: userId, is_admin: true, forbidden: false })
+    },
+  }),
+  adminAccounts: defineModelOperation({
+    schema: userLookupSchema.extend({ query: adminAccountQuery }),
+    inject: ['typeorm'],
+    async execute({ userId, query }, { signal }, { typeorm }) {
+      signal?.throwIfAborted()
+      const users = typeorm.getRepository(userEntity)
+      if (!(await users.existsBy({ id: userId, is_admin: true, forbidden: false }))) return null
+      const select = users.createQueryBuilder('u').select('u.id', 'id')
+      if ('ids' in query)
+        return select.addSelect('u.email', 'email').whereInIds(query.ids).getRawMany<{ id: string; email: string }>()
+      select.where('(strpos(lower(u.email),lower(:keyword)) > 0 OR strpos(lower(u.nick_name),lower(:keyword)) > 0)', {
+        keyword: query.keyword,
+      })
+      if (query.after) select.andWhere('u.id > :after', { after: query.after })
+      return select.orderBy('u.id', 'ASC').limit(adminAccountPageSize).getRawMany<{ id: string }>()
     },
   }),
   listForAdmin: defineModelOperation({

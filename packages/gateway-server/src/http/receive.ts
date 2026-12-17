@@ -1,8 +1,11 @@
+import { Readable } from 'node:stream'
+import { rpcPayloadLimit } from '@ainess/rpc'
 import { randomUUID } from 'node:crypto'
 import type { HttpRouteMiddleware } from '@ainess/http'
 import { getHttpRequestSignal } from '@ainess/http/request-signal'
 import type { Context } from '@deepseek-ai/cordis'
 import {
+  rpcFrames,
   decodeHomResponse,
   encodeHomRequest,
   findPublicHOMRpc,
@@ -10,7 +13,7 @@ import {
   publicHOMMethodName,
 } from '@9z/gateway-shared'
 import { gatewayIngressPrefix } from '@9z/gateway-shared/paths'
-import { parseJsonBody } from './body.js'
+import { parseJsonBody, readJsonBytes } from './body.js'
 import { ambiguousAuthorization, copyResponseHeaders } from './headers.js'
 import { GatewayHttpError, rpcHttpError } from './http-error.js'
 import type {} from './ingress.js'
@@ -51,16 +54,40 @@ export function receiveMicroRequest(ctx: Context): HttpRouteMiddleware {
       let data: HomRequestInput
       const contentType = http.req.headers['content-type'] ?? ''
       const mediaType = contentType.split(';', 1)[0].trim().toLowerCase()
-      if (mediaType === 'multipart/form-data') {
+      let json: Uint8Array | undefined
+      if (forward.maxJsonBytes) {
+        if (mediaType !== 'application/json') throw new GatewayHttpError(415, 'Expected application/json')
+        json = await readJsonBytes(http.req, mediaType, forward.maxJsonBytes, signal)
+        data = metadata
+      } else if (mediaType === 'multipart/form-data') {
         upload = await ctx.gatewayIngress.stage(http.req, contentType, signal)
         data = { ...metadata, upload: upload.content }
       } else {
         data = { ...metadata, body: await parseJsonBody(http.req, mediaType, ctx.gatewayIngress.maxJsonBytes, signal) }
       }
-      const payload = encodeRequest(operation, data)
+      const payload = encodeRequest(forward.operation, data)
       signal?.throwIfAborted()
       if (upload?.input && !forward.acceptsUpload) throw new GatewayHttpError(400, 'Target does not accept files')
-      const response = await forward(payload, decodeHomResponse, upload?.input)
+      const download = await forward.download?.(payload)
+      if (download?.metadata) {
+        const { type, filename, length, fallback } = download.metadata
+        const name = encodeURIComponent(filename).replace(/['()*]/gu, c => `%${c.charCodeAt(0).toString(16)}`)
+        http.status = 200
+        http.body = Readable.from(download.frames, { objectMode: false })
+        http.set('content-type', type)
+        http.set('content-disposition', `attachment; filename="${fallback}"; filename*=UTF-8''${name}`)
+        http.set('cache-control', 'private, no-store')
+        http.set('content-length', String(length))
+        return
+      }
+      const bytes = json
+      const response =
+        download?.error ??
+        (await forward(
+          payload,
+          decodeHomResponse,
+          bytes ? abort => rpcFrames(bytes, rpcPayloadLimit(), abort) : upload?.input,
+        ))
       signal?.throwIfAborted()
       const hasJsonBody = response.body !== undefined
       const headers = copyResponseHeaders(response.headers, hasJsonBody)

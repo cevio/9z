@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -15,6 +16,7 @@ import {
   decodeJson,
   decodeViewRequest,
   definePageController,
+  definePublicHOMController,
   encodeHomRequest,
   encodeHomResponse,
   encodeJson,
@@ -704,4 +706,117 @@ test('an opted-in page provider streams its own errors while preserving status a
   } finally {
     await client.close()
   }
+})
+
+test('an opt-in streamed JSON method and single suffix download resolve through the public catalogue', async () => {
+  const methods = [
+    { name: 'save', mode: RpcMode.Bidi, maxJsonBytes: 524288 },
+    { name: 'file', mode: RpcMode.ServerStream, binary: true, pathParam: true },
+  ]
+  const micro = {
+    async request() {
+      return encodeJson(methods)
+    },
+    async *stream() {
+      yield new Uint8Array()
+    },
+  }
+  const resolve = (operation: string) => findPublicHOMRpc(micro, { namespace: 'demo', operation })
+  assert.equal((await resolve('save'))?.maxJsonBytes, 524288)
+  assert.equal((await resolve('file.abc'))?.operation, 'file')
+  assert.ok((await resolve('file.abc'))?.download)
+  assert.equal(await resolve('file.abc.def'), undefined)
+  assert.equal(await resolve('file'), undefined)
+  assert.equal(await resolve('save.extra'), undefined)
+})
+
+test('binary HOM verifies attachment lengths and closes a partially consumed source', async () => {
+  const metadata = {
+    type: 'application/pdf',
+    filename: '附件.pdf',
+    fallback: 'file.pdf',
+    length: 2,
+    status: 200,
+  }
+  let closed = 0
+  async function download(first: unknown, chunks: number[][]) {
+    const micro = {
+      async request() {
+        return encodeJson([{ name: 'file', mode: RpcMode.ServerStream, binary: true }])
+      },
+      async *stream() {
+        try {
+          yield encodeJson(first)
+          for (const part of chunks) yield Uint8Array.from(part)
+        } finally {
+          closed++
+        }
+      },
+    }
+    const rpc = await findPublicHOMRpc(micro, { namespace: 'demo', operation: 'file' })
+    assert.ok(rpc?.download)
+    return rpc.download(new Uint8Array())
+  }
+  const output = await download(metadata, [[0], [1]])
+  assert.deepEqual(output.metadata, metadata)
+  assert.ok(output.frames)
+  for await (const part of output.frames) {
+    assert.equal(part[0], 0)
+    break
+  }
+  assert.equal(closed, 1)
+  for (const chunks of [[[0]], [[0, 1, 2]]]) {
+    const { frames } = await download(metadata, chunks)
+    assert.ok(frames)
+    await assert.rejects(buffer(frames), RpcError)
+  }
+  const unopened = await download(metadata, [[0, 1]])
+  await unopened.frames?.return?.()
+  assert.equal(closed, 4)
+  for (const bad of [{ length: 0 }, { filename: '../bad' }, { filename: '\ud800' }, { length: 33554433 }]) {
+    await assert.rejects(download({ ...metadata, ...bad }, []), RpcError)
+  }
+  assert.equal(closed, 8)
+})
+
+test('cancellation at a frame boundary prevents JSON dispatch and attachment headers', async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const server = await RpcServer.listen({ host: '127.0.0.1', port: 0, methods: [] })
+  const peer = await RpcPeer.connect(server.address)
+  t.after(() => peer.close())
+  t.after(() => server.close())
+  const controller = new AbortController()
+  const call = { peer, data: encodeHomRequest(request), signal: controller.signal }
+  let dispatched = false
+  const save = definePublicHOMController(() => ({
+    mode: RpcMode.Bidi,
+    maxJsonBytes: 8,
+    handle() {
+      dispatched = true
+      return encodeHomResponse({ status: 200 })
+    },
+  }))(ctx)
+  const file = definePublicHOMController(() => ({
+    mode: RpcMode.ServerStream,
+    binary: true as const,
+    async handle() {
+      return { type: 'application/pdf', filename: '附件.pdf', fallback: 'file.pdf', bytes: Uint8Array.of(1) }
+    },
+  }))(ctx)
+  assert.ok(save.mode === RpcMode.Bidi && file.mode === RpcMode.ServerStream)
+  const output = await file.handle(call)
+  const input = {
+    stop() {},
+    async *[Symbol.asyncIterator]() {
+      yield encodeJson({})
+      controller.abort()
+    },
+  }
+  await assert.rejects(async () => save.handle({ ...call, data: encodeHomRequest({ ...request, body: {} }), input }), {
+    code: 'INVALID_ARGUMENT',
+  })
+  await assert.rejects(async () => save.handle({ ...call, input }), { name: 'AbortError' })
+  assert.equal(dispatched, false)
+  await assert.rejects(output[Symbol.asyncIterator]().next(), { name: 'AbortError' })
 })

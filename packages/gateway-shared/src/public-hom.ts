@@ -22,7 +22,20 @@ import {
   readPageResponse,
   scopedPageMethod,
 } from './page.js'
-import { decodeJson, encodeJson, encodeViewRequest, type HomRequest, namespaceSchema, rpcFrames } from './protocol.js'
+import {
+  decodeHomResponse,
+  decodeJson,
+  downloadFrames,
+  downloadMetadata,
+  encodeHomResponse,
+  encodeJson,
+  encodeViewRequest,
+  type HomDownload,
+  type HomRequest,
+  type JsonValue,
+  namespaceSchema,
+  rpcFrames,
+} from './protocol.js'
 import { decodeGatewayCall, guardInternal } from './rpc.js'
 
 type UnaryMethod = Extract<RpcMethod, { mode: RpcMode.Unary }>
@@ -41,19 +54,39 @@ type PublicController<Mode extends RpcMode = RpcMode.Unary | RpcMode.ServerStrea
   mode: Mode
   handle(call: HomCall): ReturnType<UnaryMethod['handle']>
 }
+type BidiMethod = Extract<RpcMethod, { mode: RpcMode.Bidi }>
+type ExtendedController = (ctx: Context) =>
+  | {
+      mode: RpcMode.Bidi
+      maxJsonBytes: number
+      handle(call: HomCall): ReturnType<UnaryMethod['handle']>
+    }
+  | {
+      mode: RpcMode.ServerStream
+      binary: true
+      pathParam?: true
+      handle(call: HomCall): Promise<HomDownload | Uint8Array>
+    }
 type Micro = Pick<MicroClient, 'request'>
 type StreamingMicro = Pick<MicroClient, 'request' | 'stream'>
 type RequestOptions = Parameters<MicroClient['request']>[3]
 type PageRoute = ScopedPagePath | { namespace: string; operation: string }
-const publicHandlers = new WeakSet<UnaryMethod['handle'] | StreamMethod['handle'] | InputMethod['handle']>()
 const methodName = z.string().min(1)
 const publicMethodList = z.array(
   z.union([
     methodName,
+    z.strictObject({ name: methodName, mode: z.literal(RpcMode.Bidi), maxJsonBytes: z.int().positive() }),
+    z.strictObject({
+      name: methodName,
+      mode: z.literal(RpcMode.ServerStream),
+      binary: z.literal(true),
+      pathParam: z.literal(true).optional(),
+    }),
     z.strictObject({ name: methodName, mode: z.literal([RpcMode.ServerStream, RpcMode.ClientStream]) }),
   ]),
 )
 type PublishedMethod = z.output<typeof publicMethodList>[number]
+const publicHandlers = new WeakMap<RpcMethod['handle'], (name: string) => PublishedMethod>()
 function publishedName(method: PublishedMethod) {
   return typeof method === 'string' ? method : method.name
 }
@@ -73,17 +106,70 @@ export function definePublicHOMController(create: PublicController<RpcMode.Unary
 export function definePublicHOMController(
   create: PublicController,
 ): (ctx: Context) => ReturnType<UnaryController | StreamController | InputController>
-export function definePublicHOMController(create: PublicController) {
+export function definePublicHOMController(
+  create: ExtendedController,
+): (ctx: Context) => Omit<BidiMethod, 'name'> | Omit<StreamMethod, 'name'>
+export function definePublicHOMController(
+  create: PublicController | ExtendedController,
+): (ctx: Context) => ReturnType<UnaryController | StreamController | InputController> | Omit<BidiMethod, 'name'> {
   return (ctx: Context) => {
     const controller = create(ctx)
+    if (controller.mode === RpcMode.Bidi) {
+      const handle: BidiMethod['handle'] = async call => {
+        const metadata = decodeGatewayCall(call, 'hom')
+        if (metadata.upload || metadata.body !== undefined)
+          throw new RpcError('INVALID_ARGUMENT', 'Expected streamed JSON input')
+        const chunks: Uint8Array[] = []
+        let length = 0
+        for await (const frame of call.input) {
+          call.signal.throwIfAborted()
+          length += frame.byteLength
+          if (length > controller.maxJsonBytes) throw new RpcError('RESOURCE_EXHAUSTED', 'JSON body exceeds limit')
+          chunks.push(frame)
+        }
+        call.signal.throwIfAborted()
+        let body: JsonValue
+        try {
+          body = decodeJson(Buffer.concat(chunks, length)) as JsonValue
+        } catch {
+          return rpcFrames(
+            encodeHomResponse({ status: 400, body: { error: 'Invalid JSON request body' } }),
+            rpcPayloadLimit(),
+            call.signal,
+          )
+        }
+        const result = await controller.handle({ ...call, data: { ...metadata, body } })
+        return rpcFrames(result, rpcPayloadLimit(), call.signal)
+      }
+      publicHandlers.set(handle, name => ({ name, mode: RpcMode.Bidi, maxJsonBytes: controller.maxJsonBytes }))
+      return { mode: RpcMode.Bidi as const, handle }
+    }
+    if ('binary' in controller) {
+      const handle: StreamMethod['handle'] = async call =>
+        downloadFrames(
+          await controller.handle({ ...call, data: decodeGatewayCall(call, 'hom') }),
+          rpcPayloadLimit(),
+          call.signal,
+        )
+      publicHandlers.set(handle, name => ({
+        name,
+        mode: RpcMode.ServerStream,
+        binary: true,
+        pathParam: controller.pathParam,
+      }))
+      return { mode: RpcMode.ServerStream as const, handle }
+    }
     const handle: UnaryMethod['handle'] = call => controller.handle({ ...call, data: decodeGatewayCall(call, 'hom') })
     if (controller.mode === RpcMode.ServerStream) {
       const stream: StreamMethod['handle'] = async call => rpcFrames(await handle(call), rpcPayloadLimit(), call.signal)
-      publicHandlers.add(stream)
+      publicHandlers.set(stream, name => ({ name, mode: RpcMode.ServerStream }))
       return { mode: RpcMode.ServerStream as const, handle: stream }
     }
-    publicHandlers.add(handle)
-    if (controller.mode === RpcMode.ClientStream) return { mode: RpcMode.ClientStream as const, handle }
+    if (controller.mode === RpcMode.ClientStream) {
+      publicHandlers.set(handle, name => ({ name, mode: RpcMode.ClientStream }))
+      return { mode: RpcMode.ClientStream as const, handle }
+    }
+    publicHandlers.set(handle, name => name)
     return { mode: RpcMode.Unary as const, handle }
   }
 }
@@ -118,8 +204,9 @@ export function publicHOMControllers({
         if (method.name.startsWith(pageMethodPrefix) || names.has(method.name))
           throw new TypeError(`Duplicate or reserved RPC method "${method.name}"`)
         names.add(method.name)
-        if (!internal && method.mode !== RpcMode.Bidi && publicHandlers.has(method.handle)) {
-          published.push(method.mode === RpcMode.Unary ? method.name : { name: method.name, mode: method.mode })
+        const describe = publicHandlers.get(method.handle)
+        if (!internal && describe) {
+          published.push(describe(method.name))
           guarded.push(method)
         } else {
           // A second Micro call may reach a different instance while a service is being replaced.
@@ -169,8 +256,31 @@ export async function findPublicHOMRpc(
 ) {
   if (operation.startsWith(pageMethodPrefix)) return
   const published = await publicMethods(micro, namespace, options)
-  const method = published.find(item => publishedName(item) === operation)
-  if (!method) return
+  const exact = published.find(item => publishedName(item) === operation)
+  const last = operation.lastIndexOf('.')
+  const method =
+    exact ??
+    (last > 0 && last < operation.length - 1
+      ? published.find(
+          item =>
+            typeof item !== 'string' && 'pathParam' in item && item.pathParam && item.name === operation.slice(0, last),
+        )
+      : undefined)
+  if (!method || (exact && typeof exact !== 'string' && 'pathParam' in exact && exact.pathParam)) return
+  operation = publishedName(method)
+  const maxJsonBytes = typeof method !== 'string' && method.mode === RpcMode.Bidi ? method.maxJsonBytes : undefined
+  const download =
+    typeof method !== 'string' && 'binary' in method
+      ? async (payload: Uint8Array) =>
+          readDownload(
+            micro.stream(namespace, operation, payload, {
+              ...options,
+              timeoutMs: false,
+              firstResponseTimeoutMs: 30000,
+              readIdleTimeoutMs: 30000,
+            }),
+          )
+      : undefined
   const acceptsUpload = typeof method !== 'string' && method.mode === RpcMode.ClientStream
   async function forward<Result>(
     payload: Uint8Array,
@@ -182,14 +292,14 @@ export async function findPublicHOMRpc(
         ? await micro.request(namespace, operation, payload, options)
         : acceptsUpload
           ? await micro.request(namespace, operation, payload, { ...options, input: input ?? async function* () {} })
-          : await buffer(micro.stream(namespace, operation, payload, options))
+          : await buffer(micro.stream(namespace, operation, payload, maxJsonBytes ? { ...options, input } : options))
     try {
       return decode(response)
     } catch (cause) {
       throw new RpcError('INTERNAL', 'Invalid target response', { cause })
     }
   }
-  return Object.assign(forward, { acceptsUpload })
+  return Object.assign(forward, { acceptsUpload, maxJsonBytes, operation, download })
 }
 
 export function splitScopedPagePath(value: string): ScopedPagePath | undefined {
@@ -271,5 +381,46 @@ export async function forwardScopedPage(
       abort[Symbol.dispose]()
       return stream
     },
+  }
+}
+
+async function readDownload(source: AsyncIterableIterator<Uint8Array>) {
+  try {
+    const first = await source.next()
+    if (first.done) throw new RpcError('INTERNAL', 'Missing download metadata')
+    const parsed = downloadMetadata.safeParse(decodeJson(first.value))
+    if (!parsed.success) {
+      const error = decodeHomResponse(first.value)
+      if (error.status < 400) throw new RpcError('INTERNAL', 'Invalid download metadata')
+      await source.return?.()
+      return { error }
+    }
+    const metadata = parsed.data
+    let remaining = metadata.length
+    // The source is open after reading metadata, even if HTTP never requests a body frame.
+    const frames: AsyncIterableIterator<Uint8Array> = {
+      [Symbol.asyncIterator]() {
+        return this
+      },
+      async next() {
+        const frame = await source.next()
+        if (frame.done) {
+          if (remaining) throw new RpcError('INTERNAL', 'Incomplete attachment')
+        } else {
+          remaining -= frame.value.byteLength
+          if (remaining < 0) {
+            await source.return?.()
+            throw new RpcError('INTERNAL', 'Oversized attachment')
+          }
+        }
+        return frame
+      },
+      return: source.return?.bind(source),
+    }
+    return { metadata, frames }
+  } catch (error) {
+    await source.return?.().catch(() => {})
+    if (error instanceof RpcError) throw error
+    throw new RpcError('INTERNAL', 'Invalid download metadata', { cause: error })
   }
 }

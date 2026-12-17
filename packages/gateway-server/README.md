@@ -55,6 +55,8 @@ http:
 
 监听器读取 `http.port` 和 `http.shutdownTimeoutMs`。上传暂存目录必须是绝对路径。`maxJsonBytes` 的默认值为 65,524 字节。序列化后的 HOM 和 View 请求超出目标 RPC 方法的载荷上限时，Gateway 返回 413。
 
+显式发布 `RpcMode.Bidi` 和 `maxJsonBytes` 的方法按自己的 JSON 字节上限接收请求，HOM 元信息仍受方法请求帧上限约束。公开的二进制服务端流可使用单个动态尾段。Gateway 将通过校验的附件元信息转换为下载头，按流传输文件并设置 `private, no-store`。详见[公开 HOM 清单](../gateway-shared/README.md#具名-controller)。
+
 ### 启动
 
 先启动 Ainess Registry 和配置中心。Gateway 直接读取 `gateway.config.yaml`。首页依赖 [Home 服务](../home-server/README.md)，Home 使用 PostgreSQL 和 Redis。两个服务可分别启动，Home 尚未注册时首页返回 503，其他服务仍可独立访问。

@@ -162,3 +162,29 @@ export function encodeViewRequest(request: ViewRequestInput) {
 }
 
 export const gatewayService = 'gateway'
+
+// The first frame describes an attachment or carries a regular HOM failure.
+export const maxDownloadBytes = 32 * 1024 * 1024
+export const downloadMetadata = z.strictObject({
+  status: z.literal(200),
+  type: z.string().regex(/^[\w.+-]+\/[\w.+-]+$/u),
+  fallback: z.string().regex(/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/u),
+  filename: z
+    .string()
+    .min(1)
+    .max(255)
+    .refine(name => !/[\\/\p{Cc}\p{Cs}]/u.test(name)),
+  length: z.int().positive().max(maxDownloadBytes),
+})
+export type HomDownload = { fallback: string; type: string; filename: string; bytes: Uint8Array }
+
+export async function* downloadFrames(result: HomDownload | Uint8Array, limit: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (result instanceof Uint8Array) {
+    yield result
+    return
+  }
+  const { type, filename, bytes, fallback } = result
+  yield encodeJson(downloadMetadata.parse({ status: 200, type, filename, fallback, length: bytes.byteLength }))
+  yield* rpcFrames(bytes, limit, signal)
+}

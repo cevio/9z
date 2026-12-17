@@ -51,6 +51,7 @@ export function createUserCenterApp(address: RpcAddress) {
             'models.userProfile.getAccount',
             'models.userProfile.isAdmin',
             'models.userProfile.listForAdmin',
+            'models.userProfile.adminAccounts',
           ],
         }),
       ),

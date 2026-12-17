@@ -18,7 +18,8 @@ import LogOut from 'lucide-react/icons/log-out'
 import { useRef, useState } from 'react'
 import type { HomeAccount } from './index.js'
 
-export function AccountMenu({ account }: { account: HomeAccount }) {
+type MenuOptions = { compact?: boolean; disabled?: boolean }
+export function AccountMenu({ account, ...options }: { account: HomeAccount } & MenuOptions) {
   if (account.kind === 'unavailable') {
     return (
       <span role="status" className="px-2 text-center text-xs text-muted-foreground sm:pl-0 sm:pr-4">
@@ -34,10 +35,10 @@ export function AccountMenu({ account }: { account: HomeAccount }) {
       </SiteAccountLink>
     )
   }
-  return <MemberMenu account={account} />
+  return <MemberMenu account={account} {...options} />
 }
 
-function MemberMenu({ account }: { account: Extract<HomeAccount, { kind: 'member' }> }) {
+function MemberMenu({ account, ...options }: { account: Extract<HomeAccount, { kind: 'member' }> } & MenuOptions) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [confirm, setConfirm] = useState(false)
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
@@ -58,6 +59,7 @@ function MemberMenu({ account }: { account: Extract<HomeAccount, { kind: 'member
   return (
     <>
       <SiteMemberMenu
+        {...options}
         label="账户菜单"
         name={account.name}
         email={account.email}

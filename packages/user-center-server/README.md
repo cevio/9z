@@ -68,6 +68,8 @@ Web 会话使用 Secure Cookie。浏览器在 HTTPS 下接收这些 Cookie，本
 
 需要展示当前账号时，`getUserAccount(micro, cookie, options?)` 通过内部方法 `users.account` 读取邮箱、昵称和头像。用户中心通过授权中心核实浏览器会话，只读取该会话本人的账号信息。会话无效、账号不存在或账号已禁用时返回 `null`。
 
+内部 `users.accounts` 经授权中心验证会话并在数据库核验当前管理员。其他服务通过 [adminAccounts](../user-center-shared/README.md) 搜索匹配的账号 ID 或按当页 ID 批量读取邮箱。该方法不对浏览器开放。
+
 ## 后台用户列表
 
 User Center 在 Micro 就绪后向 Admin 发布一级「用户」链接，使用 `users` 图标，直接打开用户列表。访问 `/control/user-center/users/list` 时，Admin 鉴权后调用 User Center 的页面方法 `view.users.list`。用户中心通过[设置服务](../configs-server/README.md)发布并订阅 `user-center.users`。列表默认按注册时间倒序，每页 20 人。可在设置中修改默认人数或改为最早注册、昵称升序，下一次查询生效。列表复用 `@9z/admin-server/pagination`，`page` 从 1 开始，`limit` 可临时指定每页 1 至 100 人，省略时读取用户中心设置。名片显示头像、昵称、邮箱、角色、账号状态和注册时间，当前账号标记为「我」。名片和账号管理弹窗中的头像缺失或加载失败时，统一显示默认用户图标。

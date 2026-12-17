@@ -92,3 +92,22 @@ export async function getUserProfile(
   const reply = await micro.request(userCenter, userProfileMethod, encodeJson(userLookupSchema.parse(input)), options)
   return decode(profileResult, reply, 'INTERNAL', 'lookup response')
 }
+
+export const adminAccountQuery = z.union([
+  z.strictObject({ ids: z.array(z.uuid()).min(1).max(10) }),
+  z.strictObject({ keyword: z.string().trim().min(1).max(160), after: z.uuid().optional() }),
+])
+export const adminAccountPageSize = 500
+const adminResult = z.array(z.strictObject({ id: z.uuid(), email: z.string().optional() })).nullable()
+type AdminLookup = z.output<typeof adminAccountQuery> & { cookie: string }
+const accountRequest = z.union(adminAccountQuery.options.map(s => s.extend({ cookie: z.string().min(1) })))
+export function decodeAdminAccounts(data: Uint8Array) {
+  return decode(accountRequest, data, 'INVALID_ARGUMENT', 'account query')
+}
+export function encodeAdminAccounts(data: z.input<typeof adminResult>) {
+  return encodeJson(adminResult.parse(data))
+}
+export async function adminAccounts(micro: Pick<MicroClient, 'request'>, input: AdminLookup, options?: CallOptions) {
+  const bytes = await micro.request(userCenter, 'users.accounts', encodeJson(accountRequest.parse(input)), options)
+  return decode(adminResult, bytes, 'INTERNAL', 'administrative accounts')
+}

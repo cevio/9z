@@ -1,8 +1,10 @@
 {
   "name": "@9z/resume-server",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": "^22.13.0 || >=24.11.0"
   },
@@ -11,11 +13,13 @@
     "dist/app.d.ts",
     "dist/app.js",
     "dist/cli.js",
-    "dist/{controllers,entities,http,models,protocol,services,pdf}/**/*.js",
+    "dist/{controllers,entities,http,models,services,pdf}/**/*.js",
+    "dist/protocol/{contracts,document,public-document,routes,share-theme}.js",
     "dist/views/rsc-publication.js",
     "dist/rsc",
     "dist/rsc-publication.json",
-    "dist/pdf/fonts"
+    "dist/pdf/fonts/*.otf",
+    "dist/pdf/fonts/LICENSE"
   ],
   "bin": {
     "resume-server": "./dist/cli.js"

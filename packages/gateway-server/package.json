@@ -1,7 +1,6 @@
 {
   "name": "@9z/gateway-server",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": "^22.13.0 || >=24.11.0"
@@ -30,6 +29,7 @@
     "./testing": "./test/gateway.ts"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       ".": {
         "types": "./dist/app.d.ts",

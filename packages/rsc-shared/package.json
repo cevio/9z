@@ -1,10 +1,13 @@
 {
   "name": "@9z/rsc-shared",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
-    "dist"
+    "dist/*.js",
+    "dist/{artifacts,publication,resolver}.d.ts"
   ],
   "exports": {
     ".": {

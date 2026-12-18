@@ -1,8 +1,10 @@
 {
   "name": "@9z/blog-server",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": "^22.13.0 || >=24.11.0"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@9z/setup-shared",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "files": [
     "dist"
@@ -17,6 +17,7 @@
     "./testing": "./test/terminal.ts"
   },
   "publishConfig": {
+    "access": "public",
     "exports": {
       "./command": {
         "types": "./dist/command.d.ts",

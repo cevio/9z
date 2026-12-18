@@ -6,7 +6,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@ainess/app-start@4.0.0'
   - '@ainess/framework@4.0.0'
-  - '@ainess/http@4.0.0'
+  - '@ainess/http@4.0.1'
   - '@ainess/ioredis@4.0.0'
   - '@ainess/loader@4.0.0'
   - '@ainess/micro@4.0.0'

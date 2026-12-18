@@ -1,6 +1,6 @@
 {
   "name": "@9z/gateway-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "engines": {
     "node": "^22.13.0 || >=24.11.0"
@@ -55,7 +55,7 @@
     "@ainess/cli": "4.0.0",
     "@ainess/config-center-client": "4.0.0",
     "@ainess/framework": "4.0.0",
-    "@ainess/http": "4.0.0",
+    "@ainess/http": "4.0.1",
     "@ainess/micro": "4.0.0",
     "@ainess/registry-client": "4.0.0",
     "@ainess/rpc": "4.0.0",

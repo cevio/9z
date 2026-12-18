@@ -247,7 +247,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -290,7 +290,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -375,7 +375,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0
@@ -403,7 +403,7 @@ importers:
     devDependencies:
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -491,7 +491,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/typeorm':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(typeorm@1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1))
@@ -627,7 +627,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -657,7 +657,7 @@ importers:
         version: link:../setup-shared
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@inquirer/prompts':
         specifier: 8.7.0
         version: 8.7.0(@types/node@26.6.11)
@@ -751,7 +751,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -815,7 +815,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -893,8 +893,8 @@ importers:
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/http':
-        specifier: 4.0.0
-        version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+        specifier: 4.0.1
+        version: 4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
       '@ainess/micro':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
@@ -906,10 +906,10 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/rsc-host':
         specifier: 4.1.1
-        version: 4.1.1(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.1.1(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -955,7 +955,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -1003,7 +1003,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0
@@ -1113,7 +1113,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@deepseek-ai/cordis':
         specifier: 4.1.0
         version: 4.1.0
@@ -1235,7 +1235,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/typeorm':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(typeorm@1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1))
@@ -1296,7 +1296,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -1377,7 +1377,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/typeorm':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(typeorm@1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1))
@@ -1435,7 +1435,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -1507,7 +1507,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/typeorm':
         specifier: 4.0.0
         version: 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(typeorm@1.1.4(ioredis@6.1.1(supports-color@8.1.1))(pg@8.23.1)(supports-color@8.1.1))
@@ -1580,7 +1580,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -1622,7 +1622,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -1782,7 +1782,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc':
         specifier: 4.0.0
-        version: 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime':
         specifier: 4.0.0
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -1855,7 +1855,7 @@ importers:
         version: 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/rsc-build':
         specifier: 4.0.3
-        version: 4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+        version: 4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@tailwindcss/cli':
         specifier: 4.3.5
         version: 4.3.5
@@ -1924,8 +1924,8 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': 4.1.0
 
-  '@ainess/http@4.0.0':
-    resolution: {integrity: sha512-ufM7S5SpoRIPK3cf1bP0nNBDVKwNJXiqFejq0MZksjmvlh/wTDNrf3r+mwfXi/xcpUtYPqORNg7Pz+mUrLKfFA==}
+  '@ainess/http@4.0.1':
+    resolution: {integrity: sha512-pzZrRvRX5eOKFwU0fsB0zRWc5CzE45fOYMt93ntYaFv38e4pWKOoyDcxt+JTe1m2JXj9gQgR1o4WMjQuqKoGvQ==}
     peerDependencies:
       '@ainess/config-center-client': ^4.0.0
       '@deepseek-ai/cordis': 4.1.0
@@ -5682,7 +5682,7 @@ snapshots:
       '@ainess/runtime': 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/cordis': 4.1.0
 
-  '@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)':
+  '@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)':
     dependencies:
       '@ainess/loader': 4.0.0(@deepseek-ai/cordis@4.1.0)
       '@ainess/runtime': 4.0.0(@deepseek-ai/cordis@4.1.0)
@@ -5768,9 +5768,9 @@ snapshots:
     transitivePeerDependencies:
       - '@deepseek-ai/cordis'
 
-  '@ainess/rsc-build@4.0.3(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
+  '@ainess/rsc-build@4.0.3(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
     dependencies:
-      '@ainess/rsc': 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+      '@ainess/rsc': 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime': 4.0.0(@deepseek-ai/cordis@4.1.0)
       esbuild: 0.28.2
       oxc-parser: 0.161.0
@@ -5783,10 +5783,10 @@ snapshots:
       - react-dom
       - react-server-dom-webpack
 
-  '@ainess/rsc-host@4.1.1(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
+  '@ainess/rsc-host@4.1.1(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
     dependencies:
-      '@ainess/http': 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
-      '@ainess/rsc': 4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
+      '@ainess/http': 4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/rsc': 4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)
       '@ainess/runtime': 4.0.0(@deepseek-ai/cordis@4.1.0)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -5796,12 +5796,12 @@ snapshots:
       - '@ainess/rpc'
       - '@deepseek-ai/cordis'
 
-  '@ainess/rsc@4.0.0(@ainess/http@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
+  '@ainess/rsc@4.0.0(@ainess/http@4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/micro@4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0))(@ainess/rpc@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)(sharp@0.35.4(@types/node@26.6.11))))(react@19.3.1)':
     dependencies:
       '@ainess/runtime': 4.0.0(@deepseek-ai/cordis@4.1.0)
       parse5-html-rewriting-stream: 8.1.1
     optionalDependencies:
-      '@ainess/http': 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
+      '@ainess/http': 4.0.1(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
       '@ainess/micro': 4.0.0(@ainess/config-center-client@4.0.0(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis@4.1.0)
       '@ainess/rpc': 4.0.0(@deepseek-ai/cordis@4.1.0)
       react: 19.3.1

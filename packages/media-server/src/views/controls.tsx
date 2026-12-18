@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useState, useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useState, useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import { Alert, AlertDescription } from '@9z/ui-shared/alert'
@@ -26,6 +26,11 @@ import LockKeyhole from 'lucide-react/icons/lock-keyhole'
 import CircleAlert from 'lucide-react/icons/circle-alert'
 import Film from 'lucide-react/icons/film'
 import FileImage from 'lucide-react/icons/file-image'
+import FileType2 from 'lucide-react/icons/file-type-2'
+import Scan from 'lucide-react/icons/scan'
+import Clock3 from 'lucide-react/icons/clock-3'
+import HardDrive from 'lucide-react/icons/hard-drive'
+import CalendarDays from 'lucide-react/icons/calendar-days'
 import Download from 'lucide-react/icons/download'
 import Copy from 'lucide-react/icons/copy'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
@@ -49,29 +54,48 @@ const dateTime = new Intl.DateTimeFormat('sv-SE', {
 })
 export const date = (s: string) => dateTime.format(new Date(s))
 export const imageUrl = (id: string, type: string) => apiPath(video(type) ? 'items/poster' : 'items/image', id)
-function playbackRef(player: HTMLVideoElement | null) {
-  if (!player) return
-  return () => {
-    player.pause()
-    player.removeAttribute('src')
-    player.removeAttribute('poster')
-    player.load()
-  }
+export type VideoMetadata = { id: string; duration: number }
+
+function usePlaybackRef(id: string, onMetadata?: (value: VideoMetadata) => void) {
+  return useCallback(
+    (player: HTMLVideoElement | null) => {
+      if (!player) return
+      const report = () => {
+        if (Number.isFinite(player.duration)) onMetadata?.({ id, duration: player.duration })
+      }
+      if (onMetadata) {
+        // The server-rendered player may already have metadata before hydration.
+        report()
+        player.addEventListener('durationchange', report)
+      }
+      return () => {
+        player.removeEventListener('durationchange', report)
+        player.pause()
+        player.removeAttribute('src')
+        player.removeAttribute('poster')
+        player.load()
+      }
+    },
+    [id, onMetadata],
+  )
 }
 export function FilePreview({
   file,
   className,
   showPoster = true,
+  onMetadata,
   recheck,
   children,
 }: {
   file: MediaFile
   className: string
   showPoster?: boolean
+  onMetadata?: (value: VideoMetadata) => void
   recheck?: () => void
   children?: ReactNode
 }) {
   const [broken, fail] = useState(false)
+  const playbackRef = usePlaybackRef(file.id, onMetadata)
   const isVideo = video(file.mediaType)
   function failed() {
     fail(true)
@@ -164,11 +188,17 @@ export function Cover({
     />
   )
 }
-export function DownloadFile({ file }: { file: MediaFile }) {
+export function DownloadFile({ file, compact = false }: { file: MediaFile; compact?: boolean }) {
   return (
-    <ButtonLink variant="outline" href={apiPath('items/download', file.id)} download={file.filename}>
+    <ButtonLink
+      variant="outline"
+      href={apiPath('items/download', file.id)}
+      download={file.filename}
+      title="下载原件"
+      className={compact ? 'max-sm:w-9 max-sm:has-[>svg]:px-0 max-[375px]:w-8' : undefined}
+    >
       <Download data-icon="inline-start" />
-      下载原件
+      <span className={compact ? 'max-sm:sr-only' : undefined}>下载原件</span>
     </ButtonLink>
   )
 }
@@ -293,6 +323,26 @@ export function FilterSelect({
   )
 }
 
+export function useDialogFocus() {
+  const trigger = useRef<HTMLButtonElement>(null)
+  return {
+    trigger,
+    onDialogClose(event: Event) {
+      event.preventDefault()
+      trigger.current?.focus()
+    },
+  }
+}
+
+export function useMenuFocus(dialogOpen: boolean) {
+  return {
+    ...useDialogFocus(),
+    onMenuClose(event: Event) {
+      if (dialogOpen) event.preventDefault()
+    },
+  }
+}
+
 export function Modal({
   title,
   close,
@@ -300,6 +350,7 @@ export function Modal({
   wide = false,
   description,
   theme = 'site',
+  onCloseAutoFocus,
 }: {
   title: string
   close: () => void
@@ -307,12 +358,14 @@ export function Modal({
   wide?: boolean
   description?: string
   theme?: Theme
+  onCloseAutoFocus?: ComponentProps<typeof DialogContent>['onCloseAutoFocus']
 }) {
   return (
     <Dialog open onOpenChange={v => !v && close()}>
       <DialogContent
         data-ui-theme={theme}
         data-wide={wide}
+        onCloseAutoFocus={onCloseAutoFocus}
         className="max-h-[92dvh] grid-cols-1 overflow-y-auto sm:max-w-xl sm:data-[wide=true]:max-w-3xl"
         {...(!description && { 'aria-describedby': undefined })}
       >
@@ -333,7 +386,13 @@ export type Decision = {
   cancel?: () => void
   danger?: boolean
 }
-export function Confirm({ decision, close, theme = 'site' }: { decision: Decision; close: () => void; theme?: Theme }) {
+type ConfirmProps = {
+  decision: Decision
+  close: () => void
+  theme?: Theme
+  onCloseAutoFocus?: ComponentProps<typeof AlertDialogContent>['onCloseAutoFocus']
+}
+export function Confirm({ decision, close, theme = 'site', onCloseAutoFocus }: ConfirmProps) {
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   async function run() {
@@ -357,7 +416,11 @@ export function Confirm({ decision, close, theme = 'site' }: { decision: Decisio
         }
       }}
     >
-      <AlertDialogContent data-ui-theme={theme} className="max-h-[92dvh] grid-cols-1 overflow-y-auto">
+      <AlertDialogContent
+        data-ui-theme={theme}
+        className="max-h-[92dvh] grid-cols-1 overflow-y-auto"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{decision.title}</AlertDialogTitle>
           <AlertDialogDescription className="break-all">{decision.text}</AlertDialogDescription>
@@ -398,18 +461,36 @@ export function MediaErrorAlert({ error, retry }: { error: string; retry?: () =>
   )
 }
 
-export function Specs({ file }: { file: MediaFile }) {
-  const rows = [
-    ['文件格式', file.mediaType.split('/')[1].toUpperCase()],
-    ...(file.width ? [['图片尺寸', `${file.width} × ${file.height}`]] : []),
-    ['文件大小', bytes(file.size)],
-    ['上传时间', date(file.createdAt)],
+function playbackTime(seconds: number) {
+  const total = Math.floor(seconds)
+  const clock = [Math.floor(total / 60) % 60, total % 60]
+  if (total >= 3600) clock.unshift(Math.floor(total / 3600))
+  return clock.map(n => String(n).padStart(2, '0')).join(':')
+}
+
+export function Specs({ file, panel = false, duration }: { file: MediaFile; panel?: boolean; duration?: number }) {
+  const rows: [string, string, typeof FileType2][] = [
+    ['文件格式', file.mediaType.split('/')[1].toUpperCase(), FileType2],
   ]
+  if (file.width) rows.push(['图片尺寸', `${file.width} × ${file.height}`, Scan])
+  if (panel && video(file.mediaType))
+    rows.push(['视频时长', duration === undefined ? '—' : playbackTime(duration), Clock3])
+  rows.push(['文件大小', bytes(file.size), HardDrive], ['上传时间', date(file.createdAt), CalendarDays])
   return (
-    <dl className="grid gap-3">
-      {rows.map(([key, text]) => (
-        <div key={key} className="flex flex-wrap justify-between gap-2 text-sm">
-          <dt className="text-muted-foreground">{key}</dt>
+    <dl className={panel ? 'grid grid-cols-2 gap-y-5 md:grid-cols-[1fr_1.2fr_1fr_1.4fr]' : 'grid gap-3'}>
+      {rows.map(([key, text, Icon]) => (
+        <div
+          key={key}
+          className={
+            panel
+              ? 'grid min-w-0 content-start gap-1.5 pr-1.5 text-sm even:border-l even:pl-4 sm:text-[15px] md:not-first:border-l md:not-first:pl-7'
+              : 'flex flex-wrap justify-between gap-2 text-sm'
+          }
+        >
+          <dt className={panel ? 'flex items-center gap-1.5 text-xs text-muted-foreground' : 'text-muted-foreground'}>
+            {panel && <Icon className="size-3.5" strokeWidth={1.75} />}
+            {key}
+          </dt>
           <dd className="font-medium tabular-nums">{text}</dd>
         </div>
       ))}

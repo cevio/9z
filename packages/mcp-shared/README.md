@@ -12,7 +12,7 @@
 | `./protocol` | OAuth 命令与响应、Provider 描述及双向 RPC。`oauthClient(micro, service)` 和 `callProvider` 传递调用信号 |
 | `./http` | `createEndpoint(origin, micro, send, verify, resolve)` 支持注入 OAuth、验权与路由回调。Gateway 使用 `createMicroEndpoint(origin, micro, discovery)` 统一装配，返回路径匹配、Fetch、Node 适配器和 `close()` |
 | `./paths` | HTTP 端点路径 `mcpPaths` 和受保护资源地址 `mcpResource(origin)`，可供授权表单使用 |
-| `./config` | `mcpSettings(namespace)` 从应用指定的配置空间读取 `mcp.origin`。配置值需包含协议和主机，开发回环可使用 HTTP |
+| `./config` | `mcpSettings(namespace)` 从应用指定的配置空间读取 `mcp.origin`。Gateway 配置命令和订阅共用 `mcpOrigin` 校验。配置值需包含协议和主机，开发回环可使用 HTTP |
 
 Controller 使用 `kind`、`name`、`scope`、`description`、Zod 对象 `input` 和 `handle(input, { ctx, caller, signal })`。资源还需 `uri`。权限标识和所属服务的解析复用 `@9z/user-center-shared/scopes`，由服务自行提供目录。默认导出不合法、名称或 URI 冲突、跨服务权限声明会阻止装配。Loader 随服务生命周期释放，HTTP 宿主停机时等待 `close()`。列举能力时，未提供 `mcp.provider` 的服务没有可列举项。传输失败和调用错误向上报告。写请求失败不自动重放。
 

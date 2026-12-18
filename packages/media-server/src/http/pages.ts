@@ -1,7 +1,7 @@
 import { adminPagePath, listAdminNavigation } from '@9z/admin-shared'
 import { AuthorizationScene, authStartLocation } from '@9z/auth-center-shared/scene'
 import { definePageController, type PageErrorRenderer, type PageControllerResponse } from '@9z/gateway-shared'
-import { homeMemberAccount, optionalFrontNavigation } from '@9z/home-shared'
+import { homeLinks, homeMemberAccount, optionalFrontNavigation } from '@9z/home-shared'
 import { readSidebarOpen } from '@9z/ui-shared/sidebar-cookie'
 import { getUserAccount, isSuperAdmin } from '@9z/user-center-shared/users'
 import type { Context } from '@deepseek-ai/cordis'
@@ -43,7 +43,10 @@ export function page(name: Section | Menu) {
     if (!session) return login
     const { caller, cookie } = session
     const siteName = ctx.siteBrand.current.name
-    const account = await getUserAccount(ctx.micro, cookie, { signal })
+    const [account, frontNavigation] = await Promise.all([
+      getUserAccount(ctx.micro, cookie, { signal }),
+      optionalFrontNavigation(ctx.micro, { signal }),
+    ])
     if (!account) return login
     const model = ctx.models.mediaLibrary
     try {
@@ -56,12 +59,10 @@ export function page(name: Section | Menu) {
             ?.entries.some(e => 'children' in e && e.children.some(c => c.path === path))
         )
           return { status: 404 }
-        const [frontNavigation, content] = await Promise.all([
-          optionalFrontNavigation(ctx.micro, { signal }),
+        const content =
           name === 'access'
-            ? accessPage(ctx, session, {}).then(initial => ({ menu: name, initial }) as const)
-            : uploadsPage(ctx, session, {}).then(initial => ({ menu: name, initial }) as const),
-        ])
+            ? ({ menu: name, initial: await accessPage(ctx, session, {}) } as const)
+            : ({ menu: name, initial: await uploadsPage(ctx, session, {}) } as const)
         const shell = {
           navigation,
           frontNavigation,
@@ -75,25 +76,23 @@ export function page(name: Section | Menu) {
       }
       const call = { caller, signal }
       await model.access({}, call)
-      const id = name === 'watch' || Object.keys(data.rawQuery).length ? queryId(data).id : undefined
-      if (id && !['photos', 'watch', 'tags'].includes(name)) throw new MediaError(400, '无效页面参数')
-      const isFile = id && (name === 'watch' || name === 'photos')
-      const kind = sectionKind(name)
+      const tagId = Object.keys(data.rawQuery).length ? queryId(data).id : undefined
+      if (tagId && name !== 'tags') throw new MediaError(400, '无效页面参数')
+      const directory = name === 'tags' && !tagId
       const [list, tags, uploads] = await Promise.all([
-        isFile
-          ? model.read({ id }, call).then(file => ({ items: [file], nextCursor: null }))
-          : name === 'upload' || (name === 'tags' && !id)
-            ? { items: [], nextCursor: null }
-            : model.list({ kind, tagId: id }, call),
-        name === 'upload' ? [] : name === 'tags' && !id ? model.directory({}, call) : model.tags({}, call),
+        name === 'upload' || directory
+          ? { items: [], nextCursor: null }
+          : model.list({ kind: sectionKind(name), tagId }, call),
+        name === 'upload' ? [] : directory ? model.directory({}, call) : model.tags({}, call),
         name === 'upload' ? model.uploads({}, call) : [],
       ])
       return render(ctx, signal, {
         section: name,
-        id,
+        tagId,
         access: caller,
         adminHref: isSuperAdmin(caller.level) ? adminPagePath(media, managementPath('uploads')) : undefined,
         account: homeMemberAccount(account),
+        links: homeLinks(frontNavigation),
         siteName,
         list,
         tags,
@@ -106,6 +105,7 @@ export function page(name: Section | Menu) {
         siteName,
         admin: backend(name),
         account: homeMemberAccount(account),
+        links: homeLinks(frontNavigation),
       })
     }
   })
@@ -116,4 +116,5 @@ export const pageError: PageErrorRenderer =
     render(ctx, signal, {
       error: cause ? failure(ctx, cause, signal).status : status,
       siteName: ctx.siteBrand.current.name,
+      links: [],
     })

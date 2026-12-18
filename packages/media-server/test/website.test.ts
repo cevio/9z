@@ -97,16 +97,7 @@ test('private media and super admin access through Gateway', {
   }
   const grant = (userId: string, enabled = true, status = 200) =>
     post('manage/save', { userId, enabled }, superuser, status)
-  for (const path of [
-    'library',
-    'photos',
-    'videos',
-    'upload',
-    'tags',
-    `watch?id=${a}`,
-    `photos?id=${a}`,
-    `tags?id=${a}`,
-  ]) {
+  for (const path of ['library', 'photos', 'videos', 'upload', 'tags', `tags?id=${a}`]) {
     const target = `/media/${path}`
     const anonymous = await get(target)
     assert.equal(anonymous.status, 302)
@@ -263,8 +254,22 @@ test('private media and super admin access through Gateway', {
   })
   const shared = await get(share(shareId))
   assert.equal(shared.status, 200)
+  assert.equal(shared.headers.get('content-type'), 'image/png')
   assert.deepEqual(Buffer.from(await shared.arrayBuffer()), image)
   assert.ok(!shared.headers.get('content-disposition')?.includes(encodeURIComponent('图')))
+  await t.test('a public stream grants no file page, metadata, tag or library access', async () => {
+    for (const id of [first, shareId]) {
+      await post('items/read', { id }, '', 401)
+      await post('items/read', { id }, bob, 404)
+      assert.equal((await get(`/media/watch?id=${id}`)).status, 404)
+      assert.equal((await get(`/media/watch?id=${id}`, alice)).status, 404)
+      assert.equal((await get(`/media/photos?id=${id}`, alice)).status, 400)
+      assert.equal((await get(`/media/photos?id=${id}`, bob)).status, 400)
+    }
+    await post('tags', {}, '', 401)
+    await post('list', { visibility: 'public' }, '', 401)
+    assert.equal((await post('list', { visibility: 'public' }, bob)).items.length, 0)
+  })
   await visibility(false)
   assert.equal((await get(share(shareId))).status, 404)
   const reopened = await visibility(true)
@@ -304,7 +309,6 @@ test('private media and super admin access through Gateway', {
   await post('items/tags', { id: first, names: ['  '] }, alice, 400)
   await post('items/tags', { id: first, names: ['猫', 'A'] }, alice)
   assert.equal((await post('tags', {}, alice))[0].imageCount, 1)
-  assert.equal((await get(`/media/photos?id=${first}`, bob)).status, 404)
   assert.equal((await get(`/media/tags?id=${tags[0].id}`, bob)).status, 404)
   assert.equal((await get(`/-/media/items/poster?id=${first}`, alice)).status, 404)
   await post('items/delete', { id: first }, superuser, 404)
@@ -597,6 +601,24 @@ test('private media and super admin access through Gateway', {
       }
     },
   )
+  await t.test('the video panel reads duration from the current player and clears it on switching files', async () => {
+    const viewer = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    viewer.setDefaultTimeout(5000)
+    try {
+      await viewer.context().setExtraHTTPHeaders({ cookie: alice })
+      await viewer.goto(`${origin}/media/library`, { waitUntil: 'networkidle' })
+      assert.equal(await viewer.locator('a[href*="/media/watch"]').count(), 0)
+      await viewer.getByRole('button', { name: 'test.mp4', exact: true }).click()
+      const specs = viewer.getByRole('region', { name: '文件信息' })
+      await specs.getByText('视频时长').waitFor()
+      await specs.getByText('00:01', { exact: true }).waitFor()
+      await viewer.getByRole('button', { name: '图.png', exact: true }).click()
+      await specs.getByText('4 × 3', { exact: true }).waitFor()
+      assert.equal(await specs.getByText('视频时长').count(), 0)
+    } finally {
+      await viewer.close()
+    }
+  })
   await post('items/delete', { id: movie }, alice)
   assert.deepEqual((await getHomePreview(micro, videos)).items, [])
   assert.equal((await get(link)).status, 404)
@@ -679,6 +701,55 @@ test('private media and super admin access through Gateway', {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path)
   }
   const click = async (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const toolbar = page.getByRole('navigation', { name: '个人媒体' })
+  const site = page.getByRole('navigation', { name: '站点导航' })
+  await t.test('the shared site header and compact media toolbar stay separate on desktop and mobile', async () => {
+    await visit('/media/library', alice)
+    assert.equal(await site.count(), 1)
+    assert.equal(await site.getByRole('link', { name: '后台' }).getAttribute('href'), '/control/overview')
+    assert.equal(await site.locator('[aria-current=page]').getAttribute('href'), '/media/library')
+    assert.equal(await page.locator('main#main').count(), 1)
+    assert.deepEqual(
+      await toolbar.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))),
+      ['/media/library', '/media/photos', '/media/videos', '/media/tags'],
+    )
+    const active = toolbar.locator('[aria-current=page]')
+    assert.match((await active.textContent()) ?? '', /媒体库\d+/u)
+    const upload = page.getByRole('link', { name: '上传', exact: true })
+    const filter = page.getByRole('radiogroup', { name: '文件可见性' })
+    const center = (item: Locator) =>
+      item.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.y + rect.height / 2
+      })
+    assert.ok(Math.abs((await center(upload)) - (await center(filter))) < 2)
+    assert.ok(Math.abs((await center(upload)) - (await center(toolbar))) < 2)
+    await toolbar.getByRole('link', { name: '图片' }).click()
+    await page.waitForURL('**/media/photos')
+    await page.getByRole('heading', { name: '我的图片' }).waitFor()
+    assert.equal(await active.getAttribute('href'), '/media/photos')
+    assert.equal(await site.locator('[aria-current=page]').getAttribute('href'), '/media/library')
+    for (const width of [320, 390, 768, 940]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert.ok(Math.abs((await center(upload)) - (await center(toolbar))) < 2)
+      assert.ok((await center(filter)) > (await center(upload)))
+      assert.ok(Math.abs((await center(filter)) - (await center(page.getByRole('combobox')))) < 2)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await click('导航菜单')
+    assert.equal(await page.getByRole('menuitem', { name: '媒体' }).getAttribute('aria-current'), 'page')
+    await page.keyboard.press('Escape')
+    await click('账户菜单')
+    assert.equal(await page.getByRole('menuitem', { name: '全部上传' }).count(), 0)
+    await page.keyboard.press('Escape')
+    await visit('/media/library', superuser)
+    await click('账户菜单')
+    const uploads = page.getByRole('menuitem', { name: '全部上传' })
+    assert.equal(await uploads.getAttribute('href'), '/control/media/manage/uploads')
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 1280, height: 720 })
+  })
   // A failed preview must recheck the account and both the stage and thumbnail must recover.
   let accessChecks = 0
   page.on('request', r => {
@@ -716,10 +787,29 @@ test('private media and super admin access through Gateway', {
       'lazy',
     )
   })
-  await click('详情')
-  await page.getByRole('dialog').waitFor()
-  assert.equal(await page.getByRole('dialog').getAttribute('data-ui-theme'), 'site')
-  await page.keyboard.press('Escape')
+  const panel = page.getByRole('region', { name: '文件信息' })
+  const scope = page.getByRole('button', { name: /^可见性/u })
+  const menuItem = (name: string) => page.getByRole('menuitem', { name, exact: true })
+  await t.test('file controls and collapsible metadata stay inline while the photo loads', async () => {
+    assert.equal(await page.getByRole('link', { name: '独立详情' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: '详情', exact: true }).count(), 0)
+    assert.deepEqual(await panel.locator('dt').allTextContents(), ['文件格式', '图片尺寸', '文件大小', '上传时间'])
+    assert.ok(await panel.getByText('4 × 3').isVisible())
+    const toggle = panel.getByRole('button', { name: '展开或收起资料' })
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    await toggle.click()
+    await panel.locator('dl').waitFor({ state: 'hidden' })
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+    assert.equal(await panel.getByRole('link', { name: '下载原件' }).getAttribute('href'), file)
+    await toggle.press('Enter')
+    await panel.locator('dl').waitFor()
+    await click('更多操作')
+    assert.equal(await menuItem('获取外链').count(), 0)
+    await menuItem('删除文件').click()
+    assert.ok(await page.getByRole('alertdialog').isVisible())
+    await click('取消')
+    await panel.locator('button[aria-label="更多操作"]:focus').waitFor()
+  })
   const before = accessChecks
   release()
   await page.getByRole('button', { name: '重试', exact: true }).first().waitFor()
@@ -734,7 +824,9 @@ test('private media and super admin access through Gateway', {
   assert.equal(await tile.getAttribute('data-slot'), 'toggle')
   assert.equal(await tile.getAttribute('aria-pressed'), 'true')
   await page.getByText('图.png', { exact: true }).first().waitFor()
-  await click('设为公开')
+  await scope.click()
+  assert.equal(await menuItem('获取外链').count(), 0)
+  await menuItem('设为公开').click()
   assert.equal(await page.getByRole('alertdialog').getAttribute('data-ui-theme'), 'site')
   assert.match((await page.getByRole('alertdialog').textContent()) ?? '', /超级管理员.*推荐.*首页/u)
   assert.equal(await page.getByRole('switch', { name: /推荐/u }).count(), 0)
@@ -758,9 +850,15 @@ test('private media and super admin access through Gateway', {
       .evaluate((el: HTMLTextAreaElement) => el.selectionStart === 0 && el.selectionEnd === el.value.length),
   )
   await page.keyboard.press('Escape')
-  await click('改为私密')
+  await scope.click()
+  await menuItem('获取外链').click()
+  await page.getByLabel('文件地址').waitFor()
+  await page.keyboard.press('Escape')
+  await scope.click()
+  await menuItem('改为私密').click()
   await click('确认改为私密')
-  await click('编辑标签')
+  await click('更多操作')
+  await menuItem('编辑标签').click()
   const tagInput = page.getByLabel('输入标签')
   await tagInput.fill(Array.from({ length: 21 }, (_, index) => index).join(','))
   await click('保存')
@@ -774,6 +872,15 @@ test('private media and super admin access through Gateway', {
   await tagInput.fill('浏览器测试')
   await click('保存')
   await page.getByText('# 浏览器测试', { exact: true }).first().waitFor()
+  await t.test('closing the tag editor returns focus to its actual opener', async () => {
+    await panel.locator('button[aria-label="更多操作"]:focus').waitFor()
+    const add = panel.getByRole('button', { name: '编辑标签' })
+    await add.press('Enter')
+    await tagInput.waitFor()
+    await page.keyboard.press('Escape')
+    await tagInput.waitFor({ state: 'hidden' })
+    await add.and(page.locator(':focus')).waitFor()
+  })
   const photo = page.getByRole('img', { name: '图.png' })
   const bounds = await photo.boundingBox()
   assert.ok(bounds)
@@ -782,7 +889,11 @@ test('private media and super admin access through Gateway', {
   assert.ok(await zoom.getByRole('button', { name: '缩小' }).isDisabled())
   await click('放大')
   await click('关闭预览')
+  await t.test('closing the photo preview restores focus to the current photo', async () => {
+    await page.getByRole('button', { name: '放大预览 图.png' }).and(page.locator(':focus')).waitFor()
+  })
   await visit('/media/tags', alice)
+  assert.equal(await toolbar.locator('[aria-current=page]').getAttribute('href'), '/media/tags')
   const album = page.getByRole('link', { name: /浏览器测试/u })
   await album.locator('img').waitFor()
   assert.equal(await album.locator('img').getAttribute('src'), `/-/media/items/image?id=${first}`)
@@ -803,6 +914,9 @@ test('private media and super admin access through Gateway', {
     )
   })
   await visit('/media/upload', alice)
+  assert.equal(await toolbar.getByRole('link').count(), 4)
+  assert.equal(await toolbar.locator('[aria-current=page]').count(), 0)
+  assert.equal(await page.getByRole('link', { name: '上传', exact: true }).count(), 0)
   await page.locator('[data-slot="empty"]').getByText('还没有上传任务').waitFor()
   const picker = page.getByLabel('选择上传文件')
   assert.equal(await picker.getAttribute('data-slot'), 'input')
@@ -891,7 +1005,8 @@ test('private media and super admin access through Gateway', {
   })
   await page.getByText('实际上传.png', { exact: true }).first().waitFor({ timeout: 15000 })
   await page.waitForURL(`${origin}/media/library`, { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: '设为公开', exact: true }).waitFor()
+  await scope.waitFor()
+  assert.match((await scope.textContent()) ?? '', /私密/u)
   assert.equal(firstAttempt, false)
   await click('编辑标签')
   const editor = page.getByRole('dialog')
@@ -980,8 +1095,10 @@ test('private media and super admin access through Gateway', {
     await page.getByRole('heading', { name: '我的媒体' }).waitFor()
     await page.waitForLoadState('networkidle')
   })
-  await click('账号')
-  assert.equal(await page.getByRole('menu').getAttribute('data-ui-theme'), 'site')
+  await click('账户菜单')
+  const profile = page.getByRole('menuitem', { name: '修改个人信息' })
+  assert.equal(await profile.getAttribute('href'), '/user-center/profile')
+  assert.equal(await page.getByRole('menu').getAttribute('data-ui-theme'), 'control')
   await page.keyboard.press('Escape')
   const all = visibilityGroup.getByRole('radio', { name: '全部' })
   await all.focus()
@@ -999,6 +1116,33 @@ test('private media and super admin access through Gateway', {
     await page.getByRole('button', { name: '实际上传.png', exact: true }).getAttribute('aria-pressed'),
     'false',
   )
+  await t.test('load more retries a failed next page without dropping the first page', async () => {
+    const { items } = await post('list', {}, alice)
+    const list = '**/-/media/list'
+    let attempts = 0
+    await page.route(list, route => {
+      if (!route.request().postDataJSON().cursor)
+        return route.fulfill({ json: { data: { items: items.slice(0, 1), nextCursor: 'next' } } })
+      attempts++
+      if (attempts === 1) return route.fulfill({ status: 503, json: { error: '分页请求失败' } })
+      return route.fulfill({ json: { data: { items: items.slice(1), nextCursor: null } } })
+    })
+    try {
+      await all.click()
+      await page.getByText('分页请求失败').waitFor()
+      assert.equal(attempts, 1)
+      await click('加载更多')
+      await tile.waitFor()
+      assert.equal(attempts, 2)
+      assert.equal(
+        await page.getByRole('button', { name: '实际上传.png', exact: true }).getAttribute('aria-pressed'),
+        'true',
+      )
+      assert.equal(await page.getByText('分页请求失败').count(), 0)
+    } finally {
+      await page.unroute(list)
+    }
+  })
   await visibilityGroup.getByRole('radio', { name: '公开' }).click()
   await page.locator('[data-slot="empty"]').getByText('没有符合筛选条件的文件').waitFor()
   await click('显示全部')
@@ -1063,6 +1207,9 @@ test('private media and super admin access through Gateway', {
   const denied = await page.goto(`${origin}/media/library`)
   assert.equal(denied?.status(), 403)
   await page.getByRole('heading', { name: '你没有媒体访问权限' }).waitFor()
+  assert.ok(await site.isVisible())
+  assert.equal(await toolbar.count(), 0)
+  assert.ok(await page.getByRole('button', { name: '账户菜单' }).isVisible())
   assert.ok(await page.locator('main [data-slot="empty"] [data-slot="avatar"]').isVisible())
   assert.equal(await page.locator('img,video,[download]').count(), 0)
   const operator = await browser.newPage()
@@ -1161,7 +1308,7 @@ test('private media and super admin access through Gateway', {
     await picker.setInputFiles({ name: '管理员上传.png', mimeType: 'image/png', buffer: image })
     await page.waitForURL(`${origin}/media/library`, { waitUntil: 'networkidle' })
     await page.getByRole('img', { name: '管理员上传.png' }).waitFor()
-    await click('账号')
+    await click('账户菜单')
     await page.getByRole('menu').waitFor()
     assert.equal(await page.getByRole('menuitem', { name: '全部上传' }).count(), 0)
     await page.keyboard.press('Escape')
@@ -1230,7 +1377,7 @@ test('private media and super admin access through Gateway', {
     const missing = page.waitForResponse('**/-/media/uploads/read')
     read.resolve()
     await (await missing).finished()
-    await click('账号')
+    await click('账户菜单')
     await page.keyboard.press('Escape')
     release()
     await page.waitForFunction(
@@ -1273,19 +1420,23 @@ test('private media and super admin access through Gateway', {
   assert.deepEqual(await post('tags', {}, alice), [])
   assert.equal((await get(`/-/media/items/download?id=${second}`, bob)).status, 200)
   await t.test('a mobile gallery waits to load distant photos until their tiles scroll into view', async () => {
+    const longName = `${'山谷的第一束光'.repeat(8)}.png`
     for (let i = 1; i < 10; i++) {
       await upload(
         await sharp(image)
           .resize(10 + i, 4)
           .png()
           .toBuffer(),
-        `photo-${i}.png`,
+        i === 9 ? longName : `photo-${i}.png`,
         'image/png',
         bob,
       )
     }
     await page.setViewportSize({ width: 390, height: 844 })
     await visit('/media/library', bob)
+    const filename = await panel.getByRole('heading', { name: longName }).boundingBox()
+    const menu = await panel.getByRole('button', { name: '更多操作' }).boundingBox()
+    assert.ok(filename && menu && menu.y >= filename.y + filename.height)
     const path = `/-/media/items/image?id=${second}`
     const requests = await page.evaluate(() =>
       performance
@@ -1309,15 +1460,16 @@ test('private media and super admin access through Gateway', {
     await visit('/media/library', bob)
     const confirm = page.getByRole('alertdialog')
     const logout = async () => {
-      await click('账号')
+      await click('账户菜单')
       await page.getByRole('menuitem', { name: '退出登录' }).click()
     }
     await logout()
     await confirm.getByRole('button', { name: '取消' }).click()
+    await page.locator('[aria-label="账户菜单"]:focus').waitFor()
     assert.equal((await post('access', {}, bob)).userId, b)
     await logout()
     const end = page.waitForRequest('**/-/auth-center/logout?scene=web')
-    await confirm.getByRole('button', { name: '退出登录' }).click()
+    await confirm.getByRole('button', { name: '确认退出' }).click()
     assert.equal((await end).method(), 'DELETE')
     await page.waitForURL(`${origin}/`)
     await post('access', {}, bob, 401)

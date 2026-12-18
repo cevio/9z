@@ -1,6 +1,6 @@
 # 简历服务
 
-`@9z/resume-server` 以 `resume` 注册 Ainess Micro 服务。页面、权限、文档校验、快照、链接授权与 PDF 都由本包负责。[迁移手册](../../docs/resume-migration.md)列出完整请求、返回、错误码、旧表定义和搬运步骤。[HTML 设计稿](../../docs/resume-design.html)供页面对照。
+`@9z/resume-server` 以 `resume` 注册 Ainess Micro 服务。页面、权限、文档校验、快照、链接授权与 PDF 都由本包负责。[迁移手册](../../docs/resume-migration.md)列出完整请求、返回、错误码、旧表定义和搬运步骤。
 
 ## 公开入口
 

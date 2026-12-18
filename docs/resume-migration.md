@@ -24,7 +24,7 @@
 
 **新站实现。** [简历服务](../packages/resume-server/README.md)以 `resume` 发布页面和公开 HOM。[Gateway](../packages/gateway-server/README.md) 负责 HTTP 和传输适配。业务校验、用户权限、存储、页面和 PDF 渲染由简历服务负责。部署配置及接口见第 5 节。
 
-- 页面以 [HTML 设计稿](resume-design.html)为准。编辑、预览、分享管理和六个主题共用一份文档契约。通过 `@9z/ui-shared` 使用 Radix UI 与 New York 风格组件。设计稿的场景切换栏、样例用户和演示记录仅用于对照。
+- 编辑、预览、分享管理和六个主题共用一份文档契约。通过 `@9z/ui-shared` 使用 Radix UI 与 New York 风格组件。
 - 普通用户管理自己的草稿和分享。超级管理员从后台查看全部用户的草稿和历史分享，可确认删除整份简历。头像和 Markdown 图片沿用 URL。未接入图片上传、MCP、事件中心或 Sitemap。
 - 简历数据直接读写 PostgreSQL。简历服务不接入 Redis 缓存，不存储 PDF。站点已有的会话和导航仍由各自服务管理。
 - 第 7、8 节是生产搬运和回滚手册。部署简历服务不会搬运旧数据。实施前必须核对账号 UUID、备份和停写窗口。

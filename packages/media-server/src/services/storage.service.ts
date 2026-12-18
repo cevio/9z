@@ -1,9 +1,9 @@
 import { mkdir, realpath, readFile, writeFile } from 'node:fs/promises'
-import { join, isAbsolute } from 'node:path'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { readConfigValue, subscribeConfig } from '@ainess/config-center-client'
 import { defineService, type InferService } from '@ainess/framework'
-import { z } from 'zod'
+import { storageRootSchema } from './storage-config.js'
 import { media } from '../protocol/routes.js'
 import { probe } from './files.js'
 import { Volume } from '../entities/media.js'
@@ -14,11 +14,7 @@ const storage = defineService(
   subscribeConfig({
     subscriptions: [{ namespace: media, paths: [path] }],
     inject: ['typeorm'],
-    parse: snapshot =>
-      z
-        .string()
-        .refine(isAbsolute)
-        .parse(readConfigValue(snapshot, media, path)),
+    parse: snapshot => storageRootSchema.parse(readConfigValue(snapshot, media, path)),
     async setup(ctx, { config }) {
       const runner = ctx.typeorm.createQueryRunner()
       const schema = ctx.typeorm.getMetadata(Volume).tablePath

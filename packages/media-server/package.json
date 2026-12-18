@@ -7,6 +7,7 @@
     "node": "^22.13.0 || >=24.11.0"
   },
   "files": [
+    "dist/setup/*.js",
     "dist/ainess.config.js",
     "dist/app.d.ts",
     "dist/app.js",
@@ -16,6 +17,9 @@
     "dist/rsc",
     "dist/rsc-publication.json"
   ],
+  "9z": {
+    "setup": true
+  },
   "bin": {
     "media-server": "./dist/cli.js"
   },
@@ -33,6 +37,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/setup-shared": "workspace:*",
     "@9z/admin-shared": "workspace:*",
     "@9z/auth-center-shared": "workspace:*",
     "@9z/configs-shared": "workspace:*",

@@ -11,7 +11,9 @@ export default function LibraryPage({ input }: { input: FrontInput }) {
       <Styles />
       <MediaSession
         key={
-          'error' in input ? input.error : [input.access.userId, input.access.level, input.section, input.id].join('-')
+          'error' in input
+            ? input.error
+            : [input.access.userId, input.access.level, input.section, input.tagId].join('-')
         }
         access={access}
       >

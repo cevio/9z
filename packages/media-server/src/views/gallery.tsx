@@ -6,6 +6,7 @@ import { AspectRatio } from '@9z/ui-shared/aspect-ratio'
 import { Badge } from '@9z/ui-shared/badge'
 import { ButtonLink } from '@9z/ui-shared/button-link'
 import { ButtonGroup, ButtonGroupText } from '@9z/ui-shared/button-group'
+import { Dialog } from '@9z/ui-shared/dialog'
 import { Empty, EmptyHeader, EmptyTitle, EmptyContent, EmptyDescription, EmptyMedia } from '@9z/ui-shared/empty'
 import { Item, ItemContent, ItemTitle, ItemDescription, ItemGroup } from '@9z/ui-shared/item'
 import { Toggle } from '@9z/ui-shared/toggle'
@@ -14,8 +15,6 @@ import { Spinner } from '@9z/ui-shared/spinner'
 import ChevronLeft from 'lucide-react/icons/chevron-left'
 import ChevronRight from 'lucide-react/icons/chevron-right'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
-import ArrowUpRight from 'lucide-react/icons/arrow-up-right'
-import Info from 'lucide-react/icons/info'
 import Play from 'lucide-react/icons/play'
 import Images from 'lucide-react/icons/images'
 import { sectionKind, viewPath } from '../protocol/routes.js'
@@ -23,15 +22,22 @@ import { video } from '../protocol/media.js'
 import type { PrivatePage, MediaPage, MediaFile, Visibility, TagInfo } from '../protocol/views.js'
 import { message } from './request.js'
 import { useMediaSession } from './session.js'
+import { MediaToolbar } from './toolbar.js'
 import { Stage, Preview, useKeys } from './preview.js'
-import { Cover, VisibilityLabel, VisibilityFilter, FilterSelect, MediaErrorAlert, date } from './controls.js'
-import { Details, Share } from './details.js'
+import {
+  Cover,
+  VisibilityLabel,
+  VisibilityFilter,
+  FilterSelect,
+  MediaErrorAlert,
+  date,
+  type VideoMetadata,
+} from './controls.js'
+import { FilePanel, Share, VisibilityMenu, type SharedLink } from './details.js'
 
 export function Gallery({ page }: { page: PrivatePage }) {
   const { request } = useMediaSession()
-  const { section, id } = page
-  const tagId = section === 'tags' ? id : undefined
-  const standalone = !!id && !tagId
+  const { section, tagId } = page
   const [tags, setTags] = useState(page.tags)
   const [visibility, filter] = useState<Visibility>()
   const [list, set] = useState<MediaPage>(page.list)
@@ -40,8 +46,9 @@ export function Gallery({ page }: { page: PrivatePage }) {
   const [notice, say] = useState('')
   const [loading, wait] = useState(false)
   const [error, fail] = useState('')
-  const [popup, pop] = useState<'preview' | 'info'>()
-  const [link, share] = useState<string>()
+  const [preview, showPreview] = useState(false)
+  const [playback, setPlayback] = useState<VideoMetadata>()
+  const [link, share] = useState<SharedLink>()
   const [reload, tick] = useState(0)
   const strip = useRef<HTMLElement>(null)
   const current = useRef<AbortController | null>(null)
@@ -80,7 +87,7 @@ export function Gallery({ page }: { page: PrivatePage }) {
     filter(value)
     set({ items: [], nextCursor: null })
     select(0)
-    pop(undefined)
+    showPreview(false)
     tick(n => n + 1)
   }
   const more = useCallback(() => {
@@ -89,7 +96,7 @@ export function Gallery({ page }: { page: PrivatePage }) {
   function step(delta: number) {
     if (items[selected + delta]) select(selected + delta)
   }
-  useKeys(step, !popup)
+  useKeys(step, !preview)
   useEffect(() => {
     const el = strip.current,
       button = el?.children[selected] as HTMLElement | undefined
@@ -118,10 +125,6 @@ export function Gallery({ page }: { page: PrivatePage }) {
       })
   }
   function removed(cleaned: boolean) {
-    if (standalone) {
-      location.replace(viewPath('library'))
-      return
-    }
     say(cleaned ? '文件已永久删除' : '文件已隐藏，后台将重试清理')
     refreshTags()
     refresh(visibility)
@@ -137,45 +140,47 @@ export function Gallery({ page }: { page: PrivatePage }) {
     }
     set(s => ({ ...s, items: s.items.map(f => (f.id === next.id ? next : f)) }))
   }
-  const title = standalone
-    ? '文件详情'
-    : tagId
-      ? `# ${tags.find(t => t.id === tagId)?.name ?? '标签'}`
-      : kind === 'image'
-        ? '我的图片'
-        : kind === 'video'
-          ? '我的视频'
-          : '我的媒体'
+  const title = tagId
+    ? `# ${tags.find(t => t.id === tagId)?.name ?? '标签'}`
+    : kind === 'image'
+      ? '我的图片'
+      : kind === 'video'
+        ? '我的视频'
+        : '我的媒体'
+  const count = String(items.length) + (nextCursor ? '+' : '')
+  const filters = (
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:justify-between sm:gap-3 max-[379px]:gap-1 max-[379px]:[&_[data-slot=toggle-group-item]]:px-2 max-[379px]:[&_[data-slot=select-trigger]]:px-2">
+      <VisibilityFilter value={visibility} change={refresh} />
+      <FilterSelect
+        label="标签"
+        theme="site"
+        value={tagId}
+        options={{ all: '全部标签', ...Object.fromEntries(tags.map(t => [t.id, t.name])) }}
+        change={id => location.assign(id ? viewPath('tags', id) : viewPath('library'))}
+      />
+    </div>
+  )
   return (
-    <main>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {(tagId || standalone) && (
-            <ButtonLink variant="outline" size="icon" aria-label="返回" href={viewPath(tagId ? 'tags' : 'library')}>
+    <>
+      <MediaToolbar section={section} count={tagId ? String(tags.length) : count}>
+        {!tagId && filters}
+      </MediaToolbar>
+      {tagId ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <ButtonLink variant="outline" size="icon" aria-label="返回" href={viewPath('tags')}>
               <ArrowLeft />
             </ButtonLink>
-          )}
-          <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
-          {!standalone && (
+            <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h1>
             <Badge variant="secondary" className="tabular-nums">
-              {items.length}
-              {nextCursor ? '+' : ''} 项
+              {count} 项
             </Badge>
-          )}
-        </div>
-        {!standalone && (
-          <div className="flex max-w-full flex-wrap items-center gap-3">
-            <VisibilityFilter value={visibility} change={refresh} />
-            <FilterSelect
-              label="标签"
-              theme="site"
-              value={tagId}
-              options={{ all: '全部标签', ...Object.fromEntries(tags.map(t => [t.id, t.name])) }}
-              change={id => location.assign(id ? viewPath('tags', id) : viewPath('library'))}
-            />
           </div>
-        )}
-      </div>
+          {filters}
+        </div>
+      ) : (
+        <h1 className="sr-only">{title}</h1>
+      )}
       {notice && (
         <Alert role="status" className="mb-3">
           <AlertDescription>{notice}</AlertDescription>
@@ -205,7 +210,7 @@ export function Gallery({ page }: { page: PrivatePage }) {
           )
         )
       ) : (
-        <>
+        <Dialog open={preview} onOpenChange={showPreview}>
           <div
             className="relative grid h-[clamp(280px,54dvh,770px)] grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-xl bg-muted max-md:aspect-[4/3] max-md:h-auto"
             onTouchStart={e => {
@@ -237,122 +242,99 @@ export function Gallery({ page }: { page: PrivatePage }) {
               if (suppress.current) e.stopPropagation()
             }}
           >
-            <Stage key={file.id} file={file} preview={() => pop('preview')} />
+            <Stage key={file.id} file={file} onMetadata={setPlayback} />
             {!video(file.mediaType) && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/65 to-transparent p-5 pt-20 text-white md:p-6 md:pt-20">
-                <h2 className="mr-12 truncate text-xl font-medium">{file.filename}</h2>
-                <p className="mt-1 text-xs text-white/80">
-                  {date(file.createdAt)}　 ·　{file.width} × {file.height}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/65 to-transparent p-4 pt-16 text-white sm:p-6 sm:pt-20">
+                <h2 className="mr-9 truncate text-lg font-semibold max-[365px]:text-base sm:text-xl">
+                  {file.filename}
+                </h2>
+                <p className="mt-1 mr-9 text-xs text-white/90">
+                  {date(file.createdAt)} · {file.width} × {file.height}
                 </p>
               </div>
             )}
           </div>
           <div className="my-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <VisibilityLabel open={!!file.shareId} />
-              <Button variant="ghost" size="sm" onClick={() => pop('info')}>
-                <Info data-icon="inline-start" />
-                详情
+            <VisibilityMenu key={file.id} file={file} update={update} share={share} />
+            <ButtonGroup aria-label="切换媒体" className="ml-auto">
+              <Button variant="outline" size="icon" aria-label="上一项" disabled={!selected} onClick={() => step(-1)}>
+                <ChevronLeft />
               </Button>
-              {!standalone && (
-                <ButtonLink
-                  size="sm"
-                  variant="ghost"
-                  href={viewPath(video(file.mediaType) ? 'watch' : 'photos', file.id)}
-                >
-                  <ArrowUpRight data-icon="inline-start" />
-                  独立详情
-                </ButtonLink>
-              )}
-            </div>
-            {!standalone && (
-              <ButtonGroup aria-label="切换媒体" className="ml-auto">
-                <Button variant="outline" size="icon" aria-label="上一项" disabled={!selected} onClick={() => step(-1)}>
-                  <ChevronLeft />
-                </Button>
-                <ButtonGroupText className="tabular-nums">
-                  {selected + 1} / {items.length}
-                  {nextCursor ? ' +' : ''}
-                </ButtonGroupText>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="下一项"
-                  disabled={selected >= items.length - 1}
-                  onClick={() => step(1)}
-                >
-                  <ChevronRight />
-                </Button>
-              </ButtonGroup>
-            )}
+              <ButtonGroupText className="gap-1 bg-background px-3 text-[13px] tabular-nums max-sm:px-2">
+                {selected + 1} / {items.length}
+                {nextCursor ? ' +' : ''}
+              </ButtonGroupText>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="下一项"
+                disabled={selected >= items.length - 1}
+                onClick={() => step(1)}
+              >
+                <ChevronRight />
+              </Button>
+            </ButtonGroup>
           </div>
-          {!standalone && (
-            <section
-              ref={strip}
-              aria-label="媒体缩略带"
-              className="relative -mx-1.5 mb-5 flex gap-3 overflow-x-auto p-1.5 [scrollbar-width:thin]"
-              onScroll={e => {
-                const el = e.currentTarget
-                if (el.scrollWidth - el.clientWidth - el.scrollLeft < 95) more()
-              }}
-            >
-              {items.map((m, i) => (
-                <Toggle
-                  key={m.id}
-                  pressed={file === m}
-                  aria-label={m.filename}
-                  className="relative h-16 w-24 shrink-0 overflow-hidden p-0 aria-pressed:ring-2 aria-pressed:ring-site-mark aria-pressed:ring-offset-2 sm:h-[74px] sm:w-28"
-                  onPressedChange={() => {
-                    select(i)
-                    retryThumb(n => n + 1)
-                  }}
-                  onFocus={() => {
-                    if (i >= items.length - 2) more()
-                  }}
-                >
-                  <Cover id={m.id} type={m.mediaType} retry={selected === i ? thumbRetry : undefined} />
-                  <VisibilityLabel open={!!m.shareId} overlay />
-                  {video(m.mediaType) && (
-                    <Badge className="absolute right-1 bottom-1" aria-hidden="true">
-                      <Play />
-                    </Badge>
-                  )}
-                </Toggle>
-              ))}
-              {nextCursor && (
-                <Button variant="secondary" className="h-auto" disabled={loading} onClick={more}>
-                  {loading ? <Spinner /> : '加载更多'}
-                </Button>
-              )}
-            </section>
-          )}
-          <Details
+          <section
+            ref={strip}
+            aria-label="媒体缩略带"
+            className="relative -mx-1.5 mb-5 flex gap-3 overflow-x-auto p-1.5 [scrollbar-width:thin]"
+            onScroll={e => {
+              const el = e.currentTarget
+              if (el.scrollWidth - el.clientWidth - el.scrollLeft < 95) more()
+            }}
+          >
+            {items.map((m, i) => (
+              <Toggle
+                key={m.id}
+                pressed={file === m}
+                aria-label={m.filename}
+                className="relative h-16 w-24 shrink-0 overflow-hidden p-0 aria-pressed:ring-2 aria-pressed:ring-site-mark aria-pressed:ring-offset-2 sm:h-[74px] sm:w-28"
+                onPressedChange={() => {
+                  select(i)
+                  retryThumb(n => n + 1)
+                }}
+                onFocus={() => {
+                  if (i >= items.length - 2) more()
+                }}
+              >
+                <Cover id={m.id} type={m.mediaType} retry={selected === i ? thumbRetry : undefined} />
+                <VisibilityLabel open={!!m.shareId} overlay />
+                {video(m.mediaType) && (
+                  <Badge className="absolute right-1 bottom-1" aria-hidden="true">
+                    <Play />
+                  </Badge>
+                )}
+              </Toggle>
+            ))}
+            {nextCursor && (
+              <Button variant="secondary" className="h-auto" disabled={loading} onClick={() => load(nextCursor)}>
+                {loading ? <Spinner /> : '加载更多'}
+              </Button>
+            )}
+          </section>
+          <FilePanel
             key={file.id}
             file={file}
             tags={tags}
-            info={popup === 'info'}
-            close={() => pop(undefined)}
+            duration={playback?.id === file.id ? playback.duration : undefined}
             update={update}
             removed={removed}
             refreshTags={refreshTags}
             share={share}
           />
-          {popup === 'preview' && (
-            <Preview files={items} file={file} select={m => select(items.indexOf(m))} close={() => pop(undefined)} />
-          )}
-        </>
+          {preview && <Preview files={items} file={file} select={m => select(items.indexOf(m))} />}
+        </Dialog>
       )}
-      {link && <Share shareId={link} close={() => share(undefined)} />}
-    </main>
+      {link && <Share {...link} close={() => share(undefined)} />}
+    </>
   )
 }
 export function TagsPage({ tags }: { tags: TagInfo[] }) {
   return (
-    <main>
-      <div className="mb-6 flex items-baseline gap-3">
-        <h1 className="text-[28px] font-semibold">我的标签</h1>
-        <Badge variant="secondary">{tags.length} 个</Badge>
-      </div>
+    <>
+      <MediaToolbar section="tags" count={String(tags.length)} />
+      <h1 className="sr-only">我的标签</h1>
       {!tags.length ? (
         <Empty>
           <EmptyHeader>
@@ -360,7 +342,7 @@ export function TagsPage({ tags }: { tags: TagInfo[] }) {
               <Tags />
             </EmptyMedia>
             <EmptyTitle>还没有标签</EmptyTitle>
-            <EmptyDescription>在文件详情中添加标签，方便下次按主题查找。</EmptyDescription>
+            <EmptyDescription>在媒体库的文件信息面板添加标签，方便下次按主题查找。</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <ButtonLink href={viewPath('library')}>去媒体库</ButtonLink>
@@ -392,6 +374,6 @@ export function TagsPage({ tags }: { tags: TagInfo[] }) {
           ))}
         </ItemGroup>
       )}
-    </main>
+    </>
   )
 }

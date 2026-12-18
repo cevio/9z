@@ -157,7 +157,7 @@ export function UploadPage({ initial, owner }: { initial: Task[]; owner: string 
     })
   }
   return (
-    <main className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl">
       <div className="mb-6 flex items-center gap-3">
         <ButtonLink variant="outline" size="icon" aria-label="返回媒体库" href={viewPath('library')}>
           <ArrowLeft />
@@ -195,7 +195,7 @@ export function UploadPage({ initial, owner }: { initial: Task[]; owner: string 
           <EmptyDescription>
             JPG、PNG、WebP、GIF、AVIF、MP4、MOV · 可多选，单个文件最大 1 TiB
             <br />
-            新文件仅本人和超级管理员可查看。需要外链时，请在文件详情中逐个公开。
+            新文件仅本人和超级管理员可查看。需要外链时，点击预览下方的「私密」，选择「设为公开」。
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -335,6 +335,6 @@ export function UploadPage({ initial, owner }: { initial: Task[]; owner: string 
         </ItemGroup>
       )}
       {decision && <Confirm decision={decision} close={() => ask(undefined)} />}
-    </main>
+    </div>
   )
 }

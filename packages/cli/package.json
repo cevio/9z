@@ -1,0 +1,39 @@
+{
+  "name": "@9z/cli",
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0 || >=24.11.0"
+  },
+  "bin": {
+    "9z": "./dist/cli.js"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/setup/*.js"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "node --test test/*.test.ts",
+    "start": "node -- ./dist/cli.js"
+  },
+  "dependencies": {
+    "@9z/setup-shared": "workspace:*",
+    "@ainess/rsc": "4.0.0",
+    "@inquirer/prompts": "8.7.0",
+    "commander": "15.1.0",
+    "semver": "7.8.6",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ainess/config-center-shared": "4.0.0",
+    "@types/node": "26.6.11",
+    "@types/semver": "7.8.0",
+    "@ainess/registry-server": "4.0.0",
+    "@ainess/registry-client": "4.0.0",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@9z/service-start-shared": "workspace:*"
+  }
+}

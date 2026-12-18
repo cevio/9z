@@ -10,13 +10,13 @@ export const secureUrl = z.url().refine(value => {
     (url.protocol === 'https:' || (url.protocol === 'http:' && loopback(url.hostname)))
   )
 })
-const origin = secureUrl.refine(value => new URL(value).origin === value).optional()
+export const mcpOrigin = secureUrl.refine(value => new URL(value).origin === value).optional()
 const path = ['mcp', 'origin']
 export const mcpSettings = (namespace: string) =>
   watchConfig('mcpSettings', {
     subscriptions: [{ namespace, paths: [path] }],
     parse(snapshot) {
-      return { origin: origin.parse(readConfigValue(snapshot, namespace, path)) }
+      return { origin: mcpOrigin.parse(readConfigValue(snapshot, namespace, path)) }
     },
   })
 declare module '@deepseek-ai/cordis' {

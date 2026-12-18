@@ -1,24 +1,8 @@
 import { readConfigValue, subscribeConfig } from '@ainess/config-center-client'
 import { defineService, type InferService } from '@ainess/framework'
 import { createTransport } from 'nodemailer'
-import { z } from 'zod'
+import { smtpConfigSchema } from './account-config.js'
 import { userCenter } from '@9z/user-center-shared'
-
-const smtpConfigSchema = z
-  .strictObject({
-    host: z.string().trim().min(1),
-    port: z.number().int().min(1).max(65_535),
-    tls: z.enum(['starttls', 'tls', 'none']),
-    username: z.string().min(1).optional(),
-    password: z.string().min(1).optional(),
-    from: z.strictObject({ name: z.string().trim().min(1).optional(), address: z.email() }),
-  })
-  .transform(({ username, password, ...smtp }, context) => {
-    if (username === undefined && password === undefined) return { ...smtp, auth: undefined }
-    if (username !== undefined && password !== undefined) return { ...smtp, auth: { user: username, pass: password } }
-    context.addIssue({ code: 'custom', message: 'SMTP username and password must be configured together' })
-    return z.NEVER
-  })
 
 const smtpPath = ['smtp']
 const subjects = { register: '注册验证码', reset: '找回密码验证码' }

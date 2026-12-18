@@ -7,6 +7,7 @@
     "node": "^22.13.0 || >=24.11.0"
   },
   "files": [
+    "dist/setup/*.js",
     "dist/*.js",
     "dist/{controllers,http}/**/*.js",
     "dist/views/{home-publication,layout,rsc-host}.js",
@@ -15,6 +16,9 @@
     "dist/rsc",
     "dist/home-publication.json"
   ],
+  "9z": {
+    "setup": true
+  },
   "bin": {
     "gateway-server": "./dist/cli.js"
   },
@@ -41,6 +45,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/setup-shared": "workspace:*",
     "@9z/mcp-shared": "workspace:*",
     "@9z/gateway-shared": "workspace:*",
     "@9z/home-shared": "workspace:*",

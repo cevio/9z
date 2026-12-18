@@ -92,6 +92,10 @@ User Center Controller 校验后台入口地址和当前 Web 会话，将验证�
 
 ## 配置
 
+一键初始化时，`9z setup` 调用 `user-center-server setup --init`，已有 `user-center.config.yaml` 时直接跳过。
+
+运行 `user-center-server setup` 或 `9z setup @9z/user-center-server` 编辑本机 `~/.registry/configs/user-center.config.yaml`。缺少验证码密钥时自动生成 32 字节随机值并以十六进制保存。已有密钥会保留，格式错误时停止保存。SMTP 认证可选，启用时需同时提供用户名和密码，已有密码留空保留。Passkey 可按需启用，多个来源用英文逗号分隔。重启用户中心后生效。
+
 服务使用全局的 `redis.config.yaml` 和 `typeorm.config.yaml`。初次配置独立的 PostgreSQL 空库时，可以开启 `synchronize` 由实体初始化表。修改该选项或切换启用了它的数据源时重启进程。
 
 ### 账号等级升级

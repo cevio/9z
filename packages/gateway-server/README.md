@@ -28,6 +28,10 @@ HTTP、页面与 Micro Controller 共用 `src/controllers/`。HTTP Controller �
 
 ### `gateway.config.yaml`
 
+一键初始化时，`9z setup` 调用 `gateway-server setup --init`，已有 `gateway.config.yaml` 时直接跳过。
+
+运行 `gateway-server setup` 或 `9z setup @9z/gateway-server`。HTTP 端口建议值为 3000，允许填 0。暂存目录填写 Gateway 所在机器的绝对路径。跳过高级参数时保留已有值，其余采用服务默认值。启用 MCP 时填写规范来源，例如 `https://example.org`。Gateway 和授权中心共同读取这里的 `mcp.origin`。
+
 将文件放在 Ainess 配置中心的配置目录，默认是 `~/.registry/configs/`。最小配置包含 HTTP 端口和上传暂存目录。
 
 ```yaml

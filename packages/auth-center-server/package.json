@@ -7,6 +7,7 @@
     "node": "^22.13.0 || >=24.11.0"
   },
   "files": [
+    "dist/setup/*.js",
     "dist/app.js",
     "dist/app.d.ts",
     "dist/ainess.config.js",
@@ -23,6 +24,9 @@
     "dist/rsc",
     "dist/rsc-publication.json"
   ],
+  "9z": {
+    "setup": true
+  },
   "bin": {
     "auth-center-server": "./dist/cli.js"
   },
@@ -40,6 +44,7 @@
     "start": "node -- ./dist/cli.js"
   },
   "dependencies": {
+    "@9z/setup-shared": "workspace:*",
     "@9z/mcp-shared": "workspace:*",
     "@9z/auth-center-shared": "workspace:*",
     "@9z/user-center-shared": "workspace:*",

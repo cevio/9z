@@ -3,9 +3,24 @@ import { useState } from 'react'
 import { Button } from '@9z/ui-shared/button'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@9z/ui-shared/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@9z/ui-shared/input-group'
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@9z/ui-shared/item'
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from '@9z/ui-shared/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@9z/ui-shared/collapsible'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@9z/ui-shared/dropdown-menu'
+import { Separator } from '@9z/ui-shared/separator'
 import { Spinner } from '@9z/ui-shared/spinner'
 import { Badge } from '@9z/ui-shared/badge'
+import Globe from 'lucide-react/icons/globe'
+import LockKeyhole from 'lucide-react/icons/lock-keyhole'
+import ChevronDown from 'lucide-react/icons/chevron-down'
+import Ellipsis from 'lucide-react/icons/ellipsis'
+import ShieldCheck from 'lucide-react/icons/shield-check'
 import Plus from 'lucide-react/icons/plus'
 import Trash2 from 'lucide-react/icons/trash-2'
 import Tags from 'lucide-react/icons/tags'
@@ -23,8 +38,8 @@ import {
   Modal,
   Specs,
   VisibilityLabel,
-  bytes,
-  date,
+  useDialogFocus,
+  useMenuFocus,
   type Decision,
 } from './controls.js'
 import { message } from './request.js'
@@ -34,11 +49,13 @@ function EditTags({
   file,
   tags,
   close,
+  onCloseAutoFocus,
   saved,
 }: {
   file: MediaFile
   tags: TagInfo[]
   close: () => void
+  onCloseAutoFocus: (event: Event) => void
   saved: (tags: TagInfo[]) => void
 }) {
   const { request } = useMediaSession()
@@ -83,6 +100,7 @@ function EditTags({
   return (
     <Modal
       title="编辑标签"
+      onCloseAutoFocus={onCloseAutoFocus}
       close={() => {
         if (!saving) close()
       }}
@@ -164,10 +182,12 @@ function EditTags({
     </Modal>
   )
 }
-export function Share({ shareId, close }: { shareId: string; close: () => void }) {
+export type SharedLink = { shareId: string; onCloseAutoFocus: (event: Event) => void }
+export function Share({ shareId, close, onCloseAutoFocus }: SharedLink & { close: () => void }) {
   return (
     <Modal
       title="公开外链"
+      onCloseAutoFocus={onCloseAutoFocus}
       description="拿到链接的人可免登录加载这个文件。改回私密、删除或撤销授权后，此链接将永久失效。"
       close={close}
     >
@@ -175,28 +195,39 @@ export function Share({ shareId, close }: { shareId: string; close: () => void }
     </Modal>
   )
 }
-export function Details({
-  file,
-  tags,
-  info,
-  close,
-  update,
-  removed,
-  refreshTags,
-  share,
-}: {
+type FileActionsProps = {
   file: MediaFile
-  tags: TagInfo[]
-  info: boolean
-  close: () => void
   update: (file: MediaFile) => void
-  removed: (cleaned: boolean) => void
-  refreshTags: () => void
-  share: (id?: string) => void
+  share: (link: SharedLink) => void
+}
+
+function accessNote(file: MediaFile) {
+  return file.shareId ? '持有链接的人均可查看和保存' : '仅本人和超级管理员可查看'
+}
+
+function LinkItem({
+  shareId,
+  share,
+  onCloseAutoFocus,
+}: Pick<FileActionsProps, 'share'> & {
+  shareId: string | null
+  onCloseAutoFocus: (event: Event) => void
 }) {
+  return (
+    shareId && (
+      <DropdownMenuItem onSelect={() => share({ shareId, onCloseAutoFocus })}>
+        <Link2 />
+        获取外链
+      </DropdownMenuItem>
+    )
+  )
+}
+
+export function VisibilityMenu({ file, update, share }: FileActionsProps) {
   const { request } = useMediaSession()
   const [decision, ask] = useState<Decision>()
-  const [editing, edit] = useState(false)
+  const focus = useMenuFocus(!!decision)
+  if (!file.owned) return <VisibilityLabel open={!!file.shareId} />
   const open = !!file.shareId
   function visibility() {
     ask({
@@ -212,116 +243,177 @@ export function Details({
           enabled: !open,
         })
         update({ ...file, shareId })
-        if (shareId) share(shareId)
+        if (shareId) share({ shareId, onCloseAutoFocus: focus.onDialogClose })
       },
     })
   }
-  function remove() {
-    ask({
-      title: '永久删除这个文件？',
-      accept: '永久删除',
-      danger: true,
-      text: `${file.filename} 将从媒体库和标签中移除，原件及其副本无法恢复。${open ? '外链将同时失效。' : ''}`,
-      run: async () => {
-        const result = await request<{ cleaned: boolean }>('items/delete', { id: file.id })
-        removed(result.cleaned)
-      },
-    })
-  }
-  const content = (
-    <div className="flex min-w-0 flex-wrap items-start justify-between gap-5">
-      <Item className="min-w-0 flex-1 basis-72 items-start p-0">
-        <ItemMedia variant="icon">{video(file.mediaType) ? <Film /> : <Photo />}</ItemMedia>
-        <ItemContent className="min-w-0 gap-3">
-          <ItemTitle className="max-w-full">
-            <h2 className="wrap-anywhere">{file.filename}</h2>
-          </ItemTitle>
-          {info ? (
-            <Specs file={file} />
-          ) : (
-            <ItemDescription>
-              {file.mediaType.split('/')[1].toUpperCase()} · {file.width && `${file.width} × ${file.height} · `}
-              {bytes(file.size)} · {date(file.createdAt)}
-            </ItemDescription>
-          )}
-          <ItemActions className="flex-wrap">
-            {file.tags.map(t => (
-              <Badge key={t.id} variant="secondary" asChild={file.owned} className="max-w-full">
-                {file.owned ? (
-                  <a href={viewPath('tags', t.id)}>
-                    <span className="truncate"># {t.name}</span>
-                  </a>
-                ) : (
-                  <span className="truncate">{t.name}</span>
-                )}
-              </Badge>
-            ))}
-            {file.owned && (
-              <Button variant="outline" size="icon-sm" aria-label="编辑标签" onClick={() => edit(true)}>
-                <Plus />
-              </Button>
-            )}
-          </ItemActions>
-        </ItemContent>
-      </Item>
-      <div className="grid min-w-0 gap-4 max-sm:w-full">
-        <Item size="sm" className="p-0">
-          <ItemContent>
-            <ItemTitle>
-              可见性
-              <VisibilityLabel open={open} />
-            </ItemTitle>
-            <ItemDescription>{open ? '持链接可免登录加载' : '仅本人和超级管理员可查看'}</ItemDescription>
-          </ItemContent>
-          <ItemActions className="flex-wrap">
-            {file.owned && (
-              <Button variant="outline" size="sm" onClick={visibility}>
-                {open ? '改为私密' : '设为公开'}
-              </Button>
-            )}
-            {file.shareId && (
-              <Button size="sm" variant="link" onClick={() => share(file.shareId ?? undefined)}>
-                <Link2 data-icon="inline-start" />
-                获取外链
-              </Button>
-            )}
-          </ItemActions>
-        </Item>
-        <ItemActions className="flex-wrap">
-          <DownloadFile file={file} />
-          {file.owned && (
-            <>
-              <Button variant="outline" onClick={() => edit(true)}>
-                <Tags data-icon="inline-start" />
-                标签
-              </Button>
-              <Button variant="destructive" className="ml-auto" onClick={remove}>
-                <Trash2 data-icon="inline-start" />
-                删除
-              </Button>
-            </>
-          )}
-        </ItemActions>
-      </div>
-    </div>
-  )
+  const Icon = open ? Globe : LockKeyhole
   return (
     <>
-      {info ? (
-        <Modal title="文件详情" close={close}>
-          {content}
-        </Modal>
-      ) : (
-        content
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={focus.trigger}
+            variant="secondary"
+            className="gap-1.5 rounded-lg has-[>svg]:px-2.5 sm:has-[>svg]:px-3.5"
+          >
+            <span className="sr-only">可见性</span>
+            <Icon className={open ? 'text-teal-700' : 'text-muted-foreground'} />
+            {open ? '公开' : '私密'}
+            <ChevronDown className="size-3 text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" data-ui-theme="site" onCloseAutoFocus={focus.onMenuClose}>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">{accessNote(file)}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={visibility}>
+            {open ? <LockKeyhole /> : <Globe />}
+            {open ? '改为私密' : '设为公开'}
+          </DropdownMenuItem>
+          <LinkItem shareId={file.shareId} share={share} onCloseAutoFocus={focus.onDialogClose} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {decision && <Confirm decision={decision} close={() => ask(undefined)} onCloseAutoFocus={focus.onDialogClose} />}
+    </>
+  )
+}
+
+type FilePanelProps = FileActionsProps & {
+  tags: TagInfo[]
+  duration?: number
+  removed: (cleaned: boolean) => void
+  refreshTags: () => void
+}
+
+export function FilePanel({ file, tags, duration, update, removed, refreshTags, share }: FilePanelProps) {
+  const { request } = useMediaSession()
+  const [action, show] = useState<'delete' | 'edit' | 'add'>()
+  const focus = useMenuFocus(!!action)
+  const add = useDialogFocus()
+  const close = () => show(undefined)
+  const Icon = video(file.mediaType) ? Film : Photo
+  return (
+    <>
+      <Collapsible defaultOpen asChild>
+        <Card as="section" aria-label="文件信息" className="min-w-0 gap-0 py-0 shadow-xs">
+          <CardHeader className="flex flex-wrap items-center gap-3 p-4 max-[375px]:gap-2 max-[375px]:px-3 sm:px-6">
+            <CardTitle className="flex min-w-0 items-center gap-2.5">
+              <Icon className="size-[18px] shrink-0 text-muted-foreground max-[375px]:hidden" />
+              <h2 className="min-w-0 text-[17px] leading-6 font-semibold tracking-tight wrap-anywhere max-[375px]:text-base sm:text-[19px]">
+                {file.filename}
+              </h2>
+            </CardTitle>
+            <CardAction className="ml-auto flex items-center gap-1.5 max-[375px]:gap-1">
+              <DownloadFile file={file} compact />
+              {file.owned && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      ref={focus.trigger}
+                      size="icon"
+                      variant="outline"
+                      aria-label="更多操作"
+                      className="max-[375px]:w-8"
+                    >
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    data-ui-theme="site"
+                    className="w-44"
+                    onCloseAutoFocus={focus.onMenuClose}
+                  >
+                    <DropdownMenuItem onSelect={() => show('edit')}>
+                      <Tags />
+                      编辑标签
+                    </DropdownMenuItem>
+                    <LinkItem shareId={file.shareId} share={share} onCloseAutoFocus={focus.onDialogClose} />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onSelect={() => show('delete')}>
+                      <Trash2 />
+                      删除文件
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <Separator orientation="vertical" className="mx-1.5 data-[orientation=vertical]:h-5 max-sm:hidden" />
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="icon" className="group max-[375px]:w-8" aria-label="展开或收起资料">
+                  <ChevronDown className="transition-transform group-aria-expanded:rotate-180" />
+                </Button>
+              </CollapsibleTrigger>
+            </CardAction>
+          </CardHeader>
+          <CollapsibleContent>
+            <CardContent className="mx-4 border-t px-0 py-5 sm:mx-6 sm:py-6">
+              <Specs file={file} panel duration={duration} />
+            </CardContent>
+            <CardFooter className="flex-wrap justify-between gap-3 rounded-b-xl border-t bg-muted/45 px-4 py-3 sm:px-6 [.border-t]:pt-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {file.tags.map(t => (
+                  <Badge
+                    key={t.id}
+                    variant="outline"
+                    asChild={file.owned}
+                    className="h-8 max-w-full rounded-full bg-background px-3 text-[13px]"
+                  >
+                    {file.owned ? (
+                      <a href={viewPath('tags', t.id)}>
+                        <span className="truncate"># {t.name}</span>
+                      </a>
+                    ) : (
+                      <span className="truncate">{t.name}</span>
+                    )}
+                  </Badge>
+                ))}
+                {file.owned && (
+                  <Button
+                    ref={add.trigger}
+                    variant="outline"
+                    size={file.tags.length ? 'icon-sm' : 'sm'}
+                    aria-label="编辑标签"
+                    aria-haspopup="dialog"
+                    className="rounded-full border-dashed text-muted-foreground shadow-none"
+                    onClick={() => show('add')}
+                  >
+                    <Plus />
+                    {!file.tags.length && '添加标签'}
+                  </Button>
+                )}
+              </div>
+              <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                <ShieldCheck className="size-4" />
+                {accessNote(file)}
+              </p>
+            </CardFooter>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
+      {action === 'delete' && (
+        <Confirm
+          decision={{
+            title: '永久删除这个文件？',
+            accept: '永久删除',
+            danger: true,
+            text: `${file.filename} 将从媒体库和标签中移除，原件及其副本无法恢复。${file.shareId ? '外链将同时失效。' : ''}`,
+            run: async () => {
+              const result = await request<{ cleaned: boolean }>('items/delete', { id: file.id })
+              removed(result.cleaned)
+            },
+          }}
+          close={close}
+          onCloseAutoFocus={focus.onDialogClose}
+        />
       )}
-      {decision && <Confirm decision={decision} close={() => ask(undefined)} />}
-      {editing && (
+      {(action === 'edit' || action === 'add') && (
         <EditTags
           file={file}
           tags={tags}
-          close={() => edit(false)}
+          close={close}
+          onCloseAutoFocus={action === 'edit' ? focus.onDialogClose : add.onDialogClose}
           saved={next => {
-            edit(false)
+            close()
             update({ ...file, tags: next })
             refreshTags()
           }}

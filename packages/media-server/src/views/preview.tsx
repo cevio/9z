@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@9z/ui-shared/button'
 import { ButtonGroup } from '@9z/ui-shared/button-group'
 import {
-  Dialog,
+  DialogTrigger,
   DialogClose,
   DialogContent,
   DialogTitle,
@@ -23,7 +23,14 @@ import Film from 'lucide-react/icons/film'
 import RefreshCw from 'lucide-react/icons/refresh-cw'
 import { states, video } from '../protocol/media.js'
 import type { MediaFile } from '../protocol/views.js'
-import { DownloadFile, FilePreview, VisibilityLabel, imageUrl, MediaErrorAlert } from './controls.js'
+import {
+  DownloadFile,
+  FilePreview,
+  VisibilityLabel,
+  imageUrl,
+  MediaErrorAlert,
+  type VideoMetadata,
+} from './controls.js'
 import { message, RequestError } from './request.js'
 import { useMediaSession } from './session.js'
 
@@ -57,12 +64,10 @@ export function Preview({
   files,
   file,
   select,
-  close,
 }: {
   files: MediaFile[]
   file: MediaFile
   select: (file: MediaFile) => void
-  close: () => void
 }) {
   const photos = files.filter(f => !video(f.mediaType))
   const i = photos.indexOf(file)
@@ -84,121 +89,119 @@ export function Preview({
   }
   useKeys(move, true, true)
   return (
-    <Dialog open onOpenChange={v => !v && close()}>
-      <DialogContent
-        data-ui-theme="site"
-        showCloseButton={false}
-        className="h-[96dvh] max-w-[98vw] grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-1 overflow-hidden p-2 sm:max-w-[98vw] sm:p-4"
-      >
-        <DialogHeader className="min-w-0 flex-row items-center gap-3 px-1">
-          <DialogTitle className="min-w-0 flex-1 truncate">{file.filename}</DialogTitle>
-          <VisibilityLabel open={!!file.shareId} />
-          <DialogDescription>
-            {i + 1} / {photos.length}
-          </DialogDescription>
-          <DialogClose asChild>
-            <Button variant="ghost" aria-label="关闭预览">
-              关闭
-            </Button>
-          </DialogClose>
-        </DialogHeader>
-        <div className="relative grid min-h-0 min-w-0 place-items-center overflow-hidden">
-          {broken ? (
-            <MediaErrorAlert error="图片加载失败" retry={() => reset()} />
-          ) : (
-            <img
-              key={file.id}
-              data-zoomed={zoom > 1}
-              fetchPriority="high"
-              decoding="async"
-              className="absolute size-full cursor-zoom-in touch-none object-contain select-none data-[zoomed=true]:cursor-grab data-[zoomed=true]:active:cursor-grabbing"
-              draggable={false}
-              src={imageUrl(file.id, file.mediaType)}
-              alt={file.filename}
-              onError={() => fail(true)}
-              style={{ transform: `translate(${shift[0]}px,${shift[1]}px) scale(${zoom})` }}
-              onDoubleClick={() => reset(zoom > 1 ? 1 : 2)}
-              onPointerDown={e => {
-                e.currentTarget.setPointerCapture(e.pointerId)
-                drag.current = [e.clientX, e.clientY, ...shift]
-              }}
-              onPointerMove={e => {
-                if (!drag.current || zoom === 1) return
-                const [x, y, u, v] = drag.current
-                const bound = (p: number, l: number) => Math.max(-l, Math.min(l, p))
-                pan([
-                  bound(u + e.clientX - x, (innerWidth * (zoom - 1)) / 2),
-                  bound(v + e.clientY - y, (innerHeight * (zoom - 1)) / 2),
-                ])
-              }}
-              onPointerCancel={() => {
-                drag.current = null
-              }}
-              onPointerUp={e => {
-                const a = drag.current
-                drag.current = null
-                if (!a || zoom !== 1) return
-                const dx = e.clientX - a[0]
-                if (Math.abs(dx) > 45 && Math.abs(e.clientY - a[1]) < Math.abs(dx)) move(dx > 0 ? -1 : 1)
-              }}
-            />
-          )}
-          {photos.length > 1 && (
-            <>
-              <Button
-                className="absolute left-1"
-                variant="secondary"
-                size="icon"
-                aria-label="上一张"
-                disabled={!i}
-                onClick={() => move(-1)}
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                className="absolute right-1"
-                variant="secondary"
-                size="icon"
-                aria-label="下一张"
-                disabled={i === photos.length - 1}
-                onClick={() => move(1)}
-              >
-                <ChevronRight />
-              </Button>
-            </>
-          )}
-        </div>
-        <DialogFooter className="flex-row flex-wrap items-center justify-center py-1 sm:justify-center">
-          <ButtonGroup aria-label="缩放图片">
+    <DialogContent
+      data-ui-theme="site"
+      showCloseButton={false}
+      className="h-[96dvh] max-w-[98vw] grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-1 overflow-hidden p-2 sm:max-w-[98vw] sm:p-4"
+    >
+      <DialogHeader className="min-w-0 flex-row items-center gap-3 px-1">
+        <DialogTitle className="min-w-0 flex-1 truncate">{file.filename}</DialogTitle>
+        <VisibilityLabel open={!!file.shareId} />
+        <DialogDescription>
+          {i + 1} / {photos.length}
+        </DialogDescription>
+        <DialogClose asChild>
+          <Button variant="ghost" aria-label="关闭预览">
+            关闭
+          </Button>
+        </DialogClose>
+      </DialogHeader>
+      <div className="relative grid min-h-0 min-w-0 place-items-center overflow-hidden">
+        {broken ? (
+          <MediaErrorAlert error="图片加载失败" retry={() => reset()} />
+        ) : (
+          <img
+            key={file.id}
+            data-zoomed={zoom > 1}
+            fetchPriority="high"
+            decoding="async"
+            className="absolute size-full cursor-zoom-in touch-none object-contain select-none data-[zoomed=true]:cursor-grab data-[zoomed=true]:active:cursor-grabbing"
+            draggable={false}
+            src={imageUrl(file.id, file.mediaType)}
+            alt={file.filename}
+            onError={() => fail(true)}
+            style={{ transform: `translate(${shift[0]}px,${shift[1]}px) scale(${zoom})` }}
+            onDoubleClick={() => reset(zoom > 1 ? 1 : 2)}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              drag.current = [e.clientX, e.clientY, ...shift]
+            }}
+            onPointerMove={e => {
+              if (!drag.current || zoom === 1) return
+              const [x, y, u, v] = drag.current
+              const bound = (p: number, l: number) => Math.max(-l, Math.min(l, p))
+              pan([
+                bound(u + e.clientX - x, (innerWidth * (zoom - 1)) / 2),
+                bound(v + e.clientY - y, (innerHeight * (zoom - 1)) / 2),
+              ])
+            }}
+            onPointerCancel={() => {
+              drag.current = null
+            }}
+            onPointerUp={e => {
+              const a = drag.current
+              drag.current = null
+              if (!a || zoom !== 1) return
+              const dx = e.clientX - a[0]
+              if (Math.abs(dx) > 45 && Math.abs(e.clientY - a[1]) < Math.abs(dx)) move(dx > 0 ? -1 : 1)
+            }}
+          />
+        )}
+        {photos.length > 1 && (
+          <>
             <Button
-              variant="outline"
+              className="absolute left-1"
+              variant="secondary"
               size="icon"
-              aria-label="缩小"
-              disabled={zoom === 1}
-              onClick={() => reset(zoom - 0.5)}
+              aria-label="上一张"
+              disabled={!i}
+              onClick={() => move(-1)}
             >
-              <ZoomOut />
-            </Button>
-            <Button variant="outline" onClick={() => reset()}>
-              {zoom * 100}%
+              <ChevronLeft />
             </Button>
             <Button
-              variant="outline"
+              className="absolute right-1"
+              variant="secondary"
               size="icon"
-              aria-label="放大"
-              disabled={zoom >= 4}
-              onClick={() => scale(zoom + 0.5)}
+              aria-label="下一张"
+              disabled={i === photos.length - 1}
+              onClick={() => move(1)}
             >
-              <ZoomIn />
+              <ChevronRight />
             </Button>
-            <Button size="icon" variant="outline" aria-label="恢复原始大小" onClick={() => reset()}>
-              <RotateCcw />
-            </Button>
-          </ButtonGroup>
-          <DownloadFile file={file} />
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </>
+        )}
+      </div>
+      <DialogFooter className="flex-row flex-wrap items-center justify-center py-1 sm:justify-center">
+        <ButtonGroup aria-label="缩放图片">
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="缩小"
+            disabled={zoom === 1}
+            onClick={() => reset(zoom - 0.5)}
+          >
+            <ZoomOut />
+          </Button>
+          <Button variant="outline" onClick={() => reset()}>
+            {zoom * 100}%
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="放大"
+            disabled={zoom >= 4}
+            onClick={() => scale(zoom + 0.5)}
+          >
+            <ZoomIn />
+          </Button>
+          <Button size="icon" variant="outline" aria-label="恢复原始大小" onClick={() => reset()}>
+            <RotateCcw />
+          </Button>
+        </ButtonGroup>
+        <DownloadFile file={file} />
+      </DialogFooter>
+    </DialogContent>
   )
 }
 type Conversion = MediaFile['conversion']
@@ -209,7 +212,8 @@ const hints: Partial<Record<Conversion['status'], string>> = {
   cancelled: '已保留原件。需要播放时可以重新转换。',
   failed: '没有生成播放副本。可以重试或下载原件。',
 }
-function Player({ file }: { file: MediaFile }) {
+type PlayerProps = { file: MediaFile; onMetadata: (value: VideoMetadata) => void }
+function Player({ file, onMetadata }: PlayerProps) {
   const { request } = useMediaSession()
   const [state, setState] = useState(file.conversion)
   const [busy, wait] = useState(false)
@@ -265,6 +269,7 @@ function Player({ file }: { file: MediaFile }) {
           file={file}
           className="min-h-0 size-full bg-black object-contain"
           showPoster={!posterFailed}
+          onMetadata={onMetadata}
           recheck={retry}
         />
       ) : (
@@ -312,20 +317,21 @@ function Player({ file }: { file: MediaFile }) {
     </div>
   )
 }
-export function Stage({ file, preview }: { file: MediaFile; preview: () => void }) {
-  if (video(file.mediaType)) return <Player file={file} />
+export function Stage({ file, onMetadata }: PlayerProps) {
+  if (video(file.mediaType)) return <Player file={file} onMetadata={onMetadata} />
   return (
     <div className="relative flex size-full items-center p-3">
       <FilePreview file={file} className="absolute inset-0 size-full object-cover">
-        <Button
-          variant="secondary"
-          size="icon-lg"
-          aria-label={`放大预览 ${file.filename}`}
-          className="z-10 ml-auto cursor-zoom-in self-end after:absolute after:inset-0"
-          onClick={preview}
-        >
-          <Maximize2 />
-        </Button>
+        <DialogTrigger asChild>
+          <Button
+            variant="secondary"
+            size="icon-lg"
+            aria-label={`放大预览 ${file.filename}`}
+            className="z-10 ml-auto cursor-zoom-in self-end after:absolute after:inset-0"
+          >
+            <Maximize2 />
+          </Button>
+        </DialogTrigger>
       </FilePreview>
     </div>
   )

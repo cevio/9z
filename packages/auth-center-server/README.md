@@ -33,6 +33,10 @@ Auth Center 从 User Center 获取当前账号及可委托权限。客户端指�
 
 ## Web 会话的域名
 
+一键初始化时，`9z setup` 调用 `auth-center-server setup --init`，已有 `auth-center.config.yaml` 时直接跳过。
+
+运行 `auth-center-server setup` 或 `9z setup @9z/auth-center-server` 编辑本机 `~/.registry/configs/auth-center.config.yaml`。第一次选择不启用共享时无需创建文件。关闭已有共享时只移除 `web.cookieDomain`。MCP 来源由 Gateway 配置。
+
 默认使用 `__Host-9z_session`，Cookie 只发送给签发它的主机。本机开发无需配置共享域名。若主域和子域由同一站点管理，可在配置中心设置父域并重启所有 Auth Center 实例。
 
 ```yaml

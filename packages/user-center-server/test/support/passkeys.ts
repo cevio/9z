@@ -2,7 +2,12 @@ import assert from 'node:assert/strict'
 import { requestAuthorization } from '@9z/auth-center-shared'
 import { AuthorizationScene } from '@9z/auth-center-shared/scene'
 import type { MicroClient } from '@ainess/micro'
-import type { Browser, CDPSession } from 'playwright-core'
+import type { Browser, CDPSession, Page } from 'playwright-core'
+
+async function waitForProfile(page: Page) {
+  // The server-rendered form and header are visible before the profile handles input.
+  await page.getByRole('button', { name: '保存更改', disabled: false }).waitFor()
+}
 
 async function authenticator(cdp: CDPSession) {
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -76,7 +81,7 @@ export async function checkPasskeys(
   await button('登录').click()
   await page.getByRole('link', { name: '继续', exact: true }).click()
   const nickname = page.locator('input[name=nick_name]')
-  await nickname.waitFor()
+  await waitForProfile(page)
   assert.equal(await button('添加密钥').count(), 0)
   assert.equal(await page.getByText('尚未添加通行密钥').count(), 1)
   await nickname.fill('未保存的昵称')
@@ -260,6 +265,7 @@ export async function checkPasskeys(
   await page.goto(profile)
   await button('使用通行密钥登录').click()
   await page.getByRole('link', { name: '继续', exact: true }).click()
+  await waitForProfile(page)
   await keys.click()
   assert.equal(page.url(), profile)
   await page.getByText(/上次使用于/).waitFor()
@@ -327,6 +333,10 @@ export async function checkSharedLogin(
   await cdp.send('WebAuthn.enable')
   const authenticatorId = await authenticator(cdp)
   const keys = page.getByRole('tab', { name: '通行密钥' })
+  const openProfile = async (origin: string) => {
+    await page.goto(origin + profile)
+    await waitForProfile(page)
+  }
   const session = async (url: string) =>
     (await page.context().cookies(url)).find(cookie => cookie.name === '__Secure-9z_session')
   await page.goto(`${root}/user-center/login`)
@@ -338,7 +348,7 @@ export async function checkSharedLogin(
   assert.ok(shared)
   assert.equal(shared.domain, `.${rpId}`)
   assert.equal(shared.value, (await session(www))?.value)
-  await page.goto(www + profile)
+  await openProfile(www)
   await keys.click()
   await page.getByRole('button', { name: '添加密钥' }).click()
   await page.getByText('通行密钥已添加。').waitFor()
@@ -347,10 +357,10 @@ export async function checkSharedLogin(
     credentials.map(key => key.rpId),
     [rpId],
   )
-  await page.goto(root + profile)
+  await openProfile(root)
   await keys.click()
   await page.getByRole('button', { name: /^管理 / }).waitFor()
-  await page.goto(other + profile)
+  await openProfile(other)
   await page.getByRole('heading', { name: '个人信息' }).waitFor()
   assert.equal(await keys.count(), 0)
   const cookie = `${shared.name}=${shared.value}`
@@ -364,7 +374,7 @@ export async function checkSharedLogin(
     })
     assert.equal(denied.status(), 403)
   }
-  await page.goto(www + profile)
+  await openProfile(www)
   await page.getByRole('button', { name: '账户菜单' }).click()
   await page.getByRole('menuitem', { name: '退出登录' }).click()
   await page.getByRole('button', { name: '确认退出' }).click()
@@ -381,7 +391,7 @@ export async function checkSharedLogin(
     await page.goto(`${from}/user-center/login`)
     await page.getByRole('button', { name: '使用通行密钥登录' }).click()
     await page.getByRole('heading', { name: '已登录' }).waitFor()
-    await page.goto(to + profile)
+    await openProfile(to)
     await keys.click()
     await page.getByText(/上次使用于/).waitFor()
   }

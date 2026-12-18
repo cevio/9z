@@ -20,7 +20,7 @@ import type { User } from '../dist/entities/user.js'
 import { initialPasskeyName } from '../dist/models/passkey.model.js'
 import accountModel, { AccountError, accountSchemas } from '../dist/models/account.model.js'
 import userProfileModel from '../dist/models/user-profile.model.js'
-import { passkeySettings } from '../dist/services/account-settings.service.js'
+import { passkeySettings } from '../dist/services/account-config.js'
 
 test('passkeys require explicit secure origins within the configured RP ID', () => {
   const site = { rpId: 'example.test', origins: ['https://example.test', 'https://www.example.test:8443'] }

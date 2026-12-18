@@ -43,7 +43,10 @@ export function registryAddressFromEnv(env: NodeJS.ProcessEnv = process.env) {
   }
 }
 
-export function runServiceCli({ name, description, packageName, config, nodeArgs = [] }: ServiceCli) {
+export function runServiceCli(
+  { name, description, packageName, config, nodeArgs = [] }: ServiceCli,
+  configure?: (program: ReturnType<typeof createProcessCommand>) => void,
+) {
   const program = createProcessCommand(name)
     .description(description)
     .option('--env-file <path>', 'Load an environment file', join(homedir(), '.registry', '.env'))
@@ -71,5 +74,6 @@ export function runServiceCli({ name, description, packageName, config, nodeArgs
       }
     })
 
+  configure?.(program)
   return runCommand(program)
 }
